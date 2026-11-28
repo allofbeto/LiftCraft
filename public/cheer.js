@@ -1,6 +1,6 @@
 // The weight-PR celebration: when a set is heavier than anything logged before on that
-// exercise, the mascot jumps for joy on a card that rises from the bottom (Duolingo-style).
-// The art is a 16-frame strip built by scripts/build-cheer-sprite.py.
+// exercise, a card rises from the bottom and the mascot slides in and gives a thumbs up
+// (Duolingo-style). The art is a 64-frame strip built by scripts/build-cheer-sprite.py.
 
 const CHEER_SRC = "/brand/mascot-cheer.webp";
 const CHEER_AUTO_CLOSE_MS = 5000;

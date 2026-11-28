@@ -1,17 +1,21 @@
-"""Builds public/brand/mascot-cheer.webp, the weight-PR celebration, from a 4x4 sprite sheet.
+"""Builds public/brand/mascot-cheer.webp, the weight-PR celebration, from an 8x8 sprite sheet.
 
     python3 scripts/build-cheer-sprite.py path/to/sheet.png
 
-What it does:
-- Clears the near-invisible background noise (alpha below 12) left by background removal.
-- Finds each frame's shapes as connected pieces of the whole sheet, so a flame that pokes
-  past its grid cell isn't cut off, and gives each piece to the cell its center is in.
-- Lines the frames up on the body's horizontal center, keeping each frame's vertical
-  position, because the jump is drawn into the art.
-- Writes the 16 frames left to right as one strip (frames are FRAME_W x FRAME_H) plus a
-  JSON note of the size, which public/app.js reads as constants.
+The sheet this was written for has faint grid lines and frame numbers drawn on it, and its
+last two rows came out squashed (shorter cells, same width). So this:
+- finds the grid from the faint line pixels and keeps only each cell's inside,
+- clears the frame number in each cell's top-left corner and the near-invisible background noise,
+- un-squashes any row whose purple bands (headband to waistband) are shorter than the
+  reference row's, by stretching it vertically to match,
+- trims every frame to the same height just below the waistband. The torch's base comes and
+  goes between rows, so the app tucks the bottom of the mascot behind the celebration card,
+- writes the frames left to right as one strip. It prints the frame size; keep the CSS in
+  public/style.css (.cheer-sprite) in step with it.
 
-Needs: pip install pillow numpy scipy
+Frames keep their position in the cell, because the slide-in from the right is drawn into the art.
+
+Needs: pip install pillow numpy
 """
 
 import json
@@ -20,63 +24,99 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
-from scipy import ndimage
 
-GRID = 4
+GRID = 8
+LABEL_BOX = (26, 44)  # height, width of the frame-number corner to clear
 OUT = Path(__file__).resolve().parent.parent / "public" / "brand" / "mascot-cheer.webp"
+
+
+def line_spans(profile):
+    """Gaps between grid lines, as (start, end) of each cell's inside."""
+    on = profile > 0.35
+    cells, start = [], None
+    for i, v in enumerate(on):
+        if not v and start is None:
+            start = i
+        elif v and start is not None:
+            if i - start > 40:
+                cells.append((start, i - 1))
+            start = None
+    if start is not None and len(on) - start > 40:
+        cells.append((start, len(on) - 1))
+    return cells
+
+
+def purple_span(cell):
+    """Top and bottom of the purple headband/waistband, the most stable feature across frames."""
+    r, g, b, a = (cell[..., i].astype(int) for i in range(4))
+    ys = np.nonzero((a > 200) & (r > 90) & (b > 110) & (g < 90))[0]
+    return (np.percentile(ys, 2), np.percentile(ys, 98)) if len(ys) > 50 else None
 
 
 def main(src):
     rgba = np.array(Image.open(src).convert("RGBA"))
-    alpha = rgba[..., 3]
-    alpha[alpha < 12] = 0
-    alpha[alpha >= 245] = 255
-    rgba[alpha == 0] = 0
+    alpha = rgba[..., 3].astype(int)
+    faint = (alpha >= 15) & (alpha <= 120)
+    cols = line_spans(faint.mean(0))
+    rows = line_spans(faint.mean(1))
+    if len(cols) != GRID or len(rows) != GRID:
+        sys.exit(f"Expected an {GRID}x{GRID} grid, found {len(cols)} columns and {len(rows)} rows.")
+    width = min(x1 - x0 + 1 for x0, x1 in cols)
 
-    size = rgba.shape[0]
-    edges = [round(i * size / GRID) for i in range(GRID + 1)]
-    labels, count = ndimage.label(alpha > 0, structure=np.ones((3, 3)))
-    centers = ndimage.center_of_mass(alpha > 0, labels, range(1, count + 1))
-    sizes = ndimage.sum(alpha > 0, labels, range(1, count + 1))
+    cells = []
+    for y0, y1 in rows:
+        row = []
+        for x0, x1 in cols:
+            cell = rgba[y0 : y1 + 1, x0 : x0 + width].copy()
+            # The frame number is light gray text; the mascot is all saturated orange and purple.
+            corner = cell[: LABEL_BOX[0], : LABEL_BOX[1]]
+            rgb = corner[..., :3].astype(int)
+            gray = (rgb.max(-1) - rgb.min(-1) < 45) | (corner[..., 3] < 150)
+            corner[gray] = 0
+            cell[cell[..., 3] < 20] = 0
+            row.append(cell)
+        cells.append(row)
 
-    def cell_of(y, x):
-        row = min(int(y * GRID / size), GRID - 1)
-        col = min(int(x * GRID / size), GRID - 1)
-        return row * GRID + col
+    # Each row's median purple span. A row whose cells are clearly shorter than the rest was
+    # squashed; it's stretched so its span matches the last full-height row before it (which
+    # shows the same pose at that point in the animation). Other rows are left as drawn.
+    spans = []
+    for row in cells:
+        found = [s for s in (purple_span(c) for c in row) if s]
+        spans.append((np.median([s[0] for s in found]), np.median([s[1] for s in found])) if found else None)
+    full = np.median([y1 - y0 + 1 for y0, y1 in rows])
+    ref = None
+    fits = []
+    for (y0, y1), span in zip(rows, spans):
+        if y1 - y0 + 1 >= 0.9 * full or not span or not ref:
+            fits.append((1.0, 0))
+            if span and y1 - y0 + 1 >= 0.9 * full:
+                ref = span
+            continue
+        scale = (ref[1] - ref[0]) / (span[1] - span[0])
+        fits.append((scale, round(ref[0] - span[0] * scale)))
 
     frames = []
-    for f in range(GRID * GRID):
-        r, c = divmod(f, GRID)
-        oy, ox = edges[r], edges[c]
-        ids = [i + 1 for i, (cy, cx) in enumerate(centers) if cell_of(cy, cx) == f and sizes[i] >= 6]
-        mask = np.isin(labels, ids)
-        body = max(ids, key=lambda i: sizes[i - 1])
-        by, bx = np.nonzero(labels == body)
-        ys, xs = np.nonzero(mask)
-        frames.append({"mask": mask, "origin": (oy, ox), "body_cx": bx.mean() - ox, "box": (ys.min(), ys.max(), xs.min(), xs.max())})
+    for row, (scale, shift) in zip(cells, fits):
+        for cell in row:
+            if scale != 1.0:
+                h = round(cell.shape[0] * scale)
+                cell = np.array(Image.fromarray(cell).resize((width, h), Image.LANCZOS))
+            frames.append((cell, shift))
 
-    target_cx = float(np.median([fr["body_cx"] for fr in frames]))
-    for fr in frames:
-        fr["dx"] = round(target_cx - fr["body_cx"])
-
-    # One frame size that fits every frame after alignment, plus a little padding.
-    pad = 6
-    top = min(fr["box"][0] - fr["origin"][0] for fr in frames) - pad
-    bottom = max(fr["box"][1] - fr["origin"][0] for fr in frames) + pad
-    left = min(fr["box"][2] - fr["origin"][1] + fr["dx"] for fr in frames) - pad
-    right = max(fr["box"][3] - fr["origin"][1] + fr["dx"] for fr in frames) + pad
-    fw, fh = right - left + 1, bottom - top + 1
-
-    strip = np.zeros((fh, fw * len(frames), 4), dtype=np.uint8)
-    for i, fr in enumerate(frames):
-        ys, xs = np.nonzero(fr["mask"])
-        ty = ys - fr["origin"][0] - top
-        tx = xs - fr["origin"][1] + fr["dx"] - left + i * fw
-        strip[ty, tx] = rgba[ys, xs]
+    # Trim to just below the waistband of the last full-height row, plus a little.
+    height = int(ref[1]) + 10
+    strip = np.zeros((height, width * len(frames), 4), dtype=np.uint8)
+    for i, (cell, dy) in enumerate(frames):
+        src_y0 = max(0, -dy)
+        dst_y0 = max(0, dy)
+        h = min(height - dst_y0, cell.shape[0] - src_y0)
+        strip[dst_y0 : dst_y0 + h, i * width : (i + 1) * width] = cell[src_y0 : src_y0 + h]
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(strip).save(OUT, "WEBP", quality=86, method=6)
-    info = {"frames": len(frames), "frameWidth": int(fw), "frameHeight": int(fh)}
+    Image.fromarray(strip).save(OUT, "WEBP", quality=88, method=6)
+    info = {"frames": len(frames), "frameWidth": width, "frameHeight": height,
+            "rowScale": [round(s, 3) for s, _ in fits]}
     print(json.dumps(info), f"{OUT.stat().st_size // 1024} KB -> {OUT}")
 
 
