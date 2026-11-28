@@ -389,8 +389,7 @@ function drawExerciseStats() {
     </header>
     ${
       summary.sets.length
-        ? `${emberStatHtml()}
-           <h2 class="section">All time</h2>
+        ? `<h2 class="section">All time</h2>
            <div class="stats">${exerciseRecordsHtml(summary)}</div>
            <h2 class="section">Over time</h2>
            <div class="tabs range-picker" role="radiogroup" aria-label="Group by">
@@ -399,6 +398,7 @@ function drawExerciseStats() {
            <div id="stats-body">${exerciseRangeHtml(summary)}</div>`
         : emptyHero("Log a set to see stats for this exercise.")
     }`;
+  if (summary.sets.length) emberExplainStats();
 }
 
 function setExerciseStatsPeriod(kind) {

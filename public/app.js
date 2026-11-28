@@ -114,6 +114,7 @@ async function start(u) {
 function signedOut() {
   user = null;
   current = null;
+  document.body.classList.remove("duo");
   mealCache.clear();
   resetGoals();
   resetRecipes();
@@ -326,6 +327,7 @@ function renderWorkouts() {
 }
 
 // Home: a greeting, a way back into the last workout, quick actions, this week at a glance and what was trained lately.
+// Home, in the new Duolingo-style look (body.duo, styles under "Duo look" in style.css).
 function renderHome() {
   const hour = new Date().getHours();
   const greeting = hour < 5 ? "Late session" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -333,37 +335,56 @@ function renderHome() {
   const last = recent[0];
   const today = localKey(new Date());
   const doneToday = exercises.filter((x) => x.lastDay === today).length;
-  const quick = (act, icon, label, extra = "") => `<button class="home-quick" data-act="${act}"${extra}><span class="home-quick-icon">${icon}</span><span>${label}</span></button>`;
+  const line = doneToday
+    ? `${doneToday} exercise${doneToday === 1 ? "" : "s"} logged today. Keep it going!`
+    : last ? `Last workout ${whenText(last.lastDay)}. Ready for more?` : "Let's light it up today.";
+  const tile = (act, who, art, label) =>
+    `<button class="duo-tile ${who}" data-act="${act}"><img src="/squad/${art}.webp" width="72" height="72" alt=""><span>${label}</span></button>`;
   app.innerHTML = `
-    ${topbar(`<span class="brand-bar"><img src="/brand/mascot.png" width="253" height="224" alt=""><img class="on-dark" src="/brand/wordmark.png" width="427" height="132" alt="TorchRep"><img class="on-light" src="/brand/wordmark-light.png" width="491" height="156" alt="TorchRep"></span>`)}
-    <section class="home-hero">
-      <div class="home-greet">
-        <span class="home-kicker">${greeting}</span>
-        <h1>${esc(user.firstName)}</h1>
-        <p class="home-line">${doneToday ? `${doneToday} exercise${doneToday === 1 ? "" : "s"} logged today. Keep it going.` : last ? `Last workout ${whenText(last.lastDay)}.` : "Ready when you are."}</p>
+    <header class="duo-top">
+      <span class="brand-bar"><img src="/brand/mascot.png" width="253" height="224" alt=""><img class="on-dark" src="/brand/wordmark.png" width="427" height="132" alt="TorchRep"><img class="on-light" src="/brand/wordmark-light.png" width="491" height="156" alt="TorchRep"></span>
+      <span class="duo-streak" id="duo-streak" aria-label="Day streak"><span aria-hidden="true">\u{1F525}</span><b>\u2013</b></span>
+    </header>
+    <section class="duo-hero">
+      <div class="duo-hero-text">
+        <span class="duo-kicker">${greeting}</span>
+        <h1>${esc(user.firstName)}!</h1>
+        <p>${esc(line)}</p>
       </div>
-      ${last ? `<button class="home-continue" data-go="#/exercise/${last.id}">
-          <span class="home-continue-icon">${DUMBBELL_ICON}</span>
-          <span class="home-continue-text"><span class="k">Pick up where you left off</span><span class="v">${esc(last.name)}</span></span>
-          <span class="item-chev">${CHEVRON}</span>
-        </button>` : ""}
+      <img class="duo-hero-art" src="/squad/torch-excited.webp" width="132" height="132" alt="Torch">
     </section>
-    <div class="home-quicks">
-      ${quick("new-exercise", DUMBBELL_ICON, "Add exercise")}
-      ${quick("home-food", FOOD_ICON, "Log food")}
-      ${quick("open-sudoku", BRAIN_ICON, "Brain break")}
+    ${last
+      ? `<button class="duo-btn duo-btn-go duo-continue" data-go="#/exercise/${last.id}"><span class="k">Continue</span><span class="v">${esc(last.name)}</span></button>`
+      : `<button class="duo-btn duo-btn-go duo-continue" data-act="new-exercise"><span class="v">Start your first workout</span></button>`}
+    <div class="duo-tiles">
+      ${tile("new-exercise", "torch", "torch-excited", "Add exercise")}
+      ${tile("home-food", "sizzle", "sizzle-delighted", "Log food")}
+      ${tile("open-sudoku", "ember", "ember-triumphant", "Brain break")}
     </div>
-    ${sectionHead("This week")}
-    <div class="pf-kpis home-kpis" id="home-kpis">${`<span class="skel pf-kpi-skel"></span>`.repeat(3)}</div>
-    <h2 class="section sec-head">Recently trained<button class="link sec-link" data-go="#/workouts">All workouts</button></h2>
+    <h2 class="duo-h2">This week</h2>
+    <div class="duo-stats" id="home-kpis">${`<span class="skel duo-stat-skel"></span>`.repeat(3)}</div>
+    <h2 class="duo-h2">Recently trained${recent.length ? `<button class="duo-link" data-go="#/workouts">See all</button>` : ""}</h2>
     ${recent.length
-      ? `<section class="pf-card pf-list">${recent.slice(0, 4).map(activityRow).join("")}</section>`
-      : emptyHero("Add an exercise and log a set. Your recent training shows up here.")}`;
+      ? `<div class="duo-list">${recent.slice(0, 4).map(duoRow).join("")}</div>`
+      : `<div class="duo-empty"><img src="/squad/torch-confused.webp" width="120" height="120" alt=""><p>No workouts yet. Add an exercise and log a set, and it shows up here.</p></div>`}`;
   loadProgress().then((p) => {
     if (current?.view || !$("#home-kpis")) return; // left Home meanwhile
-    $("#home-kpis").innerHTML = p.weekKpis;
+    const stat = (cls, n, label) => `<div class="duo-stat ${cls}"><span class="n">${n}</span><span class="l">${label}</span></div>`;
+    $("#home-kpis").innerHTML =
+      stat("streak", `${p.streak}<span aria-hidden="true">\u{1F525}</span>`, "Day streak") +
+      stat("week", p.thisWeek, "Days this week") +
+      stat("month", p.thisMonth, "This month");
+    $("#duo-streak b").textContent = p.streak;
+    $("#duo-streak").classList.toggle("lit", p.streak > 0);
   });
 }
+
+const duoRow = (x) => `
+  <button class="duo-row" data-go="#/exercise/${x.id}">
+    <span class="duo-row-icon" aria-hidden="true">${DUMBBELL_ICON}</span>
+    <span class="duo-row-main"><span class="name">${esc(x.name)}</span><span class="meta">${[x.bodyGroup, `${x.dayCount} day${x.dayCount === 1 ? "" : "s"} logged`].filter(Boolean).join(" \u00b7 ")}</span></span>
+    <span class="duo-row-when">${esc(daysAgo(x.lastDay))}</span>
+  </button>`;
 
 function renderFolder(id) {
   const f = folders.find((x) => x.id === id);
@@ -420,6 +441,9 @@ async function loadProgress() {
 
   const kpi = (n, l) => `<div class="pf-kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
   return {
+    streak,
+    thisWeek,
+    thisMonth,
     weekKpis: [kpi(`${streak}<span class="pf-fire">🔥</span>`, "Day streak"), kpi(thisWeek, "Days this week"), kpi(thisMonth, "This month")].join(""),
     kpis: [kpi(`${streak}<span class="pf-fire">🔥</span>`, "Streak"), kpi(days.length, "Days trained"), kpi(thisMonth, "This month"), kpi(data.exerciseCount, "Exercises")].join(""),
     activity: `
@@ -732,7 +756,7 @@ function squadSettingsHtml() {
       <div class="pf-setting">
         <span>Reactions<small class="pf-hint">How often the squad pops up</small></span>
         <div class="tabs theme-picker" role="radiogroup" aria-label="Squad reactions">
-          ${[["full", "Full"], ["big", "Big only"], ["off", "Off"]].map(([v, l]) => seg("squad-reactions", v, l, s.reactions === v)).join("")}
+          ${[["full", "Full"], ["big", "Highlights"], ["off", "Off"]].map(([v, l]) => seg("squad-reactions", v, l, s.reactions === v)).join("")}
         </div>
       </div>
       <div class="pf-setting">
@@ -1219,6 +1243,7 @@ function route() {
   keepExercise = from?.view === "exercise" && view === "exercise" && from.id === id;
   const to = current;
   setActiveTab(view);
+  document.body.classList.toggle("duo", !view); // the new look, on Home first
   $("#tabbar").hidden = view === "plan"; // the planner has the whole screen
   const paint = () => {
     const rendered = renderView(to);
@@ -1547,9 +1572,6 @@ const actions = {
   },
   "squad-meal-nudge"(d) {
     return saveSquadSettings({ mealNudge: d.choice === "on" });
-  },
-  "ember-stats-seen"(d, btn) {
-    emberStatsSeen(btn);
   },
   "delete-account"() {
     const dlg = $("#delete-account");
@@ -2466,7 +2488,8 @@ function drawMeals(motion = "flip", dir = 0) {
   ensureMealShell();
   showMealDay();
   const sections = $("#meal-sections");
-  const update = () => (sections.innerHTML = sizzleNudgeHtml(mealDay, mealItems) + mealSectionsHtml());
+  const update = () => (sections.innerHTML = mealSectionsHtml());
+  sizzleNudge(mealDay, mealItems);
   if (motion === "flip") flip(sections, "[data-flip]", update);
   else {
     update();

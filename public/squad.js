@@ -1,12 +1,11 @@
 // The Torch Squad, phase 1: characters who react to real moments in the app.
 //
-// Two sizes of appearance:
-// - big: the celebration card that rises from the bottom (a new PR, a streak milestone),
-// - small: a chip with the character's face and one line, for a few seconds.
-// Plus ambient cards that sit inside a page (Sizzle on Meals, Ember on the stats).
+// Every appearance is a thin banner above the tab bar: the character's face, their name and one
+// line. Highlights (a new PR, a streak milestone) add a bold headline and a burst of flames.
 //
-// Settings (on the account): reactions "full" | "big" | "off", Sizzle's opt-in meal nudge,
-// and Blaze's training days per week. Small moments have a cooldown so they stay special.
+// Settings (on the account): reactions "full" | "big" (highlights only) | "off", Sizzle's opt-in
+// meal nudge, and Blaze's training days per week. Everyday banners have a cooldown so they stay
+// special; highlights and questions don't.
 // Art is public/squad/character-emotion.webp, built by scripts/build-squad-art.py.
 
 const SQUAD_NAMES = { torch: "Torch", spark: "Spark", sizzle: "Sizzle", ember: "Ember", blaze: "Blaze" };
@@ -19,7 +18,11 @@ const MOMENTS = {
   "sizzle/protein": ["sizzle", "proud", ["Protein goal? Served.", "Chef's kiss!", "Those muscles are eating well today."]],
   "sizzle/no-log": ["sizzle", "worried", ["But did you eat?", "Anything delicious today?", "Need a little fuel?"]],
   "ember/puzzle": ["ember", "triumphant", ["Intellectually impressive.", "Your brain gains are showing.", "Beautifully calculated."]],
-  "ember/stat": ["ember", "curious", ["Allow me to elaborate.", "Interesting. Look at this.", "There's more to these numbers."]],
+  "ember/stat": ["ember", "curious", [
+    "Allow me to elaborate: Best est. 1RM is what you could likely lift once, worked out from any set.",
+    "Interesting. Est. 1RM turns any set into the weight you could likely lift once.",
+    "There's more to these numbers. Est. 1RM is your likely one-rep max, from any set.",
+  ]],
   "blaze/streak": ["blaze", "confident", ["Consistency looks good on you.", "Exactly as planned.", "Now that's discipline."]],
   "blaze/weekly-goal": ["blaze", "impressed", ["Okay. I'm impressed.", "You actually pulled it off.", "That's what I'm talking about."]],
   "blaze/return": ["blaze", "embarrassed", ["I definitely wasn't waiting for you.", "Missed you. Don't make it weird.", "Welcome back. Ready when you are."]],
@@ -27,7 +30,6 @@ const MOMENTS = {
 
 const SMALL_COOLDOWN_MS = 3 * 60 * 1000;
 const SMALL_SHOWN_MS = 4500;
-const BIG_AUTO_CLOSE_MS = 5000;
 const STREAK_MILESTONES = [7, 14, 30, 50, 100, 150, 200, 250, 300, 365];
 
 const squadArt = (moment) => `/squad/${MOMENTS[moment][0]}-${MOMENTS[moment][1]}.webp`;
@@ -77,14 +79,16 @@ function squadNext() {
     squadBusy = false;
     squadNext();
   };
-  squadReady(item.moment).then(() => (item.kind === "big" ? showBig(item, done) : showSmall(item, done)));
+  squadReady(item.moment).then(() => showSmall(item, done));
 }
 
-// A big moment: shows with "full" or "big" reactions, never with "off".
-// Returns false when it didn't show, so the caller can fall back to something quieter.
-function squadBig({ moment, title, value = "", detail = "", vars = {} }) {
+// A highlight (a new PR, a streak milestone): shows with "full" or "big" reactions, never with
+// "off", and skips the cooldown. Returns false when it didn't show, so the caller can fall back.
+// The headline stays short ("New PR! 145 lb (+10)") so the banner stays thin.
+function squadBig({ moment, title, value = "", vars = {} }) {
   if (squadSettings().reactions === "off") return false;
-  squadQueue.push({ kind: "big", moment, title, value, detail, line: squadLine(moment, vars) });
+  const headline = [title, value].filter(Boolean).join(" ");
+  squadQueue.push({ kind: "small", moment, headline, line: squadLine(moment, vars), actions: [], highlight: true });
   squadNext();
   return true;
 }
@@ -102,63 +106,19 @@ function squadSmall({ moment, vars = {}, actions = [], essential = false, onClos
   return true;
 }
 
-/* ---------- the big card ---------- */
-
-let bigTimer = null;
-function showBig({ moment, title, value, detail, line }, done) {
-  const dlg = document.querySelector("#cheer");
-  const art = dlg.querySelector(".cheer-art");
-  art.src = squadArt(moment);
-  art.alt = squadName(moment);
-  dlg.querySelector("#cheer-title").textContent = title;
-  dlg.querySelector(".cheer-weight").textContent = value;
-  dlg.querySelector(".cheer-weight").hidden = !value;
-  dlg.querySelector(".cheer-sub").textContent = detail;
-  dlg.querySelector(".cheer-sub").hidden = !detail;
-  dlg.querySelector(".cheer-line").textContent = `“${line}” — ${squadName(moment)}`;
-  // Restart the entrance so a second moment bounces in too.
-  for (const el of [art, dlg.querySelector(".cheer-stage")]) {
-    el.classList.remove("in");
-    void el.offsetWidth;
-    el.classList.add("in");
-  }
-  dlg.onclose = () => {
-    clearTimeout(bigTimer);
-    done();
-  };
-  dlg.showModal();
-  dlg.querySelector(".cheer-btn").focus();
-  navigator.vibrate?.([30, 50, 30]);
-  if (motionOK()) {
-    requestAnimationFrame(() => {
-      const r = art.getBoundingClientRect();
-      flameBurst(r.left + r.width / 2, r.top + r.height * 0.45);
-    });
-  }
-  clearTimeout(bigTimer);
-  bigTimer = setTimeout(closeBig, BIG_AUTO_CLOSE_MS);
-}
-
-function closeBig() {
-  const dlg = document.querySelector("#cheer");
-  if (dlg?.open) dlg.close();
-}
-
-(function wireBig() {
-  const dlg = document.querySelector("#cheer");
-  if (!dlg) return;
-  dlg.querySelector(".cheer-btn").onclick = closeBig;
-  dlg.addEventListener("click", closeBig); // a tap anywhere, including the backdrop
-})();
-
-/* ---------- the small chip ---------- */
+/* ---------- the banner ---------- */
 
 let smallTimer = null;
-function showSmall({ moment, line, actions, essential, onClose }, done) {
+function showSmall({ moment, line, headline = "", highlight = false, actions, essential, onClose }, done) {
   const chip = document.querySelector("#squad-chip");
-  chip.querySelector("img").src = squadArt(moment);
+  const img = chip.querySelector("img");
+  img.src = squadArt(moment);
   chip.querySelector("strong").textContent = squadName(moment);
-  chip.querySelector("p").textContent = line;
+  chip.querySelector(".squad-chip-headline").textContent = headline;
+  chip.querySelector(".squad-chip-headline").hidden = !headline;
+  chip.querySelector("p").textContent = highlight ? `\u201c${line}\u201d` : line;
+  chip.classList.toggle("highlight", highlight);
+  chip.dataset.who = MOMENTS[moment][0];
   const row = chip.querySelector(".squad-chip-actions");
   row.innerHTML = "";
   row.hidden = !actions.length;
@@ -185,9 +145,20 @@ function showSmall({ moment, line, actions, essential, onClose }, done) {
   // A question waits for an answer; anything else goes away on a tap, or by itself.
   chip.onclick = actions.length ? null : finish;
   if (chip.showPopover) chip.showPopover(); // above open dialogs, like Brain Break
+  chip.classList.remove("open");
+  void chip.offsetWidth; // replay the entrance for back-to-back banners
   chip.classList.add("open");
+  if (highlight) {
+    navigator.vibrate?.([30, 50, 30]);
+    if (motionOK()) {
+      requestAnimationFrame(() => {
+        const r = img.getBoundingClientRect();
+        flameBurst(r.left + r.width / 2, r.top + r.height / 2);
+      });
+    }
+  }
   clearTimeout(smallTimer);
-  if (!actions.length) smallTimer = setTimeout(finish, SMALL_SHOWN_MS);
+  if (!actions.length) smallTimer = setTimeout(finish, highlight ? SMALL_SHOWN_MS + 1500 : SMALL_SHOWN_MS);
   else if (essential) smallTimer = setTimeout(finish, 20000); // unanswered: leave it as it was
 }
 
@@ -225,13 +196,12 @@ function likelyTypo(previous, weight, unit) {
 
 const fmtW = (w, u) => `${Number(Number(w).toFixed(2))} ${u}`;
 
-function celebrateWeightPR({ weight, unit, previous, exerciseName }) {
+function celebrateWeightPR({ weight, unit, previous }) {
   const gain = previous.unit === unit ? Number(weight) - previous.weight : null;
   return squadBig({
     moment: "torch/pr",
-    title: "New personal best!",
-    value: fmtW(weight, unit),
-    detail: `${exerciseName} · ${gain !== null ? `up ${fmtW(gain, unit)} from ${fmtW(previous.weight, previous.unit)}` : `up from ${fmtW(previous.weight, previous.unit)}`}`,
+    title: "New PR!",
+    value: `${fmtW(weight, unit)}${gain !== null ? ` (+${Number(gain.toFixed(2))})` : ""}`,
   });
 }
 
@@ -258,7 +228,7 @@ async function blazeAfterFirstSetToday() {
   }
   const streak = streakFrom(days);
   if (STREAK_MILESTONES.includes(streak)) {
-    squadBig({ moment: "blaze/streak", title: `${streak}-day streak!`, value: `${streak} \u{1F525}`, detail: "Every day in a row, logged." });
+    squadBig({ moment: "blaze/streak", title: `${streak}-day streak!`, value: "\u{1F525}" });
   }
   const weekStart = localKey(startOfWeek(new Date())); // Sunday, like the calendar
   const thisWeek = days.filter((d) => d >= weekStart).length;
@@ -283,38 +253,24 @@ function sizzleAfterFood(itemsBefore, saved) {
   if (before < goal && before + (Number(saved.protein) || 0) >= goal) squadSmall({ moment: "sizzle/protein" });
 }
 
-// Sizzle on the Meals page: a gentle "did you eat?" in the afternoon when nothing's logged today (opt-in).
-function sizzleNudgeHtml(day, items) {
+// Sizzle, when Meals opens on today: a gentle "did you eat?" in the afternoon when nothing's
+// logged yet (opt-in), at most once a day.
+let sizzleNudgedOn = null;
+function sizzleNudge(day, items) {
   const s = squadSettings();
-  if (!s.mealNudge || s.reactions === "off" || day !== localKey(new Date()) || items.length || new Date().getHours() < 15) return "";
-  return `
-    <div class="squad-ambient sizzle">
-      <img src="${squadArt("sizzle/no-log")}" width="64" height="64" alt="Sizzle">
-      <div><strong>Sizzle</strong><p>${esc(squadLine("sizzle/no-log"))}</p></div>
-    </div>`;
+  const today = localKey(new Date());
+  if (!s.mealNudge || day !== today || items.length || new Date().getHours() < 15 || sizzleNudgedOn === today) return;
+  if (squadSmall({ moment: "sizzle/no-log" })) sizzleNudgedOn = today;
 }
 
-// Ember on an exercise's stats: what the numbers mean, until it's dismissed.
+// Ember, the first time someone opens an exercise's stats: what the numbers mean. Once per device.
 const EMBER_STAT_KEY = "torchrep.squad.ember-stats-seen";
-function emberStatHtml() {
-  if (squadSettings().reactions === "off") return "";
+function emberExplainStats() {
   try {
-    if (localStorage.getItem(EMBER_STAT_KEY)) return "";
+    if (localStorage.getItem(EMBER_STAT_KEY)) return;
   } catch {}
-  return `
-    <div class="squad-ambient ember">
-      <img src="${squadArt("ember/stat")}" width="64" height="64" alt="Ember">
-      <div>
-        <strong>Ember</strong>
-        <p>${esc(squadLine("ember/stat"))} <b>Best est. 1RM</b> is the most you could likely lift once, worked out from any set.
-          <b>Heaviest set</b> is the most weight you've actually logged.</p>
-        <button type="button" class="link" data-act="ember-stats-seen">Got it</button>
-      </div>
-    </div>`;
-}
-function emberStatsSeen(btn) {
+  if (!squadSmall({ moment: "ember/stat", vars: {} })) return;
   try {
     localStorage.setItem(EMBER_STAT_KEY, "1");
   } catch {}
-  btn.closest(".squad-ambient")?.remove();
 }
