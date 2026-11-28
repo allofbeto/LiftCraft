@@ -486,7 +486,7 @@ function coachPlanCard(plan, { fresh = false } = {}) {
     ${plan.days.map((d) => `
       <div class="coach-day">
         <h3><span>${WEEKDAYS[d.weekday]}</span>${esc(d.name)}</h3>
-        <ol>${d.exercises.map((e) => `<li><span>${esc(e.name)}</span><em>${e.sets} × ${fmtReps(e)}</em></li>`).join("")}</ol>
+        <ol>${d.exercises.map((e) => `<li><span>${esc(e.name)}</span><em>${e.sets} × ${fmtReps(e)}${e.restSec ? ` · ${fmtRest(e.restSec)} rest` : ""}</em></li>`).join("")}</ol>
       </div>`).join("")}
     ${plan.source === "template" ? `<p class="muted coach-note">Built from Blaze's standard templates. The AI coach wasn't available just now.</p>` : ""}
   </section>`;
@@ -545,16 +545,20 @@ function coachHomeHtml() {
     const done = today && doneToday(e.exerciseId);
     return `<button class="coach-ex${done ? " done" : ""}" data-go="#/exercise/${e.exerciseId}">
       <span class="coach-check" aria-hidden="true">${done ? "✓" : ""}</span>
-      <span class="coach-ex-name">${esc(e.name)}</span><em>${e.sets} × ${fmtReps(e)}</em>${done ? `<span class="sr-only">Done</span>` : ""}
+      <span class="coach-ex-name">${esc(e.name)}</span><em>${e.sets} × ${fmtReps(e)}${e.restSec ? ` · ${fmtRest(e.restSec)}` : ""}</em>${done ? `<span class="sr-only">Done</span>` : ""}
     </button>`;
   }).join("");
   const left = today ? day.exercises.filter((e) => !doneToday(e.exerciseId)).length : 0;
   const head = today
     ? `<span class="duo-kicker">Today</span><h2>${esc(day.name)}</h2><p>${left ? `${left} of ${day.exercises.length} left` : "All done. Great work!"}</p>`
     : `<span class="duo-kicker">Rest day</span><h2>Next: ${esc(day.name)}</h2><p>${inDays === 1 ? "Tomorrow" : WEEKDAYS[day.weekday]}</p>`;
+  const guided = today && left && !session
+    ? `<button type="button" class="duo-btn duo-btn-go sess-start" data-sess="start-plan"><span class="sess-play" aria-hidden="true">▶</span><span>Start guided workout</span><small>Rest timer between sets · Blaze calls the next one</small></button>`
+    : "";
   return `<section class="coach-today${today ? "" : " rest"}">
     <header>${head}<button class="duo-link" data-go="#/coach">Plan</button></header>
     ${today ? `<div class="coach-ex-list">${rows}</div>` : ""}
+    ${guided}
   </section>`;
 }
 

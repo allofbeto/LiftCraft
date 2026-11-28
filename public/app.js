@@ -109,6 +109,7 @@ async function start(u) {
   $("#app").hidden = false;
   $("#tabbar").hidden = false;
   await Promise.all([loadLibrary(), loadCoach(), loadGame()]);
+  loadSession(); // a guided workout left going today
   route();
   blazeWelcomeBack();
 }
@@ -124,6 +125,7 @@ function signedOut() {
   coachPlan = undefined;
   coachChat = null;
   game = null;
+  session = null;
   waterDay = null;
   $("body > .card").hidden = false;
   $("#app").hidden = true;
@@ -267,7 +269,7 @@ const grip = `<span class="grip" aria-label="Drag to reorder" title="Drag to reo
 const exerciseItem = (x) => `
   <div class="item" data-id="${x.id}" data-kind="exercise">
     <button class="item-main" data-go="#/exercise/${x.id}">
-      ${swatch("exercise", x.color, x.kind === "cardio" ? cardioSvg(cardioIcon(x.name, x.icon), 20) : "")}
+      ${swatch("exercise", x.color, x.kind === "cardio" ? cardioArt(cardioIcon(x.name, x.icon), 40) : "")}
       <span class="item-text">
         <span class="name">${esc(x.name)}</span>
         <span class="meta">${[x.bodyGroup ? esc(x.bodyGroup) : "", x.dayCount ? `${x.dayCount} day${x.dayCount === 1 ? "" : "s"}` : "", x.lastDay === localKey(new Date()) ? "" : touched(x.lastDay)].filter(Boolean).join(`<i class="sep">·</i>`)}</span>
@@ -285,7 +287,7 @@ const exerciseItem = (x) => `
 const archivedItem = (x) => `
   <div class="item archived-item" data-id="${x.id}">
     <button class="item-main" data-go="#/exercise/${x.id}">
-      <span class="swatch exercise">${x.kind === "cardio" ? cardioSvg(cardioIcon(x.name, x.icon), 20) : DUMBBELL_ICON}</span>
+      <span class="swatch exercise">${x.kind === "cardio" ? cardioArt(cardioIcon(x.name, x.icon), 40) : DUMBBELL_ICON}</span>
       <span class="item-text"><span class="name">${esc(x.name)}</span>
         <span class="meta">${x.dayCount ? `${x.dayCount} day${x.dayCount === 1 ? "" : "s"} logged` : "Nothing logged"}</span></span>
     </button>
@@ -407,7 +409,7 @@ function renderHome() {
       </div>
       ${idleSprite(host, { cls: "duo-hero-art" })}
     </section>
-    ${last
+    ${session ? sessionHomeHtml() : last
       ? `<button class="duo-btn duo-btn-go duo-continue" data-go="#/exercise/${last.id}"><span class="k">Continue</span><span class="v">${esc(last.name)}</span></button>`
       : `<button class="duo-btn duo-btn-go duo-continue" data-act="new-exercise"><span class="v">Start your first workout</span></button>`}
     ${homeTodayHtml()}
@@ -469,6 +471,8 @@ function renderFolder(id) {
         <p class="home-line">${esc(folderContents(f.id))}${lastDay ? ` · last trained ${esc(whenText(lastDay))}` : ""}</p>
       </div>
     </header>
+    ${list.length ? `<button type="button" class="duo-btn duo-btn-go sess-start" data-sess="start-folder" data-id="${f.id}">
+      <span class="sess-play" aria-hidden="true">▶</span><span>Start guided workout</span><small>${list.length} exercise${list.length === 1 ? "" : "s"} · rest timer between sets</small></button>` : ""}
     <div class="dropout" data-dropout="${f.parentId != null ? f.parentId : ""}">⬆ Move out to ${esc(parentName)}</div>
     ${subs.length ? `${sectionHead("Folders", subs.length)}<div class="list" data-reorder="folders">${subs.map(folderItem).join("")}</div>` : ""}
     ${sectionHead("Exercises", list.length)}
@@ -1093,7 +1097,7 @@ function cardioTargetHtml() {
   ];
   const all = (!x.targetSec || sec >= x.targetSec) && (!wantDist || dist >= x.targetDistance);
   return `<div class="cardio-target${all ? " hit" : ""}" id="cardio-target">
-    <span class="ct-badge">${cardioSvg(cardioIcon(x.name, x.icon), 22)}</span>
+    <span class="ct-badge">${cardioArt(cardioIcon(x.name, x.icon), 52)}</span>
     <div class="ct-main"><span class="ct-title">${all ? "Target hit!" : "Target"}</span>${parts.join("")}</div>
   </div>`;
 }
@@ -1192,6 +1196,7 @@ async function commitCardio() {
     $(".save-btn")?.classList.add("logged");
     if (!sparkAfterCardio(before, set)) burstFrom($(".save-btn"));
     if (firstToday) blazeAfterFirstSetToday();
+    if (selDay === today) sessionAfterSet(exerciseId); // a guided workout: on to what's next
   } catch (ex) {
     err.textContent = ex.message;
   } finally {
@@ -1354,6 +1359,7 @@ function drawExercise() {
               <button class="icon-btn" data-act="toggle-details" aria-label="Edit details" title="Edit details">${EDIT_ICON}</button>
               <button class="icon-btn danger" data-act="delete-exercise" aria-label="Delete exercise" title="Delete">${TRASH_ICON}</button>`,
     })}
+    ${sessionBarHtml(x)}
     <header class="hdr">
       <div class="eyebrow">Exercise Journal</div>
       <h1 id="hdr-name">${esc(x.name)}</h1>
@@ -1803,6 +1809,7 @@ async function commitSet(explicit, { skipTypo = false } = {}) {
       burstFrom($(".save-btn"));
     }
     if (firstToday) blazeAfterFirstSetToday();
+    if (selDay === today) sessionAfterSet(exerciseId); // a guided workout: rest, then what's next
   } catch (ex) {
     err.textContent = ex.message;
   } finally {
@@ -3985,35 +3992,20 @@ function openHomeCardio() {
   openExerciseLookup(folderId, { mode: "cardio", home: true, day: usual ? wd : null, why: usual ? `Your usual ${DAY_LONG[wd]}` : "" });
 }
 
-// Cardio icons, drawn in the app's line style (2px round strokes on a 24 grid, like the dumbbell).
+// Cardio icons: the squad's cardio art in public/cardio (scripts/build-cardio-icons.py builds it).
 // src/index.js keeps the same keys. Without a pick, the icon comes from the name.
-const CARDIO_SVG = {
-  run: '<circle cx="15.5" cy="4.5" r="2"/><path d="M13.5 8.5 11 13.5l3.5 2.5-1 4.5M11 13.5 8.5 17.5H5M13.5 8.5 17 11l2.5-.5M13.5 8.5 9.5 9l-2 2.5"/>',
-  walk: '<circle cx="13" cy="4.5" r="2"/><path d="M12.5 8.5 11.5 14l2.5 6.5M11.5 14 9 20.5M12.3 9.5l2.7 3M12.3 9.5 9.5 12"/>',
-  bike: '<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9 10h6l3.5 6.5M9 10l3 6.5 3-6.5M12 16.5H5.5M7.5 7.5h3M15 10l-1-3h2.5"/>',
-  row: '<path d="M3 15.5h18l-2.5 3.5h-13z"/><circle cx="9.5" cy="5.5" r="2"/><path d="M9.5 8 8.5 12.5h5M9.3 10l5.2 1M12.5 7.5l7.5 8"/>',
-  swim: '<circle cx="17.5" cy="9" r="2"/><path d="M4.5 13.5C6.5 9.5 9.5 8.5 12.5 9.5l2.5 1.5M2 18.5c1.7 0 1.7-1.2 3.3-1.2s1.7 1.2 3.4 1.2 1.6-1.2 3.3-1.2 1.7 1.2 3.3 1.2 1.7-1.2 3.4-1.2 1.6 1.2 3.3 1.2"/>',
-  rope: '<circle cx="12" cy="6.5" r="1.8"/><path d="M12 9v5.5m0 0-2 5.5m2-5.5 2 5.5M12 10.5l-4.5 2.5m4.5-2.5 4.5 2.5M7.5 13C6 2.5 18 2.5 16.5 13"/>',
-  stairs: '<path d="M3 20h4.5v-4H12v-4h4.5V8H21M4 12l5.5-5.5M6 6.5h3.5V10"/>',
-  skate: '<path d="M6 4h5v7l5.5 1.8a3 3 0 0 1 2 2.8V17H6zM4 20.5h15.5A1.5 1.5 0 0 0 21 19M9 17v3.5m6-3.5v3.5"/>',
-  box: '<path d="M6 10.5A6.5 6.5 0 0 1 12.5 4h.5a5 5 0 0 1 5 5v3.5a4.5 4.5 0 0 1-4.5 4.5H9a3 3 0 0 1-3-3zM6 12.5c2.5 0 4.5.5 5.5 2M8.5 17v3.5h6.5V17"/>',
-  dance: '<path d="M9 17.5V5.5l10-2v12M9 9l10-2"/><circle cx="7" cy="17.5" r="2"/><circle cx="17" cy="15.5" r="2"/>',
-  hike: '<path d="M2.5 19.5 9 9l3.5 5.5 2.5-3.5 6.5 8.5zM9 9V4.5l3 1.2L9 7"/>',
-  hiit: '<path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12z"/>',
-  flame: '<path d="M12 21.5c3.9 0 6.5-2.8 6.5-6.4 0-3.9-2.8-6.3-4.2-10.1-1.9 1.7-2.8 3.6-2.8 5.6-1.1-.8-1.8-1.9-2-3.4-2.6 2.4-4 4.8-4 7.9 0 3.6 2.6 6.4 6.5 6.4z"/>',
-};
-const CARDIO_ICON_NAMES = { run: "Run", walk: "Walk", bike: "Bike", row: "Row", swim: "Swim", rope: "Jump rope", stairs: "Stairs", skate: "Skate",
-  box: "Boxing", dance: "Dance", hike: "Hike", hiit: "HIIT", flame: "Other" };
-const CARDIO_ICON_CHOICES = Object.keys(CARDIO_SVG);
-const CARDIO_BY_NAME = [[/swim/i, "swim"], [/\brow/i, "row"], [/bik|cycl|spin/i, "bike"], [/rope|jump/i, "rope"], [/stair|step/i, "stairs"],
-  [/skat/i, "skate"], [/box|punch|kick/i, "box"], [/danc|zumba/i, "dance"], [/run|jog|sprint/i, "run"], [/hik|climb/i, "hike"], [/walk/i, "walk"],
-  [/ellip|hiit|interval|circuit|tabata/i, "hiit"]];
-const cardioIcon = (name, icon = "") => (CARDIO_SVG[icon] ? icon : CARDIO_BY_NAME.find(([re]) => re.test(name))?.[1] || "flame");
-const cardioSvg = (key, size = 24) =>
-  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CARDIO_SVG[key] || CARDIO_SVG.flame}</svg>`;
+const CARDIO_ICON_NAMES = { run: "Run", walk: "Walk", bike: "Bike", row: "Row", swim: "Swim", yoga: "Yoga", climb: "Climb",
+  skate: "Skate", box: "Boxing", dance: "Dance", hike: "Hike", flame: "Anything else" };
+const CARDIO_ICON_CHOICES = Object.keys(CARDIO_ICON_NAMES);
+const CARDIO_BY_NAME = [[/swim/i, "swim"], [/\brow|kayak|canoe|paddl/i, "row"], [/bik|cycl|spin/i, "bike"], [/yoga|stretch|pilates|mobility/i, "yoga"],
+  [/climb|boulder|stair|step/i, "climb"], [/skat/i, "skate"], [/box|punch|kick/i, "box"], [/danc|zumba/i, "dance"],
+  [/run|jog|sprint/i, "run"], [/hik|trek/i, "hike"], [/walk/i, "walk"]];
+const cardioIcon = (name, icon = "") => (CARDIO_ICON_NAMES[icon] ? icon : CARDIO_BY_NAME.find(([re]) => re.test(name))?.[1] || "flame");
+const cardioArt = (key, size = 24) =>
+  `<img class="cardio-art" src="/cardio/${CARDIO_ICON_NAMES[key] ? key : "flame"}.webp" width="${size}" height="${size}" alt="" loading="lazy" decoding="async">`;
 // A key's tile for a picker (the custom form, exercise settings).
 const cardioIconPick = (key, checked, attrs) =>
-  `<label class="exn-icon" title="${CARDIO_ICON_NAMES[key]}"><input type="radio" value="${key}"${checked ? " checked" : ""} ${attrs} aria-label="${CARDIO_ICON_NAMES[key]}"><span>${cardioSvg(key, 26)}</span></label>`;
+  `<label class="exn-icon" title="${CARDIO_ICON_NAMES[key]}"><input type="radio" value="${key}"${checked ? " checked" : ""} ${attrs} aria-label="${CARDIO_ICON_NAMES[key]}"><span>${cardioArt(key, 48)}</span></label>`;
 
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -4048,7 +4040,7 @@ function suggestedRows(catalogRows) {
       : all.length ? `<div class="exl-sec"><b>Your cardio</b><span>${all.length}</span></div>` : "";
     const tiles = mine.length
       ? `<div class="cardio-grid">${mine.map((x) => `<button type="button" class="cardio-tile${x.lastDay === today ? " done" : ""}" data-exl="open" data-id="${x.id}">
-          <span class="ct-icon">${cardioSvg(cardioIcon(x.name, x.icon), 26)}</span><b>${esc(x.name)}</b>${targetText(x) ? `<span class="ct-goal">Target ${esc(targetText(x))}</span>` : ""}<small>${esc(lastDoneText(x, today))}</small></button>`).join("")}</div>`
+          <span class="ct-icon">${cardioArt(cardioIcon(x.name, x.icon), 64)}</span><b>${esc(x.name)}</b>${targetText(x) ? `<span class="ct-goal">Target ${esc(targetText(x))}</span>` : ""}<small>${esc(lastDoneText(x, today))}</small></button>`).join("")}</div>`
       : onDay && all.length
         ? `<p class="muted food-msg">No cardio on ${exlDays.length === 1 ? `${DAY_LONG[exlDays[0]]}s` : "those days"} yet. <button type="button" class="link" data-exl="all">See all of yours</button></p>`
         : `<div class="exl-empty">${idleSprite("spark", { small: true, cls: "exl-empty-art" })}<p><b>No cardio yet.</b> Tap one below to add it, or search for anything.</p></div>`;
@@ -4059,7 +4051,7 @@ function suggestedRows(catalogRows) {
           <div class="cardio-ideas">${ideas.map((c) => {
             const on = exlJustAdded.has(c.slug);
             return `<button type="button" class="cardio-chip${on ? " done" : ""}" data-exl="quick" data-i="${exlCatalog.indexOf(c)}" aria-pressed="${on}" aria-label="${on ? "Remove" : "Add"} ${esc(c.name)}">
-            <span class="cc-icon">${cardioSvg(cardioIcon(c.name), 18)}</span>${esc(c.name)}<span class="plus" aria-hidden="true">${on ? "✓" : "+"}</span></button>`;
+            <span class="cc-icon">${cardioArt(cardioIcon(c.name), 28)}</span>${esc(c.name)}<span class="plus" aria-hidden="true">${on ? "✓" : "+"}</span></button>`;
           }).join("")}</div>`
         : "",
     ];
@@ -4115,7 +4107,7 @@ function drawExerciseLookup(message = "") {
   });
   const suggested = q ? [] : suggestedRows(catalogRows);
   const rows = q
-    ? [...mine.map((x) => row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none${x.kind === "cardio" ? " cardio" : ""}">${x.kind === "cardio" ? cardioSvg(cardioIcon(x.name, x.icon), 22) : "🏋️"}</span>`, x.name, "Already in your list")), ...catalogRows]
+    ? [...mine.map((x) => row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none${x.kind === "cardio" ? " cardio" : ""}">${x.kind === "cardio" ? cardioArt(cardioIcon(x.name, x.icon), 40) : "🏋️"}</span>`, x.name, "Already in your list")), ...catalogRows]
     : suggested;
   const tail =
     message === "searching" ? `<span class="skel skel-result"></span>`.repeat(rows.length ? 2 : 4)

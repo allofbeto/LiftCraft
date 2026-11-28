@@ -782,8 +782,8 @@ function catalogTraits(x) {
   };
 }
 const KINDS = ["strength", "cardio"];
-// A cardio exercise's look and what it tracks (public/app.js draws these icons, CARDIO_SVG).
-const CARDIO_ICONS = ["run", "walk", "bike", "row", "swim", "rope", "stairs", "skate", "box", "dance", "hike", "hiit", "flame"];
+// A cardio exercise's look and what it tracks (public/cardio/ has the art; public/app.js the same keys).
+const CARDIO_ICONS = ["run", "walk", "bike", "row", "swim", "yoga", "climb", "skate", "box", "dance", "hike", "flame"];
 const TRACKS = ["distance", "time"];
 const DIST_UNITS = ["mi", "km", "m"];
 const MAX_TARGET_DISTANCE = { mi: 1000, km: 1600, m: 1600000 };
