@@ -8,6 +8,24 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
+  // Serve the app on torchrep.com and www.torchrep.com. Deploying creates the DNS records and certificates.
+  "routes": [
+    { "pattern": "torchrep.com", "custom_domain": true },
+    { "pattern": "www.torchrep.com", "custom_domain": true }
+  ],
+  // Email: RESEND_API_KEY is a secret (Cloudflare dashboard, or .dev.vars locally).
+  // Without the key, emails are printed to the log instead of sent.
+  // EMAIL_FROM must be on a domain verified in Resend. APP_URL is the base for links in emails
+  // (ignored on localhost, where links point back at the local server).
+  "vars": {
+    "EMAIL_FROM": "TorchRep <no-reply@torchrep.com>",
+    "APP_URL": "https://torchrep.com"
+  },
+  // Every 5 minutes: retry failed jobs. 04:00 UTC daily: clean up old sessions, links and jobs.
+  // The cleanup schedule must match CRON_CLEANUP in src/index.js.
+  "triggers": {
+    "crons": ["*/5 * * * *", "0 4 * * *"]
+  },
   "d1_databases": [
     {
       "binding": "DB",

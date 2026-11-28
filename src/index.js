@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
+import CATALOG from "./exercise-catalog.json";
+import { queueEmail, enqueue, runJob, runDueJobs, cleanup } from "./jobs.js";
 
 const SESSION_DAYS = 14;
 const PBKDF2_ITERATIONS = 100000; // Workers caps PBKDF2 at 100k
@@ -83,7 +85,22 @@ const COMMON_PASSWORDS = new Set([
 // Collapse internal whitespace and strip control characters from a display name.
 const normalizeName = (v) => String(v || "").replace(/\s+/g, " ").replace(/[\x00-\x1f\x7f]/g, "").trim();
 
-async function signup(request, env, url) {
+// Returns an error message, or null when the password is acceptable.
+function passwordProblem(password, email) {
+  if (password.length < 8) return "Password must be at least 8 characters.";
+  if (password.length > 200) return "Password is too long.";
+  if (COMMON_PASSWORDS.has(password.toLowerCase())) return "That password is too common. Please choose a stronger one.";
+  if (password.toLowerCase() === email || password.toLowerCase() === email.split("@")[0])
+    return "Your password can't be your email address.";
+  return null;
+}
+
+// Base URL for links in emails: APP_URL in production. Local dev links back to the local server.
+// The request-origin fallback is safe on Workers because Cloudflare only routes your own hostnames here.
+const isLocal = (url) => url.hostname === "localhost" || url.hostname === "127.0.0.1";
+const appUrl = (env, url) => String((!isLocal(url) && env.APP_URL) || url.origin).replace(/\/+$/, "");
+
+async function signup(request, env, url, ctx) {
   const body = await request.json().catch(() => ({}));
   const email = String(body.email || "").trim().toLowerCase();
   const firstName = normalizeName(body.firstName);
@@ -93,12 +110,8 @@ async function signup(request, env, url) {
   if (!firstName || !lastName) return json({ error: "First and last name are required." }, 400);
   if (firstName.length > 60 || lastName.length > 60) return json({ error: "Name is too long." }, 400);
   if (!EMAIL_RE.test(email) || email.length > 254) return json({ error: "Enter a valid email address." }, 400);
-  if (password.length < 8) return json({ error: "Password must be at least 8 characters." }, 400);
-  if (password.length > 200) return json({ error: "Password is too long." }, 400);
-  if (COMMON_PASSWORDS.has(password.toLowerCase()))
-    return json({ error: "That password is too common. Please choose a stronger one." }, 400);
-  if (password.toLowerCase() === email || password.toLowerCase() === email.split("@")[0])
-    return json({ error: "Your password can't be your email address." }, 400);
+  const problem = passwordProblem(password, email);
+  if (problem) return json({ error: problem }, 400);
 
   const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
   const hash = await hashPassword(password, salt);
@@ -116,6 +129,8 @@ async function signup(request, env, url) {
   }
 
   const cookie = await createSession(env, result.meta.last_row_id, url);
+  await queueEmail(env, ctx, { to: email, template: "welcome", data: { firstName, appUrl: appUrl(env, url) } })
+    .catch((e) => console.error("welcome email:", e)); // the account exists either way
   return json({ user: { email, firstName, lastName } }, 201, { "set-cookie": cookie });
 }
 
@@ -143,6 +158,99 @@ async function logout(request, env) {
   const token = getCookie(request, "session");
   if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
   return json({ ok: true }, 200, { "set-cookie": "session=; HttpOnly; Path=/; Max-Age=0" });
+}
+
+/* ---------- password reset ---------- */
+
+const RESET_MINUTES = 30;
+const RESETS_PER_HOUR = 3; // per account; protects the inbox owner and the email quota
+const BAD_RESET_LINK = "This reset link is invalid or has expired. Request a new one.";
+
+// Always gives the same answer, and does the work after responding, so neither the reply
+// nor its timing reveals whether an account exists.
+async function forgotPassword(request, env, url, ctx) {
+  const body = await request.json().catch(() => ({}));
+  const email = String(body.email || "").trim().toLowerCase();
+  if (!EMAIL_RE.test(email) || email.length > 254) return json({ error: "Enter a valid email address." }, 400);
+  ctx.waitUntil(sendResetLink(env, email, appUrl(env, url)).catch((e) => console.error("password reset:", e)));
+  return json({ ok: true, message: "If an account exists for that email, we've sent a link to reset your password." });
+}
+
+async function sendResetLink(env, email, base) {
+  const user = await env.DB.prepare("SELECT id, first_name FROM users WHERE email = ?").bind(email).first();
+  if (!user) return;
+
+  const now = Date.now();
+  const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM password_resets WHERE user_id = ? AND created_at > ?")
+    .bind(user.id, now - 3600e3)
+    .first();
+  if (n >= RESETS_PER_HOUR) return console.warn(`password reset: rate limit hit for user ${user.id}`);
+
+  const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
+  const expiresAt = now + RESET_MINUTES * 60e3;
+  await env.DB.prepare("INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
+    .bind(await sha256(token), user.id, now, expiresAt)
+    .run();
+
+  // The token rides in the URL fragment, which browsers never send to servers or in Referer headers.
+  const link = `${base}/#reset=${token}`;
+  const id = await enqueue(
+    env,
+    "email",
+    { to: email, template: "password_reset", data: { firstName: user.first_name, link, minutes: RESET_MINUTES } },
+    { expiresAt }, // no point retrying past the link's lifetime
+  );
+  await runJob(env, id);
+}
+
+async function resetPassword(request, env, url, ctx) {
+  const body = await request.json().catch(() => ({}));
+  const token = String(body.token || "");
+  const password = String(body.password || "");
+  if (!/^[0-9a-f]{64}$/.test(token)) return json({ error: BAD_RESET_LINK }, 400);
+
+  const tokenHash = await sha256(token);
+  const now = Date.now();
+  const row = await env.DB.prepare(
+    `SELECT u.id, u.email, u.first_name, u.last_name FROM password_resets r JOIN users u ON u.id = r.user_id
+     WHERE r.token_hash = ? AND r.used_at IS NULL AND r.expires_at > ?`,
+  )
+    .bind(tokenHash, now)
+    .first();
+  if (!row) return json({ error: BAD_RESET_LINK }, 400);
+
+  // Check the password before using up the link, so a weak choice doesn't burn it.
+  const problem = passwordProblem(password, row.email);
+  if (problem) return json({ error: problem }, 400);
+
+  // Claim the link atomically so two submissions can't both succeed.
+  const claimed = await env.DB.prepare(
+    "UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
+  )
+    .bind(now, tokenHash, now)
+    .run();
+  if (claimed.meta.changes !== 1) return json({ error: BAD_RESET_LINK }, 400);
+
+  const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
+  const hash = await hashPassword(password, salt);
+  await env.DB.batch([
+    env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?").bind(hash, salt, row.id),
+    // Any other outstanding links stop working, and every existing session is signed out.
+    env.DB.prepare("UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(now, row.id),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(row.id),
+  ]);
+
+  const cookie = await createSession(env, row.id, url);
+  await queueEmail(env, ctx, {
+    to: row.email,
+    template: "password_changed",
+    data: { firstName: row.first_name, appUrl: appUrl(env, url) },
+  }).catch((e) => console.error("password changed email:", e));
+  return json(
+    { user: { email: row.email, firstName: row.first_name, lastName: row.last_name } },
+    200,
+    { "set-cookie": cookie },
+  );
 }
 
 const cleanName = (v) => String(v ?? "").trim().slice(0, 80);
@@ -372,7 +480,7 @@ function mergeFoods(generic, off, branded) {
       keys.forEach((k) => seen.add(k));
       return true;
     })
-    .slice(0, 40);
+    .slice(0, 60);
 }
 
 async function barcodeOff(code, env) {
@@ -409,13 +517,15 @@ async function handleFood(request, url, env, user) {
     }
   }
   if (request.method !== "GET") return json({ error: "Not found." }, 404);
-  if (action === "recent") return json({ foods: await recentFoods("", 12, env, user) });
+  if (action === "recent") return json({ foods: (await recentFoods("", 60, env, user)).filter((f) => f.lately) });
   const busy = json({ error: "Food lookup is busy right now. Try again in a minute." }, 503);
   try {
     if (action === "search") {
       const q = (url.searchParams.get("q") || "").trim().slice(0, 100);
       if (q.length < 2) return json({ error: "Type at least 2 characters." }, 400);
-      const [recent, custom] = await Promise.all([recentFoods(q, 8, env, user), searchCustom(q, env, user)]);
+      const [past, custom] = await Promise.all([recentFoods(q, 40, env, user), searchCustom(q, env, user)]);
+      // Everything logged lately leads, then a few older logs.
+      const recent = [...past.filter((f) => f.lately), ...past.filter((f) => !f.lately).slice(0, 5)];
       const results = await Promise.allSettled([
         searchFdc(q, FDC_GENERIC, 12, env),
         searchOff(q, env),
@@ -733,7 +843,10 @@ async function deleteCustomFood(id, env, user) {
   return json({ ok: true });
 }
 
+const RECENT_DAYS = 30;
+
 // Foods this user has logged, newest first, one entry per name and brand, built from their last log.
+// Ones logged in the last RECENT_DAYS days are marked lately.
 async function recentFoods(q, limit, env, user) {
   const words = wordPatterns(q);
   const where = wordClauses("lower(name || ' ' || brand)", words);
@@ -746,7 +859,9 @@ async function recentFoods(q, limit, env, user) {
                    AND (SELECT COUNT(*) FROM custom_food_reports r WHERE r.food_id = f.id) < ?)
      ORDER BY m.id DESC LIMIT ?`,
   ).bind(user.id, ...words, REPORTS_TO_HIDE, limit).all();
-  return results.map(recentFoodRow);
+  // day is the user's local date, so this cutoff can be a day off around midnight.
+  const since = new Date(Date.now() - RECENT_DAYS * 86400000).toISOString().slice(0, 10);
+  return results.map((m) => ({ ...recentFoodRow(m), lately: m.day >= since }));
 }
 
 function recentFoodRow(m) {
@@ -852,6 +967,375 @@ const pick = (v, allowed) => (allowed.includes(v) ? v : "");
 const bodyLogRows = async (env, user) =>
   (await env.DB.prepare("SELECT day, weight, unit, body_fat AS bodyFat FROM body_logs WHERE user_id = ? ORDER BY day DESC").bind(user.id).all()).results;
 
+/* Exercise catalog: free-exercise-db (https://github.com/yuhonas/free-exercise-db), public domain.
+   Bundled with the worker, so lookups need no key and have no limits. Photos come from jsDelivr's CDN. */
+
+const CATALOG_IMG = "https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@main/exercises/";
+const squash = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+const startsWord = (text, w) => new RegExp(`(^|[^a-z0-9])${w.replace(/[^a-z0-9]/g, "\\$&")}`).test(text);
+
+// Gym shorthand, each pointing at the exercise people mean by it.
+const CATALOG_ALIASES = {
+  rdl: "Romanian_Deadlift",
+  ohp: "Standing_Military_Press",
+  "overhead press": "Standing_Military_Press",
+  "skull crusher": "Lying_Triceps_Press",
+  skullcrusher: "Lying_Triceps_Press",
+  "lateral raise": "Side_Lateral_Raise",
+  "lat raise": "Side_Lateral_Raise",
+  "pull up": "Pullups",
+  "push up": "Pushups",
+  "chin up": "Chin-Up",
+  "glute bridge": "Butt_Lift_Bridge",
+  "calf raise": "Standing_Calf_Raises",
+  "leg curl": "Lying_Leg_Curls",
+  "leg extension": "Leg_Extensions",
+  "bicep curl": "Dumbbell_Bicep_Curl",
+  "fly": "Dumbbell_Flyes",
+};
+
+// Best first: exact name, name starts with it, every word starts a word of the name,
+// then matches on muscle or equipment ("chest", "kettlebell"). Common lifts lead, then shorter (plainer) names.
+function catalogScore(x, q, words, aliased) {
+  const name = x.name.toLowerCase();
+  let score =
+    name === q ? 100
+    : aliased.has(x.id) ? 90
+    : name.startsWith(q) ? 80
+    : x.muscle.toLowerCase() === q ? 75 // "chest" lists chest exercises, not just names that say chest
+    : words.every((w) => startsWord(name, w)) ? (name.includes(q) ? 70 : 60)
+    : q.length >= 4 && squash(name).includes(squash(q)) ? 50 // "pullup" finds "Pull-Up", "pushup" finds "Pushups"
+    : words.every((w) => startsWord(`${name} ${x.muscle} ${x.also.join(" ")} ${x.equipment} ${x.category}`.toLowerCase(), w)) ? 30
+    : 0;
+  if (score && x.staple) score += 10 * x.staple; // the classic barbell lifts lead, then other gym staples
+  return score;
+}
+
+const CATALOG_BY_ID = new Map(CATALOG.map((x) => [x.id, x]));
+
+// Every exercise sits in one of these, so training focus can be summed up across exercises.
+const BODY_GROUPS = ["Chest", "Back", "Shoulders", "Arms", "Core", "Legs", "Glutes", "Full body"];
+const INTENSITIES = ["Light", "Moderate", "Hard"];
+const MUSCLE_GROUP = {
+  Chest: "Chest",
+  Lats: "Back", "Middle Back": "Back", "Lower Back": "Back", Traps: "Back",
+  Shoulders: "Shoulders", Neck: "Shoulders",
+  Biceps: "Arms", Triceps: "Arms", Forearms: "Arms",
+  Abdominals: "Core",
+  Quadriceps: "Legs", Hamstrings: "Legs", Calves: "Legs", Adductors: "Legs", Abductors: "Legs",
+  Glutes: "Glutes",
+};
+const oneOf = (list, v) => (list.includes(v) ? v : "");
+
+// What a catalog exercise works and how taxing it is: stretches are light, isolation work and cardio moderate,
+// compound lifts and jumps hard. Olympic lifts, strongman and cardio count as full body.
+function catalogTraits(x) {
+  const fullBody = ["Olympic Weightlifting", "Strongman", "Cardio"].includes(x.category);
+  return {
+    bodyGroup: fullBody ? "Full body" : MUSCLE_GROUP[x.muscle] || "",
+    intensity: x.category === "Stretching" ? "Light" : x.category === "Cardio" || x.mechanic !== "Compound" ? "Moderate" : "Hard",
+  };
+}
+const catalogImages = (x) => (x.imgs || []).map((p) => CATALOG_IMG + p.split("/").map(encodeURIComponent).join("/"));
+
+// Catalog entries matching q, best first, as [score, entry].
+function rankCatalog(rawQ) {
+  const q = rawQ.toLowerCase().replace(/\s+/g, " ").trim();
+  const words = q.split(" ");
+  const aliased = new Set(Object.entries(CATALOG_ALIASES).filter(([a]) => a.startsWith(q) || q.startsWith(a)).map(([, id]) => id));
+  return CATALOG.map((x) => [catalogScore(x, q, words, aliased), x])
+    .filter(([score]) => score > 0)
+    .sort(([a, x], [b, y]) => b - a || x.name.length - y.name.length);
+}
+
+const searchExerciseCatalog = (q) =>
+  rankCatalog(q).slice(0, 25).map(([, x]) => ({
+    slug: x.id,
+    name: x.name,
+    equipment: x.equipment,
+    muscle: x.muscle,
+    level: x.level,
+    ...catalogTraits(x),
+    targets: exerciseTargets({ name: x.name, catalogId: x.id }),
+    image: catalogImages(x)[0] ?? null,
+  }));
+
+// The guide for one of the user's exercises: the catalog entry it was picked from,
+// else the closest match by name (only when every word of the name matches).
+function exerciseGuide(x) {
+  const linked = CATALOG_BY_ID.get(x.catalogId);
+  if (linked) return catalogGuide(linked, "linked");
+  const [best] = rankCatalog(x.name);
+  return best && best[0] >= 60 ? catalogGuide(best[1], "name") : null;
+}
+
+function catalogGuide(entry, matched) {
+  return {
+    id: entry.id,
+    name: entry.name,
+    matched,
+    muscle: entry.muscle,
+    also: entry.also,
+    equipment: entry.equipment,
+    category: entry.category,
+    level: entry.level,
+    steps: entry.steps,
+    images: catalogImages(entry),
+    targets: exerciseTargets({ name: entry.name, catalogId: entry.id }),
+  };
+}
+
+/* Training focus: how the logged work splits across body groups over the last N days, against the N before.
+   Work is sets (the "×" lines a logged set adds to the day's notes; a note with none counts as one),
+   weighted by intensity. Exercises without a body group borrow one from their catalog match. */
+
+const INTENSITY_WEIGHT = { Light: 0.5, Moderate: 1, Hard: 1.5 };
+const countSets = (note) => Math.max(1, (note.match(/×/g) || []).length);
+const shiftDay = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+
+// The muscles tracked, grouped as lifters name them. Ids match the shapes in public/body/masks;
+// the transverse abdominis sits under the other abs, so it has no shape on the map.
+const MUSCLES = {
+  Chest: ["upperchest", "midchest", "lowerchest"],
+  Back: ["lats", "traps", "rhomboids", "lowerback", "rotatorcuff"],
+  Shoulders: ["frontdelts", "sidedelts", "reardelts"],
+  Arms: ["biceps", "triceps", "brachialis", "forearms"],
+  Legs: ["quads", "hamstrings", "glutes", "adductors", "abductors", "hipflexors"],
+  Calves: ["gastrocnemius", "soleus"],
+  Core: ["upperabs", "lowerabs", "obliques", "transverse"],
+};
+const ALL_REGIONS = Object.values(MUSCLES).flat();
+// The body group each muscle's work counts toward (calves count as legs; glutes and outer hips as glutes).
+const REGION_GROUP = Object.fromEntries(Object.entries(MUSCLES).flatMap(([set, ids]) =>
+  ids.map((r) => [r, ["glutes", "abductors"].includes(r) ? "Glutes" : set === "Calves" ? "Legs" : set])));
+// Muscles a user can pick for an exercise in each body group.
+const GROUP_MUSCLES = {
+  Chest: MUSCLES.Chest, Back: MUSCLES.Back, Shoulders: MUSCLES.Shoulders, Arms: MUSCLES.Arms, Core: MUSCLES.Core,
+  Legs: [...MUSCLES.Legs, ...MUSCLES.Calves], Glutes: ["glutes", "abductors", "adductors", "hamstrings"], "Full body": ALL_REGIONS,
+};
+const cleanMuscles = (v) => [...new Set(String(v || "").split(",").map((m) => m.trim()).filter((m) => ALL_REGIONS.includes(m)))].join(",");
+
+// How much of a set reaches each muscle, when all that's known is the catalog's muscle (or the one typed in):
+// the named muscle fully, muscles it drags along partly. A catalog exercise's secondary muscles count half.
+const MUSCLE_REGIONS = {
+  Chest: { midchest: 1, upperchest: 0.7, lowerchest: 0.7 },
+  Shoulders: { frontdelts: 1, sidedelts: 0.7, reardelts: 0.4 },
+  Biceps: { biceps: 1, brachialis: 0.6 },
+  Triceps: { triceps: 1 },
+  Forearms: { forearms: 1 },
+  Abdominals: { upperabs: 1, lowerabs: 1, obliques: 0.5, transverse: 0.5 },
+  Quadriceps: { quads: 1, hipflexors: 0.3 },
+  Hamstrings: { hamstrings: 1 },
+  Calves: { gastrocnemius: 1, soleus: 0.7 },
+  Glutes: { glutes: 1 },
+  Lats: { lats: 1, rhomboids: 0.4 },
+  "Middle Back": { rhomboids: 1, traps: 0.6, lats: 0.5, reardelts: 0.4 },
+  "Lower Back": { lowerback: 1 },
+  Traps: { traps: 1 },
+  Neck: { traps: 0.6 },
+  Adductors: { adductors: 1 },
+  Abductors: { abductors: 1 },
+};
+const GROUP_REGIONS = {
+  Chest: { midchest: 1, upperchest: 1, lowerchest: 1 },
+  Back: { lats: 1, rhomboids: 1, traps: 0.6, lowerback: 0.6, rotatorcuff: 0.4 },
+  Shoulders: { frontdelts: 1, sidedelts: 1, reardelts: 1 },
+  Arms: { biceps: 1, triceps: 1, brachialis: 0.6, forearms: 0.6 },
+  Core: { upperabs: 1, lowerabs: 1, obliques: 1, transverse: 0.6 },
+  Legs: { quads: 1, hamstrings: 1, gastrocnemius: 0.6, soleus: 0.5, adductors: 0.6 },
+  Glutes: { glutes: 1, abductors: 0.6, hamstrings: 0.4 },
+  "Full body": Object.fromEntries(ALL_REGIONS.map((r) => [r, 0.4])),
+};
+// The exercise's name says more than its muscle: an incline press is upper chest, a lateral raise side delts,
+// a seated calf raise the soleus. First match in the exercise's body group wins.
+const NAME_RULES = {
+  Chest: [
+    [/incline|low[- ]?to[- ]?high|reverse[- ]grip bench|landmine press|svend/, { upperchest: 1, midchest: 0.5, frontdelts: 0.5 }],
+    [/decline|dip|high[- ]?to[- ]?low/, { lowerchest: 1, midchest: 0.5, triceps: 0.5 }],
+    [/fly|flye|crossover|pec deck|butterfly/, { midchest: 1, upperchest: 0.5, lowerchest: 0.5 }],
+    [/./, { midchest: 1, upperchest: 0.5, lowerchest: 0.5, frontdelts: 0.5, triceps: 0.5 }],
+  ],
+  Shoulders: [
+    [/lateral|side raise|side delt|upright row|lu raise|\by[- ]raise/, { sidedelts: 1, frontdelts: 0.3, traps: 0.3 }],
+    [/rear|reverse fl|face pull|bent[- ]over (lateral |delt )?raise|reverse pec/, { reardelts: 1, rhomboids: 0.5, rotatorcuff: 0.4 }],
+    [/external rotation|internal rotation|rotator|cuban/, { rotatorcuff: 1, reardelts: 0.4 }],
+    [/front raise|front delt/, { frontdelts: 1, upperchest: 0.3 }],
+    [/shrug/, { traps: 1 }],
+    [/press|push|arnold|military|overhead|jerk/, { frontdelts: 1, sidedelts: 0.6, triceps: 0.5 }],
+  ],
+  Arms: [
+    [/hammer|reverse(?:[- ]grip)? curl|zottman|cross[- ]?body curl|pinwheel/, { brachialis: 1, biceps: 0.6, forearms: 0.6 }],
+    [/close[- ]grip (bench|press|push)|jm press|dip/, { triceps: 1, midchest: 0.5, frontdelts: 0.5 }],
+    [/wrist|grip(per| trainer| training)|hand grip|farmer|forearm|plate pinch/, { forearms: 1 }],
+    [/curl/, { biceps: 1, brachialis: 0.5 }],
+    [/extension|push[- ]?down|skull|kick[- ]?back|tricep/, { triceps: 1 }],
+  ],
+  Core: [
+    [/oblique|twist|side bend|side plank|wood ?chop|bicycle|windshield|pallof|saxon|russian/, { obliques: 1, transverse: 0.4 }],
+    [/leg raise|knee raise|reverse crunch|hanging|flutter|scissor|toes?[- ]to[- ]bar|v[- ]up|jack ?knife|mountain climber|knee tuck/, { lowerabs: 1, hipflexors: 0.5, upperabs: 0.4 }],
+    [/plank|vacuum|hollow|dead ?bug|bird ?dog|roll ?out|ab roller|ab wheel|stir the pot|body saw|bear crawl/, { transverse: 1, upperabs: 0.6, lowerabs: 0.6 }],
+    [/crunch|sit[- ]?up/, { upperabs: 1, lowerabs: 0.4 }],
+  ],
+  Back: [
+    [/shrug/, { traps: 1 }],
+    [/upright row/, { traps: 1, sidedelts: 0.8 }],
+    [/face pull|rear delt|reverse fl/, { reardelts: 1, rhomboids: 0.7, rotatorcuff: 0.4 }],
+    [/deadlift|rack pull/, { lowerback: 1, hamstrings: 1, glutes: 1, traps: 0.5, quads: 0.5, forearms: 0.5 }],
+    [/good morning|hyperextension|back extension|superman/, { lowerback: 1, hamstrings: 0.5, glutes: 0.5 }],
+    [/pullover|straight[- ]arm/, { lats: 1 }],
+    [/row/, { rhomboids: 1, lats: 1, traps: 0.5, reardelts: 0.5, biceps: 0.5 }],
+    [/pull[- ]?up|chin[- ]?up|pull[- ]?down/, { lats: 1, rhomboids: 0.5, biceps: 0.5 }],
+    [/scap|retraction/, { rhomboids: 1, traps: 0.5 }],
+  ],
+  Legs: [
+    [/seated calf|bent[- ]knee calf|soleus/, { soleus: 1, gastrocnemius: 0.4 }],
+    [/calf|calves|toe raise/, { gastrocnemius: 1, soleus: 0.6 }],
+    [/leg curl|hamstring curl|nordic|glute[- ]ham/, { hamstrings: 1, gastrocnemius: 0.3 }],
+    [/romanian|\brdl\b|stiff[- ]leg|good morning/, { hamstrings: 1, glutes: 1, lowerback: 0.5 }],
+    [/deadlift/, { hamstrings: 1, glutes: 1, lowerback: 1, quads: 0.5, traps: 0.5 }],
+    [/adduct|copenhagen/, { adductors: 1 }],
+    [/abduct|clamshell|fire hydrant|band walk|monster walk/, { abductors: 1, glutes: 0.6 }],
+    [/leg extension|sissy/, { quads: 1 }],
+    [/lunge|split squat|step[- ]?up|bulgarian/, { quads: 1, glutes: 1, hamstrings: 0.5, adductors: 0.5 }],
+    [/sumo/, { quads: 1, adductors: 1, glutes: 1, hamstrings: 0.5 }],
+    [/squat|leg press|hack/, { quads: 1, glutes: 1, hamstrings: 0.5, adductors: 0.5, lowerback: 0.3 }],
+  ],
+  Glutes: [
+    [/abduct|clamshell|fire hydrant|band walk|monster walk|lateral walk/, { abductors: 1, glutes: 0.6 }],
+    [/thrust|bridge|kick[- ]?back|pull[- ]?through/, { glutes: 1, hamstrings: 0.5 }],
+    [/deadlift|romanian|\brdl\b/, { glutes: 1, hamstrings: 1, lowerback: 0.5 }],
+    [/squat|lunge|step[- ]?up/, { glutes: 1, quads: 1, hamstrings: 0.5 }],
+  ],
+};
+const MUSCLE_NAMES = new Map(Object.keys(MUSCLE_REGIONS).map((m) => [m.toLowerCase(), m]));
+// A muscle that only assists reaches its main part: shoulders help pulls with the rear delts and presses with the front,
+// abs help by bracing.
+const helperRegions = (muscle, group) =>
+  muscle === "Shoulders" ? (group === "Back" ? { reardelts: 1 } : { frontdelts: 1 })
+  : muscle === "Abdominals" ? { transverse: 1, upperabs: 0.5, lowerabs: 0.5 }
+  : Object.fromEntries(Object.entries(MUSCLE_REGIONS[muscle] || {}).filter(([, w]) => w >= 1));
+
+function addRegions(into, regions, scale) {
+  for (const [r, w] of Object.entries(regions || {})) into[r] = Math.max(into[r] || 0, w * scale);
+  return into;
+}
+const nameRegions = (group, ...names) => {
+  const text = names.filter(Boolean).join(" | ").toLowerCase();
+  return (NAME_RULES[group] || []).find(([re]) => re.test(text))?.[1];
+};
+
+const catalogMatch = new Map(); // exercise name → closest catalog entry (or null)
+function exerciseTraits(x) {
+  let entry = CATALOG_BY_ID.get(x.catalogId);
+  if (!entry) {
+    if (!catalogMatch.has(x.name)) {
+      const [best] = rankCatalog(x.name);
+      catalogMatch.set(x.name, best && best[0] >= 60 ? best[1] : null);
+    }
+    entry = catalogMatch.get(x.name);
+  }
+  const guess = entry ? catalogTraits(entry) : {};
+  const estimated = !x.bodyGroup && !!guess.bodyGroup;
+  const bodyGroup = x.bodyGroup || guess.bodyGroup || "";
+  const intensity = x.intensity || guess.intensity || "Moderate";
+  // Muscles, most precise first: the ones the user picked; else what the name says within the body group;
+  // else the catalog's muscles (when it agrees on the body group), the muscle typed in, or the whole body group.
+  const picked = (x.muscles || "").split(",").filter(Boolean);
+  const typed = MUSCLE_NAMES.get((x.muscle || "").trim().toLowerCase());
+  const fromCatalog = entry && guess.bodyGroup === bodyGroup;
+  const byName = nameRegions(bodyGroup === "Full body" ? MUSCLE_GROUP[entry?.muscle] : bodyGroup, x.name, fromCatalog && entry.name);
+  const regions =
+    picked.length ? Object.fromEntries(picked.map((m) => [m, 1]))
+    : fromCatalog ? addRegions(addRegions({}, byName || MUSCLE_REGIONS[entry.muscle], 1), Object.assign({}, ...entry.also.map((m) => helperRegions(m, bodyGroup))), 0.5)
+    : byName ? addRegions({}, byName, 1)
+    : typed ? addRegions({}, MUSCLE_REGIONS[typed], 1)
+    : addRegions({}, GROUP_REGIONS[bodyGroup], 1);
+  // Body groups the work counts toward: those of the muscles it aims at (a squat is legs and glutes);
+  // full-body lifts left automatic stay full body.
+  const aimed = [...new Set(Object.entries(regions).filter(([, w]) => w >= 1).map(([r]) => REGION_GROUP[r]))];
+  const groups = bodyGroup === "Full body" && !picked.length ? ["Full body"] : aimed.length ? aimed : bodyGroup ? [bodyGroup] : [];
+  return { bodyGroup, intensity, estimated, regions, groups };
+}
+// The muscles an exercise aims at (not ones it only helps), strongest first.
+const exerciseTargets = (x) => Object.entries(exerciseTraits(x).regions).filter(([, w]) => w >= 1).map(([r]) => r);
+
+async function trainingFocus(env, user, url) {
+  const days = [7, 30, 90].includes(Number(url.searchParams.get("days"))) ? Number(url.searchParams.get("days")) : 30;
+  const today = validDay(url.searchParams.get("today")) ? url.searchParams.get("today") : new Date().toISOString().slice(0, 10);
+  const from = shiftDay(today, -(days - 1));
+  const prevFrom = shiftDay(from, -days);
+  const [xs, notes, lasts] = await Promise.all([
+    env.DB.prepare("SELECT id, name, muscle, muscles, body_group AS bodyGroup, intensity, catalog_id AS catalogId FROM exercises WHERE user_id = ?").bind(user.id).all(),
+    env.DB.prepare("SELECT exercise_id AS id, day, note FROM day_notes WHERE user_id = ? AND day BETWEEN ? AND ? AND trim(note) <> ''")
+      .bind(user.id, prevFrom, today).all(),
+    env.DB.prepare("SELECT exercise_id AS id, MAX(day) AS day FROM day_notes WHERE user_id = ? AND day <= ? AND trim(note) <> '' GROUP BY exercise_id")
+      .bind(user.id, today).all(),
+  ]);
+  const traits = new Map(xs.results.map((x) => [x.id, { ...x, ...exerciseTraits(x) }]));
+  const groups = new Map(BODY_GROUPS.map((g) => [g, { group: g, load: 0, prevLoad: 0, sets: 0, days: new Set(), lastDay: null, exercises: new Map() }]));
+  const unassigned = new Map();
+  const regions = Object.fromEntries(ALL_REGIONS.map((r) => [r, { load: 0, sets: 0, lastDay: null, exercises: new Map() }]));
+  for (const n of notes.results) {
+    const x = traits.get(n.id);
+    if (!x) continue;
+    if (n.day >= from) {
+      const sets = countSets(n.note);
+      for (const [r, w] of Object.entries(x.regions)) {
+        const reg = regions[r];
+        reg.load += sets * INTENSITY_WEIGHT[x.intensity] * w;
+        if (w >= 1) reg.sets += sets; // sets aimed at this muscle, not ones it only helped with
+        reg.exercises.set(x.name, (reg.exercises.get(x.name) || 0) + sets * w);
+      }
+    }
+    if (!x.groups.length) {
+      if (n.day >= from) unassigned.set(x.id, x.name);
+      continue;
+    }
+    // An exercise hitting several groups shares its work between them; its sets show under each.
+    const sets = countSets(n.note);
+    const load = (sets * INTENSITY_WEIGHT[x.intensity]) / x.groups.length;
+    for (const name of x.groups) {
+      const g = groups.get(name);
+      if (n.day < from) {
+        g.prevLoad += load;
+        continue;
+      }
+      g.load += load;
+      g.sets += sets;
+      g.days.add(n.day);
+      const e = g.exercises.get(x.id) || { id: x.id, name: x.name, sets: 0, intensity: x.intensity, estimated: x.estimated };
+      e.sets += sets;
+      g.exercises.set(x.id, e);
+    }
+  }
+  for (const l of lasts.results) {
+    const x = traits.get(l.id);
+    for (const g of (x?.groups || []).map((name) => groups.get(name))) if (!g.lastDay || l.day > g.lastDay) g.lastDay = l.day;
+    for (const [r, w] of Object.entries(x?.regions || {})) {
+      if (!regions[r].lastDay || l.day > regions[r].lastDay) regions[r].lastDay = l.day;
+    }
+  }
+  return {
+    days,
+    from,
+    today,
+    groups: [...groups.values()].map((g) => ({
+      ...g,
+      load: Math.round(g.load * 10) / 10,
+      prevLoad: Math.round(g.prevLoad * 10) / 10,
+      days: g.days.size,
+      exercises: [...g.exercises.values()].sort((a, b) => b.sets - a.sets),
+    })),
+    regions: Object.fromEntries(Object.entries(regions).map(([r, v]) => [r, {
+      load: Math.round(v.load * 10) / 10,
+      sets: v.sets,
+      lastDay: v.lastDay,
+      top: [...v.exercises].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name]) => name),
+    }])),
+    unassigned: [...unassigned].map(([id, name]) => ({ id, name })),
+  };
+}
+
 async function handleData(request, env, url, user) {
   const [, resource, rawId, sub, arg] = url.pathname.split("/").filter(Boolean); // api/<resource>/<id>/<sub>
   const id = rawId ? Number(rawId) : null;
@@ -861,11 +1345,21 @@ async function handleData(request, env, url, user) {
   const ownsExercise = (exId) =>
     env.DB.prepare("SELECT id FROM exercises WHERE id = ? AND user_id = ?").bind(exId, user.id).first();
 
+  if (resource === "catalog" && method === "GET" && !rawId) {
+    const entryId = url.searchParams.get("id");
+    if (entryId) {
+      const entry = CATALOG_BY_ID.get(entryId);
+      return entry ? json({ guide: catalogGuide(entry, "linked") }) : json({ error: "Not found." }, 404);
+    }
+    const q = (url.searchParams.get("q") || "").trim().slice(0, 80);
+    return json({ results: q.length < 2 ? [] : searchExerciseCatalog(q) });
+  }
+
   if (resource === "library" && method === "GET") {
     const [f, x] = await Promise.all([
       env.DB.prepare("SELECT id, name, parent_id AS parentId, color FROM folders WHERE user_id = ? ORDER BY position, name COLLATE NOCASE").bind(user.id).all(),
       env.DB.prepare(
-        `SELECT x.id, x.name, x.folder_id AS folderId, x.color,
+        `SELECT x.id, x.name, x.folder_id AS folderId, x.color, x.body_group AS bodyGroup, x.intensity,
                 (SELECT COUNT(*) FROM day_notes n WHERE n.exercise_id = x.id AND trim(n.note) <> '') AS dayCount,
                 (SELECT MAX(day) FROM day_notes n WHERE n.exercise_id = x.id AND trim(n.note) <> '') AS lastDay
          FROM exercises x WHERE x.user_id = ? ORDER BY x.position, x.name COLLATE NOCASE`,
@@ -873,6 +1367,8 @@ async function handleData(request, env, url, user) {
     ]);
     return json({ folders: f.results, exercises: x.results });
   }
+
+  if (resource === "focus" && method === "GET") return json(await trainingFocus(env, user, url));
 
   if (resource === "progress" && method === "GET") {
     const [days, ex] = await Promise.all([
@@ -1129,16 +1625,29 @@ async function handleData(request, env, url, user) {
       const folderId = await ownedFolder(env, user.id, body.folderId ?? null);
       if (folderId === undefined) return json({ error: "Folder not found." }, 404);
       const pos = (await env.DB.prepare("SELECT COALESCE(MAX(position), 0) + 1 AS p FROM exercises WHERE user_id = ?").bind(user.id).first()).p;
-      const r = await env.DB.prepare("INSERT INTO exercises (user_id, folder_id, name, position) VALUES (?, ?, ?, ?)")
-        .bind(user.id, folderId, name, pos).run();
-      return json({ exercise: { id: r.meta.last_row_id, name, folderId, dayCount: 0, lastDay: null } }, 201);
+      const equipment = cleanName(body.equipment); // filled in when picked from the catalog
+      const muscle = cleanName(body.muscle);
+      const entry = CATALOG_BY_ID.get(body.catalogId);
+      const traits = entry ? catalogTraits(entry) : {};
+      const bodyGroup = oneOf(BODY_GROUPS, body.bodyGroup) || traits.bodyGroup || "";
+      const intensity = oneOf(INTENSITIES, body.intensity) || traits.intensity || "";
+      const muscles = cleanMuscles(body.muscles);
+      const r = await env.DB.prepare(
+        `INSERT INTO exercises (user_id, folder_id, name, position, equipment, muscle, catalog_id, body_group, intensity, muscles)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(user.id, folderId, name, pos, equipment, muscle, entry ? entry.id : "", bodyGroup, intensity, muscles).run();
+      return json({ exercise: { id: r.meta.last_row_id, name, folderId, equipment, muscle, bodyGroup, intensity, muscles, dayCount: 0, lastDay: null } }, 201);
     }
     if (method === "GET" && id && !sub) {
       const x = await env.DB.prepare(
-        "SELECT id, name, folder_id AS folderId, equipment, muscle, split FROM exercises WHERE id = ? AND user_id = ?",
+        "SELECT id, name, folder_id AS folderId, equipment, muscle, muscles, body_group AS bodyGroup, intensity, split, catalog_id AS catalogId FROM exercises WHERE id = ? AND user_id = ?",
       ).bind(id, user.id).first();
       if (!x) return json({ error: "Not found." }, 404);
       x.split = x.split === 1; // expose as a boolean
+      // What counts when no muscles are picked: muscles it aims at, and ones it assists.
+      const auto = exerciseTraits({ ...x, muscles: "" }).regions;
+      x.autoMuscles = Object.keys(auto).filter((r) => auto[r] >= 1);
+      x.autoAssists = Object.keys(auto).filter((r) => auto[r] >= 0.5 && auto[r] < 1);
       const [e, n] = await Promise.all([
         env.DB.prepare("SELECT * FROM entries WHERE exercise_id = ? ORDER BY logged_at DESC, id DESC").bind(id).all(),
         env.DB.prepare("SELECT day, note FROM day_notes WHERE exercise_id = ?").bind(id).all(),
@@ -1152,13 +1661,19 @@ async function handleData(request, env, url, user) {
       const folderId = await ownedFolder(env, user.id, body.folderId ?? null);
       if (folderId === undefined) return json({ error: "Folder not found." }, 404);
       await env.DB.prepare(
-        "UPDATE exercises SET name = ?, folder_id = ?, equipment = ?, muscle = ?, split = ? WHERE id = ? AND user_id = ?",
-      ).bind(name, folderId, cleanName(body.equipment), cleanName(body.muscle), body.split ? 1 : 0, id, user.id).run();
+        "UPDATE exercises SET name = ?, folder_id = ?, equipment = ?, muscle = ?, body_group = ?, intensity = ?, muscles = ?, split = ? WHERE id = ? AND user_id = ?",
+      ).bind(name, folderId, cleanName(body.equipment), cleanName(body.muscle), oneOf(BODY_GROUPS, body.bodyGroup), oneOf(INTENSITIES, body.intensity),
+        cleanMuscles(body.muscles), body.split ? 1 : 0, id, user.id).run();
       return json({ ok: true });
     }
     if (method === "DELETE" && id && !sub) {
       await env.DB.prepare("DELETE FROM exercises WHERE id = ? AND user_id = ?").bind(id, user.id).run();
       return json({ ok: true });
+    }
+    if (method === "GET" && id && sub === "guide") {
+      const x = await env.DB.prepare("SELECT name, catalog_id AS catalogId FROM exercises WHERE id = ? AND user_id = ?").bind(id, user.id).first();
+      if (!x) return json({ error: "Not found." }, 404);
+      return json({ guide: exerciseGuide(x) });
     }
     if (method === "PUT" && id && sub === "notes" && /^\d{4}-\d{2}-\d{2}$/.test(arg || "")) {
       if (!(await ownsExercise(id))) return json({ error: "Not found." }, 404);
@@ -1202,17 +1717,21 @@ async function handleData(request, env, url, user) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
     try {
       switch (route) {
         case "POST /api/signup":
-          return await signup(request, env, url);
+          return await signup(request, env, url, ctx);
         case "POST /api/login":
           return await login(request, env, url);
         case "POST /api/logout":
           return await logout(request, env);
+        case "POST /api/password/forgot":
+          return await forgotPassword(request, env, url, ctx);
+        case "POST /api/password/reset":
+          return await resetPassword(request, env, url, ctx);
         case "GET /api/me": {
           const user = await currentUser(request, env);
           return user ? json({ user }) : json({ error: "Not signed in." }, 401);
@@ -1223,7 +1742,7 @@ export default {
         if (!user) return json({ error: "Not signed in." }, 401);
         return await handleFood(request, url, env, user);
       }
-      if (/^\/api\/(library|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|entries)(\/|$)/.test(url.pathname)) {
+      if (/^\/api\/(library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|entries)(\/|$)/.test(url.pathname)) {
         const user = await currentUser(request, env);
         if (!user) return json({ error: "Not signed in." }, 401);
         return await handleData(request, env, url, user);
@@ -1235,4 +1754,12 @@ export default {
     if (url.pathname.startsWith("/api/")) return json({ error: "Not found." }, 404);
     return env.ASSETS.fetch(request);
   },
+
+  // Cron triggers from wrangler.jsonc.
+  async scheduled(event, env, ctx) {
+    if (event.cron === CRON_CLEANUP) ctx.waitUntil(cleanup(env));
+    else ctx.waitUntil(runDueJobs(env));
+  },
 };
+
+const CRON_CLEANUP = "0 4 * * *"; // keep in sync with wrangler.jsonc

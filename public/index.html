@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#160219">
   <meta name="apple-mobile-web-app-title" content="TorchRep">
   <script src="/theme.js"></script>
@@ -43,6 +43,27 @@
         <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
         <p class="error" role="alert"></p>
         <button class="primary" type="submit">Log in</button>
+        <button class="link center" type="button" data-show="forgot">Forgot password?</button>
+      </form>
+
+      <form id="forgot-form" novalidate hidden>
+        <h2 class="auth-title">Reset your password</h2>
+        <p class="auth-intro">Enter the email you signed up with, and we'll send you a link to choose a new password.</p>
+        <label>Email <input name="email" type="email" autocomplete="email" required></label>
+        <p class="error" role="alert"></p>
+        <p class="auth-notice" role="status" hidden></p>
+        <button class="primary" type="submit">Send reset link</button>
+        <button class="link center" type="button" data-show="login">Back to log in</button>
+      </form>
+
+      <form id="reset-form" novalidate hidden>
+        <h2 class="auth-title">Choose a new password</h2>
+        <p class="auth-intro">You'll be signed out on every other device.</p>
+        <label>New password <input name="password" type="password" minlength="8" autocomplete="new-password" required>
+          <small>At least 8 characters</small></label>
+        <p class="error" role="alert"></p>
+        <button class="primary" type="submit">Save new password</button>
+        <button class="link center" type="button" data-show="forgot">Need a new link?</button>
       </form>
     </section>
 
@@ -51,37 +72,29 @@
 
   <nav id="tabbar" hidden aria-label="Main">
     <button data-tab="home" aria-label="Home">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5 12 3.5l8.5 7V19a1.5 1.5 0 0 1-1.5 1.5h-4V15a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5.5H5A1.5 1.5 0 0 1 3.5 19z"/></svg>
       <span>Home</span>
     </button>
+    <button data-tab="workouts" aria-label="Workouts">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>
+      <span>Workouts</span>
+    </button>
     <button data-tab="meals" aria-label="Meals">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2v20"/><path d="M4 2v6a3 3 0 0 0 6 0V2"/><path d="M18 22V2c-2.5 1-4 3.5-4 7v4h4"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 2v20"/><path d="M4 2v6a3 3 0 0 0 6 0V2"/><path d="M18 22V2c-2.5 1-4 3.5-4 7v4h4"/></svg>
       <span>Meals</span>
     </button>
-    <button data-tab="add" class="add" aria-label="Add">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      <span>Add</span>
+    <button data-tab="progress" aria-label="Progress">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l5.5-5.5 4 4L21 7"/><path d="M15 7h6v6"/></svg>
+      <span>Progress</span>
     </button>
     <button data-tab="profile" aria-label="Profile">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></svg>
       <span>Profile</span>
-    </button>
-    <button data-tab="logout" aria-label="Log out">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-      <span>Logout</span>
     </button>
   </nav>
 
   <dialog id="dlg"><form method="dialog" id="dlg-form"><h3 id="dlg-title"></h3><input id="dlg-input" maxlength="80" autocomplete="off"><div class="dlg-actions"><button value="cancel" type="button" id="dlg-cancel">Cancel</button><button class="primary" value="ok">Save</button></div></form></dialog>
 
-  <dialog id="choose"><form method="dialog">
-    <h3>Add to <span id="choose-ctx">TorchRep</span></h3>
-    <div class="choose-grid">
-      <button value="folder" class="choose-opt"><span class="ci">📁</span>Folder</button>
-      <button value="exercise" class="choose-opt"><span class="ci">🏋️</span>Exercise</button>
-    </div>
-    <button value="cancel" type="button" id="choose-cancel" class="ghost">Cancel</button>
-  </form></dialog>
 
   <dialog id="colors"><form method="dialog">
     <h3>Choose a color</h3>
@@ -94,9 +107,22 @@
       <h3>Brain Break</h3>
       <button type="button" id="sudoku-close" class="icon-btn" aria-label="Close">✕</button>
     </div>
-    <p id="sudoku-status" class="sudoku-status muted"></p>
-    <div id="sudoku-grid" class="sudoku-grid"></div>
-    <div class="sudoku-actions"><button type="button" id="sudoku-new" class="ghost">New puzzle</button></div>
+    <div class="sudoku-play">
+      <div id="sudoku-timer" class="sudoku-timer" role="timer" aria-label="Time this session">0:00</div>
+      <div class="sudoku-scores">
+        <div><strong id="sudoku-score">0</strong><span>Score</span></div>
+        <div><strong id="sudoku-solved">0</strong><span>Solved</span></div>
+        <div><strong id="sudoku-best">0</strong><span>Top score</span></div>
+      </div>
+      <p id="sudoku-status" class="sudoku-status muted"></p>
+      <div id="sudoku-grid" class="sudoku-grid"></div>
+      <div id="sudoku-pad" class="sudoku-pad" aria-label="Numbers"></div>
+      <p id="sudoku-total" class="sudoku-total muted"></p>
+      <div class="sudoku-actions"><button type="button" id="sudoku-new" class="ghost">New puzzle</button></div>
+      <div id="sudoku-size" class="tabs sudoku-size" role="radiogroup" aria-label="Grid size">
+        <button type="button" role="radio" data-n="4">4 × 4</button><button type="button" role="radio" data-n="9">9 × 9</button>
+      </div>
+    </div>
   </dialog>
 
   <dialog id="food">
@@ -105,6 +131,41 @@
       <button type="button" id="food-close" class="icon-btn" aria-label="Close">✕</button>
     </div>
     <div id="food-body"></div>
+  </dialog>
+  <dialog id="exlookup">
+    <div class="sudoku-head">
+      <h3 id="exl-title">Add exercise</h3>
+      <button type="button" id="exl-close" class="icon-btn" aria-label="Close">✕</button>
+    </div>
+    <form id="exl-form" class="food-form">
+      <input id="exl-q" type="search" enterkeyhint="go" autocomplete="off" maxlength="80" placeholder="Search exercises, like bench press" aria-label="Search exercises">
+    </form>
+    <div id="exl-results" class="food-results"></div>
+    <button type="button" id="exl-create" class="primary exl-create">Create a new exercise</button>
+    <form id="exl-new" class="exn" novalidate hidden>
+      <div class="exn-fields">
+        <button type="button" class="link exn-back" id="exn-back">← Back to search</button>
+        <label>Name <input id="exn-name" maxlength="80" autocomplete="off" enterkeyhint="done" placeholder="Like cable woodchop"></label>
+        <p class="exn-hint" id="exn-hint" aria-live="polite"></p>
+        <fieldset class="exn-set">
+          <legend>Body group</legend>
+          <div class="exn-groups" id="exn-groups"></div>
+        </fieldset>
+        <fieldset class="exn-set">
+          <legend>Intensity</legend>
+          <div class="exn-levels" id="exn-levels"></div>
+        </fieldset>
+        <fieldset class="exn-set" id="exn-muscle-set" hidden>
+          <legend>Muscles it hits <span class="exn-optional">pick all that apply</span></legend>
+          <div id="exn-muscles"></div>
+        </fieldset>
+      </div>
+      <button class="primary exl-create" id="exn-save">Add exercise</button>
+    </form>
+  </dialog>
+  <dialog id="exguide" aria-label="How to do it">
+    <div id="exg-body"></div>
+    <div id="exg-foot"></div>
   </dialog>
   <dialog id="confirm">
     <h3 id="confirm-title"></h3>

@@ -111,33 +111,6 @@ async function loadGoals() {
   return userGoals;
 }
 
-function goalMeter(label, have, goal, unit, status, over) {
-  const pct = Math.min(100, (have / goal) * 100);
-  return `<div class="goal">
-    <div class="goal-head"><span>${label}</span><span class="meta">${fmtNumber(have)} / ${fmtNumber(goal)}${unit} · ${status}</span></div>
-    <div class="meter${over ? " over" : ""}" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${Math.min(Math.round(have), goal)}"><i style="width:${pct}%"></i></div>
-  </div>`;
-}
-
-// Protein is a minimum to reach, while the others are limits to stay within.
-function goalMetersHtml(t) {
-  const g = userGoals;
-  if (!g) return "";
-  const limit = (label, key, unit) => {
-    if (!g[key]) return "";
-    const left = Math.round(g[key] - t[key]);
-    return goalMeter(label, t[key], g[key], unit, left >= 0 ? `${fmtNumber(left)}${unit} left` : `${fmtNumber(-left)}${unit} over`, left < 0);
-  };
-  const toGo = Math.round(g.protein - t.protein);
-  const meters = [
-    limit("Calories", "kcal", ""),
-    g.protein ? goalMeter("Protein", t.protein, g.protein, " g", toGo > 0 ? `${fmtNumber(toGo)} g to go` : "✓ goal met", false) : "",
-    limit("Carbs", "carbs", " g"),
-    limit("Fat", "fat", " g"),
-  ].join("");
-  return `${meters}<button class="link goal-edit" data-go="#/profile">${meters ? "Edit goals in Profile" : "Get a calorie and macro plan in Profile"}</button>`;
-}
-
 /* ---------- meals ---------- */
 
 const MEAL_RANGES = [[7, "7 days"], [30, "30 days"], [90, "90 days"]];
@@ -207,7 +180,6 @@ function mealStatsHtml({ meals, foods }, days) {
 
 async function renderMealStats() {
   app.innerHTML = `
-    ${topbar("Meals")}
     ${mealTabs("stats")}
     ${rangePicker("meal-range", MEAL_RANGES, mealStatsDays)}
     <div id="stats-body"><div class="stats">${skeletons("skel-stat", 4)}</div>${skeletons("skel-panel", 2)}</div>`;

@@ -47,7 +47,6 @@ function drawRecipeList() {
 
 async function renderRecipes() {
   app.innerHTML = `
-    ${topbar("Meals")}
     ${mealTabs("recipes")}
     <button class="primary recipe-new" data-go="#/meals/recipes/new">+ New recipe</button>
     <div id="recipe-list">${recipes ? "" : skeletons("skel-row", 3)}</div>`;

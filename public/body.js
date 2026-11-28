@@ -79,7 +79,8 @@ function planCardHtml() {
   </section>`;
 }
 
-function bodySectionHtml() {
+// part "body": weight and body fat, their goals, charts and entries. part "nutrition": the plan and daily calorie and macro targets.
+function bodySectionHtml(part = "body") {
   const g = userGoals || {};
   const unit = bodyUnit();
   const asc = [...bodyLogs].reverse();
@@ -103,9 +104,8 @@ function bodySectionHtml() {
     })
     .join("");
 
+  if (part === "nutrition") return nutritionGoalsHtml(g);
   return `
-    <h2 class="section">Body</h2>
-    ${planCardHtml()}
     ${
       bodyLogs.length
         ? `<div class="stats">
@@ -123,11 +123,16 @@ function bodySectionHtml() {
       bodyLogs.length
         ? `${rangePicker("body-range", BODY_RANGES, bodyDays)}
            <div id="body-charts">${bodyChartsHtml()}</div>
-           <h2 class="section">Recent entries</h2>
+           <h2 class="section">Weight entries</h2>
            ${recent}`
         : ""
-    }
-    <h2 class="section">Macro goals</h2>
+    }`;
+}
+
+function nutritionGoalsHtml(g) {
+  return `
+    ${planCardHtml()}
+    <h2 class="section">Calories & macros</h2>
     <section class="panel report-card goals-panel">
       <div class="chart-head goals-head"><h3>Daily targets</h3><button class="link" data-act="edit-macro-goals">${g.kcal || g.protein || g.carbs || g.fat ? "Edit" : "Set"}</button></div>
       <div class="macro-goals">
@@ -135,24 +140,25 @@ function bodySectionHtml() {
           .map(([label, v, u]) => `<div class="macro-goal"><div class="n">${v ? `${fmtNumber(v)}${u}` : "–"}</div><div class="l">${label}</div></div>`)
           .join("")}
       </div>
-    </section>`;
+    </section>
+    <button class="pf-card pf-setting pf-link pg-meal-stats" data-go="#/meals/stats"><span>See what you've been eating</span><span class="item-chev">${CHEVRON}</span></button>`;
 }
 
 function drawBody() {
   const box = $("#profile-body");
-  if (box && bodyLogs) box.innerHTML = bodySectionHtml();
+  if (box && bodyLogs) box.innerHTML = bodySectionHtml(box.dataset.part);
 }
 
 async function loadBody() {
   try {
     const [{ logs }] = await Promise.all([api("body"), loadGoals()]);
     bodyLogs = logs;
-    if (current?.view === "profile") {
+    if (current?.view === "progress") {
       drawBody();
       animateIn($("#profile-body"));
     }
   } catch (ex) {
-    if ($("#profile-body")) $("#profile-body").innerHTML = `<h2 class="section">Body</h2><div class="empty">${esc(ex.message)}</div>`;
+    if ($("#profile-body")) $("#profile-body").innerHTML = `<div class="empty">${esc(ex.message)}</div>`;
   }
 }
 

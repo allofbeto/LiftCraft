@@ -19,17 +19,36 @@ async function api(path, { method, body } = {}) {
 
 /* ---------- auth ---------- */
 
-const forms = { signup: $("#signup-form"), login: $("#login-form") };
+const forms = {
+  signup: $("#signup-form"),
+  login: $("#login-form"),
+  forgot: $("#forgot-form"),
+  reset: $("#reset-form"),
+};
+let resetToken = null; // from a password-reset email link
 
 function selectTab(tab) {
-  const signup = tab === "signup";
-  forms.signup.hidden = !signup;
-  forms.login.hidden = signup;
-  $("#tab-signup").classList.toggle("active", signup);
-  $("#tab-login").classList.toggle("active", !signup);
+  for (const [name, form] of Object.entries(forms)) {
+    form.hidden = name !== tab;
+    form.querySelector(".error").textContent = "";
+  }
+  // The sign-up / log-in tabs only make sense on those two forms.
+  $("#auth .tabs").hidden = tab === "forgot" || tab === "reset";
+  $("#tab-signup").classList.toggle("active", tab === "signup");
+  $("#tab-login").classList.toggle("active", tab === "login");
+  if (tab === "forgot") {
+    // Carry over an email already typed into the log-in form.
+    const typed = forms.login.elements.email.value;
+    if (typed && !forms.forgot.elements.email.value) forms.forgot.elements.email.value = typed;
+    forms.forgot.querySelector(".auth-notice").hidden = true;
+  }
 }
 $("#tab-signup").onclick = () => selectTab("signup");
 $("#tab-login").onclick = () => selectTab("login");
+for (const b of document.querySelectorAll("#auth [data-show]")) b.onclick = () => selectTab(b.dataset.show);
+
+// Each form posts to its endpoint. Ones that sign you in return a user and go to start().
+const AUTH_ENDPOINTS = { signup: "signup", login: "login", forgot: "password/forgot", reset: "password/reset" };
 
 for (const [name, form] of Object.entries(forms)) {
   form.addEventListener("submit", async (e) => {
@@ -39,9 +58,18 @@ for (const [name, form] of Object.entries(forms)) {
     err.textContent = "";
     btn.disabled = true;
     try {
-      const { user: u } = await api(name, { body: Object.fromEntries(new FormData(form)) });
+      const body = Object.fromEntries(new FormData(form));
+      if (name === "reset") body.token = resetToken;
+      const data = await api(AUTH_ENDPOINTS[name], { body });
+      if (name === "forgot") {
+        const notice = form.querySelector(".auth-notice");
+        notice.textContent = data.message;
+        notice.hidden = false;
+        return;
+      }
       form.reset();
-      await start(u);
+      resetToken = null;
+      await start(data.user);
     } catch (ex) {
       err.textContent = ex.message;
     } finally {
@@ -72,23 +100,24 @@ function signedOut() {
   $("#tabbar").hidden = true;
 }
 
-// Bottom tab bar: Home / Meals / Add / Profile / Logout.
-$("#tabbar").addEventListener("click", async (e) => {
+// Bottom tab bar: Home / Workouts / Meals / Progress / Profile. Tapping the open tab again goes to its top.
+const TAB_HASH = { home: "#/", workouts: "#/workouts", meals: "#/meals", progress: "#/progress", profile: "#/profile" };
+$("#tabbar").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-tab]");
-  if (!btn) return;
-  const tab = btn.dataset.tab;
-  if (tab === "home") location.hash = "#/";
-  else if (tab === "meals") location.hash = "#/meals";
-  else if (tab === "profile") location.hash = "#/profile";
-  else if (tab === "add") await addFlow().catch((ex) => toast(ex.message, { error: true }));
-  else if (tab === "logout") await actions.logout();
+  if (btn) location.hash = TAB_HASH[btn.dataset.tab];
 });
 
 function setActiveTab(view) {
-  const map = { meals: "meals", profile: "profile" };
-  const active = map[view] || "home"; // home, folder and exercise all live under Home
-  for (const b of document.querySelectorAll("#tabbar [data-tab]"))
-    b.classList.toggle("active", b.dataset.tab === active);
+  const map = { workouts: "workouts", folder: "workouts", exercise: "workouts", meals: "meals", progress: "progress", plan: "progress", profile: "profile" };
+  const active = map[view] || "home";
+  for (const b of document.querySelectorAll("#tabbar [data-tab]")) {
+    const on = b.dataset.tab === active;
+    b.classList.toggle("active", on);
+    if (on) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+  const i = Object.keys(TAB_HASH).indexOf(active);
+  $("#tabbar").style.setProperty("--tab", i); // slides the highlight under the open tab
 }
 
 async function loadLibrary() {
@@ -111,34 +140,14 @@ function askName(title, initial = "") {
   });
 }
 
-// Ask whether to add a Folder or an Exercise; resolves to "folder" | "exercise" | null.
-function askAddType(where) {
-  const dlg = $("#choose");
-  $("#choose-ctx").textContent = where;
-  return new Promise((resolve) => {
-    dlg.onclose = () => resolve(["folder", "exercise"].includes(dlg.returnValue) ? dlg.returnValue : null);
-    $("#choose-cancel").onclick = () => dlg.close("cancel");
-    dlg.showModal();
-  });
-}
-
 // Where a new item lands, based on the current screen. Exercises never contain anything,
-// so from an exercise we add into its parent folder; from profile/home, top level.
+// so from an exercise we add into its parent folder; from anywhere else, top level.
 function addContext() {
   let folderId = null;
   if (current?.view === "folder") folderId = current.id;
   else if (current?.view === "exercise") folderId = detail?.exercise?.folderId ?? null;
   const f = folders.find((x) => x.id === folderId);
   return { folderId, label: f ? f.name : "TorchRep" };
-}
-
-// The bottom-bar "Add" button: choose a type, then create it in context.
-async function addFlow() {
-  if (current?.view === "meals" && current.recipes && !current.recipe) return (location.hash = "#/meals/recipes/new");
-  if (current?.view === "meals") return openFood();
-  const type = await askAddType(addContext().label);
-  if (type === "folder") await actions["new-folder"]();
-  else if (type === "exercise") await actions["new-exercise"]();
 }
 
 // Color picker: resolves to a palette hex, "" (none), or null (cancelled).
@@ -183,12 +192,22 @@ function fmtShort(day) {
   const opts = day.slice(0, 4) === today.slice(0, 4) ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" };
   return keyToDate(day).toLocaleDateString("en-US", opts);
 }
+// For a sentence: "today", "yesterday", "on Nov 5".
+const whenText = (day) => (/^(Today|Yesterday)$/.test(fmtShort(day)) ? fmtShort(day).toLowerCase() : `on ${fmtShort(day)}`);
 const touched = (day) => (day ? fmtShort(day) : `<span class="muted">No activity</span>`);
 
 // Label palette (kept in sync with COLORS in src/index.js).
 const PALETTE = ["#ef4444", "#f97316", "#f59e0b", "#22c55e", "#14b8a6", "#3b82f6", "#6366f1", "#a855f7", "#ec4899", "#94a3b8"];
+const FOLDER_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>`;
+const DUMBBELL_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>`;
+const EDIT_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>`;
+const TRASH_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l1 12.5h9l1-12.5"/><path d="M10 11v5M14 11v5"/></svg>`;
+const FOOD_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 2v20"/><path d="M4 2v6a3 3 0 0 0 6 0V2"/><path d="M18 22V2c-2.5 1-4 3.5-4 7v4h4"/></svg>`;
+const LOGOUT_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H4"/></svg>`;
+const CHEVRON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
+// The colored tile at the start of a row; tap it to pick a label color.
 const swatch = (kind, color) =>
-  `<span class="swatch ${kind}" data-swatch${color ? ` style="background:${color}"` : ""}></span>`;
+  `<span class="swatch ${kind}${color ? " set" : ""}" data-swatch title="Change color"${color ? ` style="--c:${color}"` : ""}>${kind === "folder" ? FOLDER_ICON : DUMBBELL_ICON}</span>`;
 
 /* ---------- views ---------- */
 
@@ -196,7 +215,7 @@ const app = $("#app");
 let current = null; // { view, id }
 let detail = null; // { exercise, entries, notes } for the open exercise
 let selDay = null; // selected calendar day, YYYY-MM-DD
-let weekStart = null; // Sunday of the week shown in the carousel (local Date)
+let calMonth = null; // first day of the month shown in the calendar (local Date)
 let unit = "lb";
 let lastWeight = ""; // last weight entered, carried into the next set this session
 let detailsOpen = false;
@@ -213,8 +232,12 @@ const grip = `<span class="grip" aria-label="Drag to reorder" title="Drag to reo
 const exerciseItem = (x) => `
   <div class="item" data-id="${x.id}" data-kind="exercise">
     <button class="item-main" data-go="#/exercise/${x.id}">
-      ${swatch("exercise", x.color)}<span class="name">${esc(x.name)}</span>
-      <span class="meta">${touched(x.lastDay)}</span>
+      ${swatch("exercise", x.color)}
+      <span class="item-text">
+        <span class="name">${esc(x.name)}</span>
+        <span class="meta">${[x.bodyGroup ? esc(x.bodyGroup) : "", x.dayCount ? `${x.dayCount} day${x.dayCount === 1 ? "" : "s"}` : "", x.lastDay === localKey(new Date()) ? "" : touched(x.lastDay)].filter(Boolean).join(`<i class="sep">·</i>`)}</span>
+      </span>
+      ${x.lastDay === localKey(new Date()) ? `<span class="item-today" title="Trained today">Today</span>` : ""}
     </button>
     <button class="stats-link" data-go="#/exercise/${x.id}/stats" aria-label="Stats for ${esc(x.name)}" title="Stats">${CHART_ICON}</button>${grip}
   </div>`;
@@ -236,53 +259,119 @@ function folderLastDay(fid) {
   return max;
 }
 
+// What a folder holds directly, e.g. "4 exercises · 1 folder".
+function folderContents(fid) {
+  const n = exercises.filter((x) => x.folderId === fid).length;
+  const subs = folders.filter((c) => c.parentId === fid).length;
+  const parts = [n || !subs ? `${n} exercise${n === 1 ? "" : "s"}` : "", subs ? `${subs} folder${subs === 1 ? "" : "s"}` : ""];
+  return parts.filter(Boolean).join(" · ");
+}
+
 const folderItem = (f) => `
-  <div class="item" data-id="${f.id}" data-kind="folder">
+  <div class="item folder" data-id="${f.id}" data-kind="folder">
     <button class="item-main" data-go="#/folder/${f.id}">
-      ${swatch("folder", f.color)}<span class="name">${esc(f.name)}</span>
-      <span class="meta">${touched(folderLastDay(f.id))}</span></button>${grip}
+      ${swatch("folder", f.color)}
+      <span class="item-text">
+        <span class="name">${esc(f.name)}</span>
+        <span class="meta">${esc(folderContents(f.id))}<i class="sep">·</i>${touched(folderLastDay(f.id))}</span>
+      </span>
+      <span class="item-chev">${CHEVRON}</span>
+    </button>${grip}
   </div>`;
 
-function renderHome() {
+const sectionHead = (title, count) => `<h2 class="section sec-head">${title}${count ? `<span class="sec-count">${count}</span>` : ""}</h2>`;
+const addButtons = () => `
+  <div class="actions add-actions">
+    <button class="ghost" data-act="new-folder">${FOLDER_ICON}<span>New folder</span></button>
+    <button class="primary" data-act="new-exercise"><span class="plus" aria-hidden="true">+</span><span>Add exercise</span></button>
+  </div>`;
+
+function renderWorkouts() {
   const topFolders = folders.filter((f) => f.parentId == null);
   const unfiled = exercises.filter((x) => x.folderId == null);
   app.innerHTML = `
-    ${topbar(`<span class="brand-bar"><img src="/brand/mascot.png" width="253" height="224" alt=""><img class="on-dark" src="/brand/wordmark.png" width="427" height="132" alt="TorchRep"><img class="on-light" src="/brand/wordmark-light.png" width="491" height="156" alt="TorchRep"></span>`)}
-    <p class="muted" style="margin:0">Hi ${esc(user.firstName)} 👋</p>
-    <h2 class="section">Folders</h2>
-    <div class="list" data-reorder="folders">${topFolders.length ? topFolders.map(folderItem).join("") : `<div class="empty">No folders yet</div>`}</div>
-    <h2 class="section">Exercises</h2>
+    <header class="page-head">
+      <h1>Workouts</h1>
+      <p>${exercises.length} exercise${exercises.length === 1 ? "" : "s"}${folders.length ? ` in ${folders.length} folder${folders.length === 1 ? "" : "s"}` : ""}</p>
+    </header>
+    ${sectionHead("Folders", topFolders.length)}
+    <div class="list" data-reorder="folders">${topFolders.length ? topFolders.map(folderItem).join("") : `<div class="empty">No folders yet. Group exercises by day or split, like “Push day”.</div>`}</div>
+    ${sectionHead("Exercises", unfiled.length)}
     <div class="list" data-reorder="exercises">${unfiled.length ? unfiled.map(exerciseItem).join("") : topFolders.length ? `<div class="empty">No loose exercises</div>` : emptyHero("Let's get to work. Add your first exercise to start logging.")}</div>
-    <div class="actions">
-      <button class="ghost" data-act="new-folder">+ Folder</button>
-      <button class="primary" data-act="new-exercise">+ Exercise</button>
-    </div>`;
+    ${addButtons()}`;
+}
+
+// Home: a greeting, a way back into the last workout, quick actions, this week at a glance and what was trained lately.
+function renderHome() {
+  const hour = new Date().getHours();
+  const greeting = hour < 5 ? "Late session" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const recent = exercises.filter((x) => x.lastDay).sort((a, b) => b.lastDay.localeCompare(a.lastDay));
+  const last = recent[0];
+  const today = localKey(new Date());
+  const doneToday = exercises.filter((x) => x.lastDay === today).length;
+  const quick = (act, icon, label, extra = "") => `<button class="home-quick" data-act="${act}"${extra}><span class="home-quick-icon">${icon}</span><span>${label}</span></button>`;
+  app.innerHTML = `
+    ${topbar(`<span class="brand-bar"><img src="/brand/mascot.png" width="253" height="224" alt=""><img class="on-dark" src="/brand/wordmark.png" width="427" height="132" alt="TorchRep"><img class="on-light" src="/brand/wordmark-light.png" width="491" height="156" alt="TorchRep"></span>`)}
+    <section class="home-hero">
+      <div class="home-greet">
+        <span class="home-kicker">${greeting}</span>
+        <h1>${esc(user.firstName)}</h1>
+        <p class="home-line">${doneToday ? `${doneToday} exercise${doneToday === 1 ? "" : "s"} logged today. Keep it going.` : last ? `Last workout ${whenText(last.lastDay)}.` : "Ready when you are."}</p>
+      </div>
+      ${last ? `<button class="home-continue" data-go="#/exercise/${last.id}">
+          <span class="home-continue-icon">${DUMBBELL_ICON}</span>
+          <span class="home-continue-text"><span class="k">Pick up where you left off</span><span class="v">${esc(last.name)}</span></span>
+          <span class="item-chev">${CHEVRON}</span>
+        </button>` : ""}
+    </section>
+    <div class="home-quicks">
+      ${quick("new-exercise", DUMBBELL_ICON, "Add exercise")}
+      ${quick("home-food", FOOD_ICON, "Log food")}
+      ${quick("open-sudoku", BRAIN_ICON, "Brain break")}
+    </div>
+    ${sectionHead("This week")}
+    <div class="pf-kpis home-kpis" id="home-kpis">${`<span class="skel pf-kpi-skel"></span>`.repeat(3)}</div>
+    <h2 class="section sec-head">Recently trained<button class="link sec-link" data-go="#/workouts">All workouts</button></h2>
+    ${recent.length
+      ? `<section class="pf-card pf-list">${recent.slice(0, 4).map(activityRow).join("")}</section>`
+      : emptyHero("Add an exercise and log a set. Your recent training shows up here.")}`;
+  loadProgress().then((p) => {
+    if (current?.view || !$("#home-kpis")) return; // left Home meanwhile
+    $("#home-kpis").innerHTML = p.weekKpis;
+  });
 }
 
 function renderFolder(id) {
   const f = folders.find((x) => x.id === id);
-  if (!f) return (location.hash = "#/");
+  if (!f) return (location.hash = "#/workouts");
   const subs = folders.filter((c) => c.parentId === id);
   const list = exercises.filter((x) => x.folderId === id);
-  const back = f.parentId != null ? `#/folder/${f.parentId}` : "#/";
+  const back = f.parentId != null ? `#/folder/${f.parentId}` : "#/workouts";
+  const parentName = f.parentId != null ? folders.find((p) => p.id === f.parentId)?.name || "parent" : "Home";
+  const lastDay = folderLastDay(f.id);
   app.innerHTML = `
-    ${topbar(esc(f.name), {
+    ${topbar("", {
       back,
-      right: `<button class="icon-btn" data-act="rename-folder" aria-label="Rename">✏️</button>
-              <button class="icon-btn danger" data-act="delete-folder" aria-label="Delete">🗑</button>`,
+      right: `<button class="icon-btn" data-act="rename-folder" aria-label="Rename folder" title="Rename">${EDIT_ICON}</button>
+              <button class="icon-btn danger" data-act="delete-folder" aria-label="Delete folder" title="Delete">${TRASH_ICON}</button>`,
     })}
-    <div class="dropout" data-dropout="${f.parentId != null ? f.parentId : ""}">⬆ Move out to ${f.parentId != null ? esc(folders.find((p) => p.id === f.parentId)?.name || "parent") : "Home"}</div>
-    ${subs.length ? `<h2 class="section">Folders</h2><div class="list" data-reorder="folders">${subs.map(folderItem).join("")}</div>` : ""}
-    <h2 class="section">Exercises</h2>
+    <header class="folder-hero" style="${f.color ? `--c:${f.color}` : ""}">
+      <span class="folder-hero-icon">${FOLDER_ICON}</span>
+      <div class="folder-hero-text">
+        <span class="home-kicker">In ${esc(parentName)}</span>
+        <h1>${esc(f.name)}</h1>
+        <p class="home-line">${esc(folderContents(f.id))}${lastDay ? ` · last trained ${esc(whenText(lastDay))}` : ""}</p>
+      </div>
+    </header>
+    <div class="dropout" data-dropout="${f.parentId != null ? f.parentId : ""}">⬆ Move out to ${esc(parentName)}</div>
+    ${subs.length ? `${sectionHead("Folders", subs.length)}<div class="list" data-reorder="folders">${subs.map(folderItem).join("")}</div>` : ""}
+    ${sectionHead("Exercises", list.length)}
     <div class="list" data-reorder="exercises">${list.length ? list.map(exerciseItem).join("") : (subs.length ? `<div class="empty">No exercises in this folder</div>` : emptyHero("This folder is empty. Add an exercise to fill it."))}</div>
-    <div class="actions">
-      <button class="ghost" data-act="new-folder">+ Folder</button>
-      <button class="primary" data-act="new-exercise">+ Exercise</button>
-    </div>`;
+    ${addButtons()}`;
 }
 
 // Training stats shown on the Profile screen.
-async function progressHtml() {
+async function loadProgress() {
   let data;
   try {
     data = await api("progress");
@@ -301,90 +390,375 @@ async function progressHtml() {
     cursor.setDate(cursor.getDate() - 1);
   }
   const thisMonth = days.filter((d) => d.startsWith(localKey(new Date()).slice(0, 7))).length;
+  const weekAgo = localKey(new Date(Date.now() - 6 * 864e5));
+  const thisWeek = days.filter((d) => d >= weekAgo).length;
+  const active = exercises.filter((x) => x.lastDay).sort((a, b) => b.lastDay.localeCompare(a.lastDay));
 
-  const active = exercises
-    .filter((x) => x.lastDay)
-    .sort((a, b) => b.lastDay.localeCompare(a.lastDay));
-
-  const stat = (n, l) => `<div class="stat"><div class="n">${n}</div><div class="l">${l}</div></div>`;
-
-  return `
-    <h2 class="section">Progress</h2>
-    <div class="stats">
-      ${stat(days.length, "Days trained")}
-      ${stat(`${streak}🔥`, "Current streak")}
-      ${stat(data.exerciseCount, "Exercises")}
-      ${stat(thisMonth, "This month")}
-    </div>
-    <h2 class="section">Recent activity</h2>
-    ${
-      active.length
-        ? active
-            .map(
-              (x) => `<button class="act" data-go="#/exercise/${x.id}">
-                <span class="emoji">🏋️</span>
-                <span class="name">${esc(x.name)}</span>
-                <span class="meta">${x.dayCount} day${x.dayCount === 1 ? "" : "s"}<br>${fmtDay(keyToDate(x.lastDay))}</span>
-              </button>`,
-            )
-            .join("")
-        : `${emptyHero("Log a set to start tracking your progress.")}`
-    }
-    <h2 class="section">Brain breaks</h2>
-    <div class="stats">
-      ${stat(sudokuStats.completed, "Puzzles solved")}
-      ${stat(fmtDuration(sudokuStats.timeMs), "Time spent")}
-    </div>`;
+  const kpi = (n, l) => `<div class="pf-kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+  return {
+    weekKpis: [kpi(`${streak}<span class="pf-fire">🔥</span>`, "Day streak"), kpi(thisWeek, "Days this week"), kpi(thisMonth, "This month")].join(""),
+    kpis: [kpi(`${streak}<span class="pf-fire">🔥</span>`, "Streak"), kpi(days.length, "Days trained"), kpi(thisMonth, "This month"), kpi(data.exerciseCount, "Exercises")].join(""),
+    activity: `
+      <h2 class="section">Recent activity</h2>
+      ${active.length
+        ? `<section class="pf-card pf-list">${active.slice(0, 5).map(activityRow).join("")}</section>`
+        : emptyHero("Log a set to start tracking your progress.")}
+      <h2 class="section">Brain breaks</h2>
+      <section class="pf-card pf-brain">
+        <span class="pf-brain-icon">${BRAIN_ICON}</span>
+        <div class="pf-brain-stats">
+          <div><b>${sudokuStats.completed}</b><span>solved</span></div>
+          <div><b>${fmtDuration(sudokuStats.timeMs)}</b><span>played</span></div>
+          <div><b>${sudokuStats.best.toLocaleString("en-US")}</b><span>top score</span></div>
+        </div>
+      </section>`,
+  };
 }
 
-async function renderProfile() {
-  const initials = ((user.firstName[0] || "") + (user.lastName[0] || "")).toUpperCase();
+const activityRow = (x) => `
+  <button class="pf-act" data-go="#/exercise/${x.id}">
+    <span class="pf-act-dot" aria-hidden="true"></span>
+    <span class="pf-act-main"><span class="name">${esc(x.name)}</span><span class="meta">${[x.bodyGroup, `${x.dayCount} day${x.dayCount === 1 ? "" : "s"} logged`].filter(Boolean).join(" · ")}</span></span>
+    <span class="pf-act-when">${esc(daysAgo(x.lastDay))}</span>
+  </button>`;
+
+// "today", "yesterday", "5 days ago", then a short date past two weeks.
+// In a sentence (mid = true): "today", "5 days ago", "on Sep 26".
+function daysAgo(day, today = localKey(new Date()), mid = false) {
+  const n = Math.round((keyToDate(today) - keyToDate(day)) / 86400000);
+  const date = keyToDate(day).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const word = n <= 0 ? "Today" : n === 1 ? "Yesterday" : n < 14 ? `${n} days ago` : null;
+  return word ? (mid ? word.toLowerCase() : word) : mid ? `on ${date}` : date;
+}
+
+/* Body focus: how the logged work splits across body groups, as ranked bars, with groups that could use attention flagged. */
+
+let focusDays = [7, 30, 90].includes(Number(localStorage.getItem("focusDays"))) ? Number(localStorage.getItem("focusDays")) : 30;
+const WARN_ICON = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5"/><path d="M12 17.5v.01"/></svg>`;
+
+function focusShellHtml() {
+  return `
+    <div class="pf-focus-head">
+      <h2 class="pf-title">Body focus</h2>
+      <div class="pf-seg" role="radiogroup" aria-label="Time range">
+        ${[7, 30, 90].map((d) => `<button role="radio" data-act="focus-days" data-days="${d}" aria-checked="${d === focusDays}" class="${d === focusDays ? "active" : ""}">${d}D</button>`).join("")}
+      </div>
+    </div>
+    <div class="pf-focus-body"><span class="skel pf-score-skel"></span>${`<span class="skel pf-bar-skel"></span>`.repeat(5)}</div>`;
+}
+
+async function loadFocus() {
+  const days = focusDays;
+  try {
+    const data = await api(`focus?days=${days}&today=${localKey(new Date())}`);
+    const body = $("#pf-focus .pf-focus-body");
+    if (!body || days !== focusDays) return; // left the page, or the range changed meanwhile
+    body.innerHTML = focusBodyHtml(data);
+    animateIn(body);
+  } catch (ex) {
+    const body = $("#pf-focus .pf-focus-body");
+    if (body) body.innerHTML = `<div class="empty">${esc(ex.message)}</div>`;
+  }
+}
+
+function focusBodyHtml(data) {
+  const groups = data.groups;
+  const total = groups.reduce((t, g) => t + g.load, 0);
+  const prevTotal = groups.reduce((t, g) => t + g.prevLoad, 0);
+  const range = `the last ${data.days} days`; // used by the empty state
+  if (!total) {
+    return `<div class="pf-focus-empty">
+        <p><strong>Nothing logged in ${range}.</strong><br>Log a few sets and your focus shows up here.</p>
+      </div>${unassignedHtml(data)}`;
+  }
+  // Full-body work counts toward every group when judging balance.
+  const fullShare = (groups.find((g) => g.group === "Full body")?.load || 0) / FOCUS_MAIN.length;
+  const mainShare = new Map(FOCUS_MAIN.map((name) => [name, ((groups.find((g) => g.group === name)?.load || 0) + fullShare) / total]));
+  const entropy = [...mainShare.values()].reduce((h, p) => (p > 0 ? h - p * Math.log(p) : h), 0);
+  const balance = Math.round((entropy / Math.log(FOCUS_MAIN.length)) * 100);
+  const balanceWord = balance >= 75 ? "Well balanced" : balance >= 50 ? "Leaning" : "Very focused";
+  const fair = 1 / FOCUS_MAIN.length;
+  const flagged = new Map(
+    FOCUS_MAIN.filter((name) => mainShare.get(name) < fair / 2).map((name) => {
+      const g = groups.find((x) => x.group === name);
+      const why = !g.sets ? (g.lastDay ? `Last trained ${daysAgo(g.lastDay, data.today, true)}` : "Not trained yet") : `Only ${Math.round((g.load / total) * 100)}% of your work`;
+      return [name, why];
+    }),
+  );
+
+  const ranked = [...groups].sort((a, b) => b.load - a.load || BODY_GROUPS.indexOf(a.group) - BODY_GROUPS.indexOf(b.group));
+  const top = ranked.filter((g) => g.load).slice(0, 2);
+  const pct = (g) => Math.round((g.load / total) * 100);
+  const maxLoad = ranked[0].load;
+  // Compared with the window before: a percentage while it reads naturally, then "2.4× the work", then just "far more".
+  const before = `previous ${data.days} days`;
+  const ratio = prevTotal ? total / prevTotal : null;
+  const change = ratio == null ? 0 : Math.round((ratio - 1) * 100);
+  const trend = ratio == null ? "" : ratio >= 10 ? `↑ far more than ${before}`
+    : ratio >= 2 ? `↑ ${ratio.toFixed(1)}× ${before}`
+    : change === 0 ? `same as ${before}`
+    : `${change > 0 ? "↑" : "↓"} ${Math.abs(change)}% vs ${before}`;
+
+  const rows = ranked.map((g) => {
+    const why = flagged.get(g.group);
+    const meta = g.sets ? `${g.sets} set${g.sets === 1 ? "" : "s"} · ${g.days} day${g.days === 1 ? "" : "s"}` : g.lastDay ? `Last trained ${daysAgo(g.lastDay, data.today, true)}` : "No sets yet";
+    const share = g.load ? `${pct(g)}%` : "—";
+    const list = g.exercises.length
+      ? `<ul class="pf-bar-list">${g.exercises.map((e) => `<li><button data-go="#/exercise/${e.id}">
+          <span>${esc(e.name)}${e.estimated ? ` <em class="pf-est" title="Body group estimated from the name">est.</em>` : ""}</span>
+          <span class="muted">${e.sets} set${e.sets === 1 ? "" : "s"} · ${e.intensity}</span></button></li>`).join("")}</ul>`
+      : `<p class="pf-bar-none">${why ? esc(why) + ". " : ""}Add a ${esc(g.group.toLowerCase())} exercise to bring it in.</p>`;
+    return `<details class="pf-bar-row${g.load ? "" : " zero"}">
+        <summary aria-label="${esc(`${g.group}: ${share} of your work, ${meta}${why ? `. Needs attention: ${why}` : ""}`)}">
+          <span class="pf-bar-name">${esc(g.group)}${why ? `<span class="pf-flag">${WARN_ICON}<span>Needs attention</span></span>` : ""}</span>
+          <span class="pf-bar-pct">${share}</span>
+          <span class="pf-bar-track"><span class="pf-bar-fill" style="--w:${maxLoad ? (g.load / maxLoad) * 100 : 0}%"></span></span>
+          <span class="pf-bar-meta">${esc(meta)}</span>
+        </summary>
+        ${list}
+      </details>`;
+  });
+
+  return `
+    ${bodyMapHtml(data)}
+    <div class="pf-score">
+      <div class="pf-ring" style="--p:${balance}" role="img" aria-label="Balance ${balance} out of 100">
+        <span class="pf-ring-n">${balance}</span>
+      </div>
+      <div class="pf-score-text">
+        <div class="pf-score-word">${balanceWord} <span class="pf-score-of">balance</span></div>
+        <p>Mostly ${top.map((g) => `<strong>${esc(g.group.toLowerCase())}</strong> ${pct(g)}%`).join(", ")}${trend ? ` · ${trend.replace(/\.$/, "")}` : ""}</p>
+      </div>
+    </div>
+    ${flagged.size ? `<div class="pf-attention">${WARN_ICON}<span><strong>Little direct work:</strong> ${[...flagged.keys()].map((n) => esc(n)).join(", ")}</span></div>` : ""}
+    <details class="pf-breakdown">
+      <summary><span>Breakdown by body group</span><span class="pf-chev" aria-hidden="true">⌄</span></summary>
+      <div class="pf-bars">${rows.join("")}</div>
+    </details>
+    <details class="pf-breakdown">
+      <summary><span>Breakdown by muscle</span><span class="pf-chev" aria-hidden="true">⌄</span></summary>
+      ${musclesHtml(data)}
+    </details>
+    <details class="pf-breakdown pf-how">
+      <summary><span>How this is counted</span><span class="pf-chev" aria-hidden="true">⌄</span></summary>
+      <p class="pf-foot">Each logged set counts once, with hard exercises counting 3× light ones. An exercise works the muscles you picked for it; otherwise its name and catalog match decide (an incline press is upper chest, a seated calf raise the soleus), and muscles it only assists count at half strength. The transverse abdominis sits under the other abs, so it shows in the list, not on the map. Balance is how evenly your work spreads across the seven body groups, from 0 to 100.</p>
+    </details>
+    ${unassignedHtml(data)}`;
+}
+
+/* The body map: front and back figures, each muscle tinted by how much work reached it (five steps of one hue).
+   Muscle shapes are masks cut from the figure art (public/body); a lookup image per side tells which muscle a tap hit. */
+
+// Region order is the build order (scripts/body-map/build.mjs): a lookup pixel's red value n is regions[n - 1].
+const BODY_MAP = {
+  front: { w: 194, h: 441, regions: ["forearms", "obliques", "quads", "adductors", "hipflexors", "upperchest", "lowerchest", "midchest", "sidedelts", "frontdelts", "brachialis", "biceps", "upperabs", "lowerabs", "gastrocnemius", "soleus"] },
+  back: { w: 204, h: 431, regions: ["lats", "triceps", "lowerback", "glutes", "hamstrings", "adductors", "abductors", "rotatorcuff", "rhomboids", "traps", "sidedelts", "reardelts", "gastrocnemius", "soleus"] },
+};
+const HEAT_WORDS = ["Not trained", "Barely", "Light", "Moderate", "Heavy", "Most trained"];
+let bodyMapData = null;
+let bodyMapPick = null;
+
+const heatLevel = (load, max) => (load > 0 && max > 0 ? Math.max(1, Math.min(5, Math.ceil((load / max) * 5))) : 0);
+
+function bodyMapHtml(data) {
+  bodyMapData = data;
+  const regions = data.regions;
+  const max = Math.max(0, ...Object.values(regions).map((r) => r.load));
+  const hottest = Object.entries(regions).filter(([, r]) => r.load > 0).sort((a, b) => b[1].load - a[1].load).slice(0, 3).map(([id]) => shortMuscle(id));
+  const fig = (side) => {
+    const m = BODY_MAP[side];
+    const layers = m.regions.map((id) => {
+      const lvl = heatLevel(regions[id]?.load || 0, max);
+      return `<span class="pf-heat" data-region="${id}" data-level="${lvl}" style="--mask:url(/body/masks/${side}-${id}.png)"></span>`;
+    }).join("");
+    return `<figure class="pf-fig" data-side="${side}" style="--ar:${m.w}/${m.h}">
+        <img src="/body/${side}.png" width="${m.w}" height="${m.h}" alt="" draggable="false">${layers}
+        <figcaption>${side === "front" ? "Front" : "Back"}</figcaption>
+      </figure>`;
+  };
+  return `
+    <div class="pf-map" role="img" aria-label="Body map. Most worked: ${esc(hottest.join(", ") || "nothing yet")}. The breakdown below lists every body group.">
+      ${fig("front")}${fig("back")}
+    </div>
+    <div class="pf-legend" aria-hidden="true"><span>Less</span>${[1, 2, 3, 4, 5].map((l) => `<i data-level="${l}"></i>`).join("")}<span>More</span></div>
+    <div class="pf-pick" id="pf-pick" aria-live="polite">${pickHtml(bodyMapPick, max) || `<span class="muted">${hottest.length ? `Hottest: <strong>${esc(hottest.join(", "))}</strong>. ` : ""}Tap a muscle for its numbers.</span>`}</div>`;
+}
+
+function pickHtml(id, max) {
+  const r = id && bodyMapData?.regions[id];
+  if (!r) return "";
+  const lvl = heatLevel(r.load, max);
+  const when = r.lastDay ? `last trained ${daysAgo(r.lastDay, bodyMapData.today, true)}` : "not trained yet";
+  return `
+    <div class="pf-pick-head"><strong>${esc(REGION_NAMES[id])}</strong><span class="pf-pick-level" data-level="${lvl}">${HEAT_WORDS[lvl]}</span></div>
+    <div class="muted">${r.sets} direct set${r.sets === 1 ? "" : "s"} in ${bodyMapData.days} days · ${when}</div>
+    ${r.top.length ? `<div class="pf-pick-from">From ${r.top.map((n) => `<b>${esc(n)}</b>`).join(", ")}</div>` : ""}`;
+}
+
+// Every tracked muscle, grouped, with its heat and direct sets. Tapping one selects it like a tap on the map.
+function musclesHtml(data) {
+  const max = Math.max(0, ...Object.values(data.regions).map((r) => r.load));
+  return `<div class="pf-muscles">${Object.entries(MUSCLE_SETS).map(([group, ids]) => `
+    <div class="pf-mg"><h4>${group}</h4>${ids.map((id) => {
+      const r = data.regions[id] || { load: 0, sets: 0 };
+      const lvl = heatLevel(r.load, max);
+      return `<button type="button" class="pf-mrow${id === bodyMapPick ? " on" : ""}" data-muscle="${id}" aria-pressed="${id === bodyMapPick}">
+          <i class="pf-mswatch" data-level="${lvl}"></i><span class="pf-mname">${esc(REGION_NAMES[id])}</span>
+          <span class="pf-mmeta">${r.sets ? `${r.sets} set${r.sets === 1 ? "" : "s"} · ` : r.load ? "Assisted · " : ""}${HEAT_WORDS[lvl]}</span></button>`;
+    }).join("")}</div>`).join("")}</div>`;
+}
+
+function selectBodyRegion(id) {
+  bodyMapPick = id === bodyMapPick ? null : id;
+  const max = Math.max(0, ...Object.values(bodyMapData.regions).map((r) => r.load));
+  for (const el of document.querySelectorAll(".pf-heat")) el.classList.toggle("sel", el.dataset.region === bodyMapPick);
+  for (const el of document.querySelectorAll(".pf-mrow")) {
+    el.classList.toggle("on", el.dataset.muscle === bodyMapPick);
+    el.setAttribute("aria-pressed", el.dataset.muscle === bodyMapPick);
+  }
+  const pick = $("#pf-pick");
+  if (pick) pick.innerHTML = pickHtml(bodyMapPick, max) || `<span class="muted">Tap a muscle for its numbers.</span>`;
+}
+
+// Which muscle sits under a tap: read the side's lookup image (red channel = muscle number).
+const bodyMapLookup = {};
+function loadBodyLookup(side) {
+  return (bodyMapLookup[side] ??= new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas");
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      resolve(ctx.getImageData(0, 0, c.width, c.height));
+    };
+    img.onerror = () => resolve(null);
+    img.src = `/body/${side}-map.png`;
+  }));
+}
+
+async function pickBodyRegion(fig, e) {
+  const side = fig.dataset.side;
+  const rect = fig.querySelector("img").getBoundingClientRect();
+  const map = await loadBodyLookup(side);
+  if (!map) return;
+  const at = (dx, dy) => {
+    const x = Math.round(((e.clientX - rect.left) / rect.width) * map.width) + dx;
+    const y = Math.round(((e.clientY - rect.top) / rect.height) * map.height) + dy;
+    return x >= 0 && y >= 0 && x < map.width && y < map.height ? map.data[(y * map.width + x) * 4] : 0;
+  };
+  // Forgive a near miss: look a few pixels around the finger.
+  let n = at(0, 0);
+  for (let r = 2; !n && r <= 8; r += 3) n = [at(r, 0), at(-r, 0), at(0, r), at(0, -r)].find(Boolean) || 0;
+  selectBodyRegion(n ? BODY_MAP[side].regions[n - 1] : null);
+}
+
+app.addEventListener("click", (e) => {
+  const fig = e.target.closest(".pf-fig");
+  if (fig) return pickBodyRegion(fig, e);
+  const row = e.target.closest(".pf-mrow");
+  if (row) {
+    selectBodyRegion(row.dataset.muscle);
+    if (bodyMapPick) $("#pf-pick")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+});
+
+function unassignedHtml(data) {
+  if (!data.unassigned.length) return "";
+  return `<p class="pf-foot pf-unassigned">Not counted, no body group yet: ${data.unassigned
+    .map((x) => `<button class="link" data-go="#/exercise/${x.id}">${esc(x.name)}</button>`).join(", ")}. Set it with ✏️ on the exercise.</p>`;
+}
+
+// Progress has three sections: Exercise (numbers, body focus, recent training, brain breaks),
+// Body (weight and body fat with their goals) and Nutrition (the plan and daily calorie and macro targets).
+const PROGRESS_SECTIONS = ["exercise", "body", "nutrition"];
+
+function progressTabs(section) {
+  const tab = (id, label) => `<button role="tab" aria-selected="${id === section}" class="${id === section ? "active" : ""}" data-go="#/progress${id === "exercise" ? "" : `/${id}`}">${label}</button>`;
+  return `<div class="pg-tabs" role="tablist" aria-label="Progress sections">${tab("exercise", "Exercise")}${tab("body", "Body")}${tab("nutrition", "Nutrition")}</div>`;
+}
+
+async function renderProgress() {
+  const section = current.section;
+  const bodyBox = (part, skel) => `<div id="profile-body" class="pf-plain" data-part="${part}">${skel}</div>`;
   app.innerHTML = `
-    ${topbar("Profile")}
-    <div class="avatar">${esc(initials)}</div>
-    <div class="prof-card">
-      <div class="prof-row"><span class="k">Name</span><span class="v">${esc(user.firstName)} ${esc(user.lastName)}</span></div>
-      <div class="prof-row"><span class="k">Email</span><span class="v">${esc(user.email)}</span></div>
-      <div class="prof-row"><span class="k">Folders</span><span class="v">${folders.length}</span></div>
-    </div>
-    <div id="profile-body"><h2 class="section">Body</h2><div class="stats">${`<span class="skel skel-stat"></span>`.repeat(2)}</div></div>
-    <h2 class="section">Appearance</h2>
-    <div class="tabs theme-picker" role="radiogroup" aria-label="Appearance">
-      ${["auto", "light", "dark"]
-        .map((c) => `<button role="radio" data-act="set-theme" data-choice="${c}" aria-checked="${c === themeChoice()}" class="${c === themeChoice() ? "active" : ""}">${c[0].toUpperCase() + c.slice(1)}</button>`)
-        .join("")}
-    </div>
-    <div id="profile-progress"><h2 class="section">Progress</h2><div class="stats">${`<span class="skel skel-stat"></span>`.repeat(4)}</div></div>
-    <div class="actions" style="grid-template-columns:1fr; margin-top:16px">
-      <button class="ghost" data-act="logout">Log out</button>
-    </div>
-    <p class="food-credit muted">Food data from <a href="https://fdc.nal.usda.gov" target="_blank" rel="noopener">USDA FoodData Central</a> and <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>.</p>`;
-  const [html] = await Promise.all([progressHtml(), loadBody()]);
-  if (current?.view !== "profile" || !$("#profile-progress")) return; // navigated away while loading
-  $("#profile-progress").innerHTML = html;
-  animateIn($("#profile-progress"));
+    <header class="page-head"><h1>Progress</h1></header>
+    ${progressTabs(section)}
+    ${section === "nutrition" ? bodyBox("nutrition", `<span class="skel skel-panel"></span><span class="skel skel-stat"></span>`)
+      : section === "body" ? bodyBox("body", `<div class="stats">${`<span class="skel skel-stat"></span>`.repeat(2)}</div><span class="skel skel-panel"></span>`)
+      : `<div class="pf-kpis pf-kpis-card" id="pf-kpis">${`<span class="skel pf-kpi-skel"></span>`.repeat(4)}</div>
+         <section class="pf-card" id="pf-focus">${focusShellHtml()}</section>
+         <div id="pf-activity"></div>`}`;
+  if (section !== "exercise") return loadBody();
+  const [progress] = await Promise.all([loadProgress(), loadFocus()]);
+  if (current?.view !== "progress" || current.section !== "exercise" || !$("#pf-kpis")) return; // navigated away while loading
+  $("#pf-kpis").innerHTML = progress.kpis;
+  $("#pf-activity").innerHTML = progress.activity;
+  animateIn($("#pf-activity"));
+}
+
+// Profile: who's signed in, appearance and logging out.
+function renderProfile() {
+  const initials = ((user.firstName[0] || "") + (user.lastName[0] || "")).toUpperCase();
+  const seg = (choice) => `<button role="radio" data-act="set-theme" data-choice="${choice}" aria-checked="${choice === themeChoice()}" class="${choice === themeChoice() ? "active" : ""}">${choice[0].toUpperCase() + choice.slice(1)}</button>`;
+  app.innerHTML = `
+    <header class="page-head"><h1>Profile</h1></header>
+    <section class="pf-hero">
+      <div class="pf-id">
+        <div class="pf-avatar" aria-hidden="true">${esc(initials)}</div>
+        <div class="pf-who">
+          <h2 class="pf-name">${esc(user.firstName)} ${esc(user.lastName)}</h2>
+          <div class="pf-email">${esc(user.email)}</div>
+        </div>
+      </div>
+    </section>
+    <h2 class="section">Settings</h2>
+    <section class="pf-card pf-settings">
+      <div class="pf-setting">
+        <span>Appearance</span>
+        <div class="tabs theme-picker" role="radiogroup" aria-label="Appearance">${["auto", "light", "dark"].map(seg).join("")}</div>
+      </div>
+      <button class="pf-setting pf-link" data-go="#/progress/nutrition"><span>Nutrition plan and targets</span><span class="item-chev">${CHEVRON}</span></button>
+    </section>
+    <section class="pf-card pf-settings">
+      <button class="pf-setting pf-logout" data-act="logout"><span>Log out</span><span aria-hidden="true">${LOGOUT_ICON}</span></button>
+    </section>
+    <p class="food-credit muted">Food data from <a href="https://fdc.nal.usda.gov" target="_blank" rel="noopener">USDA FoodData Central</a> and <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a>. Exercises from <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener">free-exercise-db</a>.</p>`;
 }
 
 async function renderExercise(id) {
   // Moving between an exercise's log and its stats keeps the day being viewed.
   if (keepExercise && detail?.exercise?.id === id) return current.stats ? drawExerciseStats() : drawExercise();
-  app.innerHTML = topbar("", { back: "#/" }) + `<span class="skel skel-panel"></span>`.repeat(3);
+  app.innerHTML = topbar("", { back: "#/workouts" }) + `<span class="skel skel-panel"></span>`.repeat(3);
   const started = performance.now();
   try {
     detail = await api(`exercises/${id}`);
   } catch {
-    return (location.hash = "#/");
+    return (location.hash = "#/workouts");
   }
   if (current?.view !== "exercise" || current.id !== id) return; // navigated away while loading
   const now = new Date();
   selDay = localKey(now);
-  weekStart = startOfWeek(now);
+  calMonth = startOfMonth(now);
   detailsOpen = false;
   unit = "lb";
-  lastWeight = "";
+  lastWeight = lastLoggedWeight(detail.notes);
   if (current.stats) drawExerciseStats();
   else drawExercise();
   if (performance.now() - started > 200) animateIn(app); // it replaced visible placeholders
+}
+
+// The weight of the most recently logged set, from the newest day with one, so the weight box
+// always ghosts it. Sets logged in the other unit are converted to pounds, the unit shown first.
+function lastLoggedWeight(notes) {
+  for (const day of Object.keys(notes).sort().reverse()) {
+    const sets = [...(notes[day] || "").matchAll(/·\s*(\d+(?:\.\d+)?)\s*(lb|kg)\s*×/g)];
+    if (!sets.length) continue;
+    const [, w, u] = sets[sets.length - 1];
+    return u === "kg" ? String(Math.round(Number(w) * 2.20462 * 2) / 2) : w;
+  }
+  return "";
 }
 
 function startOfWeek(d) {
@@ -393,45 +767,41 @@ function startOfWeek(d) {
   return s;
 }
 
+const startOfMonth = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
+
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 
 function lastEntryLabel(recorded) {
   const last = [...recorded].sort().pop(); // keys are YYYY-MM-DD, so lexical sort = chronological
   return last
-    ? `<button class="link last-entry" data-act="go-last" data-day="${last}"><i class="dot"></i> Last entry ${fmtDay(keyToDate(last))}</button>`
+    ? `<button class="link last-entry" data-act="go-last" data-day="${last}"><i class="dot"></i> Last entry ${fmtShort(last)}</button>`
     : `<span><i class="dot"></i> No entries yet</span>`;
 }
 
+// A small month, for jumping to a day that was trained. Days from the months either side fill out the weeks.
 function calendarHtml(recorded) {
   const today = localKey(new Date());
-  const days = [];
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(weekStart);
-    d.setDate(weekStart.getDate() + i);
-    days.push(d);
+  const month = calMonth.getMonth();
+  const first = startOfWeek(calMonth);
+  const daysIn = new Date(calMonth.getFullYear(), month + 1, 0).getDate();
+  const weeks = Math.ceil((calMonth.getDay() + daysIn) / 7);
+  const cells = [];
+  for (let i = 0; i < weeks * 7; i++) {
+    const d = new Date(first);
+    d.setDate(first.getDate() + i);
+    const key = localKey(d);
+    const cls = ["mday", d.getMonth() !== month && "out", recorded.has(key) && "on", key === selDay && "sel", key === today && "today"].filter(Boolean).join(" ");
+    cells.push(`<button class="${cls}" data-act="pick-day" data-day="${key}" aria-label="${fmtDay(d)}${recorded.has(key) ? ", trained" : ""}"><span>${d.getDate()}</span></button>`);
   }
-  const cells = days
-    .map((d, i) => {
-      const key = localKey(d);
-      const cls = ["wday", key === selDay && "sel", key === today && "today"].filter(Boolean).join(" ");
-      return `<button class="${cls}" data-act="pick-day" data-day="${key}" aria-label="${fmtDay(d)}">
-        <span class="wdow">${DOW[i]}</span><span class="wnum">${d.getDate()}</span>
-        <i class="wdot ${recorded.has(key) ? "on" : ""}"></i></button>`;
-    })
-    .join("");
-  const first = days[0], last = days[6];
-  const sameMonth = first.getMonth() === last.getMonth();
-  const title =
-    `${first.toLocaleDateString("en-US", { month: "short", day: "numeric" })} – ` +
-    `${last.toLocaleDateString("en-US", sameMonth ? { day: "numeric" } : { month: "short", day: "numeric" })}`;
+  const title = calMonth.toLocaleDateString("en-US", { month: "long", year: "numeric" });
   return `
     <section class="panel cal">
       <div class="cal-head">
-        <button class="icon-btn" data-act="week" data-d="-1" aria-label="Previous week">‹</button>
+        <button class="icon-btn" data-act="week" data-d="-1" aria-label="Previous month">‹</button>
         <strong>${title}</strong>
-        <button class="icon-btn" data-act="week" data-d="1" aria-label="Next week">›</button>
+        <button class="icon-btn" data-act="week" data-d="1" aria-label="Next month">›</button>
       </div>
-      <div class="week-grid">${cells}</div>
+      <div class="week-grid month-grid" style="--weeks:${weeks}">${DOW.map((d) => `<span class="mdow">${d}</span>`).join("")}${cells.join("")}</div>
       <div class="cal-foot">${lastEntryLabel(recorded)}<button class="link" data-act="today">Today</button></div>
     </section>`;
 }
@@ -443,10 +813,68 @@ const SPLIT_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" 
 const CHART_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M21 20H3"/></svg>`;
 const BRAIN_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a2.5 2.5 0 0 0-5 0 2.5 2.5 0 0 0-2 4 2.5 2.5 0 0 0 .5 4.5A2.5 2.5 0 0 0 7 18a2.5 2.5 0 0 0 5 0z"/><path d="M12 5a2.5 2.5 0 0 1 5 0 2.5 2.5 0 0 1 2 4 2.5 2.5 0 0 1-.5 4.5A2.5 2.5 0 0 1 17 18a2.5 2.5 0 0 1-5 0z"/></svg>`;
 
+// Every exercise sits in one body group, so training focus can be summed up; intensity says how taxing it is.
+const BODY_GROUPS = ["Chest", "Back", "Shoulders", "Arms", "Core", "Legs", "Glutes", "Full body"];
+const INTENSITIES = [
+  ["Light", "Stretches, warm-ups, mobility"],
+  ["Moderate", "Isolation, machines, cardio"],
+  ["Hard", "Heavy compound lifts, jumps"],
+];
+const FOCUS_MAIN = BODY_GROUPS.filter((g) => g !== "Full body"); // the groups balance is judged across
+// Under an exercise's muscle picker: whose choice the chips show.
+function autoMusclesText(x) {
+  if (x.muscles) return `Every muscle you pick counts fully. <button type="button" class="link" data-act="reset-muscles">Reset to automatic</button>`;
+  if (!(x.autoMuscles || []).length) return "Pick every muscle it works.";
+  return `Picked for you from the exercise${x.autoAssists?.length ? `; <span class="exn-assist-key">dashed</span> ones it assists count half` : ""}. Tap to change.`;
+}
+// What the exercise's picker shows: the user's picks, else the automatic ones (with muscles it assists).
+const detailPicks = (x) => (x.muscles ? { picked: x.muscles.split(","), assists: [] } : { picked: x.autoMuscles || [], assists: x.autoAssists || [] });
+
+// The muscles tracked, grouped as lifters name them (matches MUSCLES in src/index.js).
+const MUSCLE_SETS = {
+  Chest: ["upperchest", "midchest", "lowerchest"],
+  Back: ["lats", "traps", "rhomboids", "lowerback", "rotatorcuff"],
+  Shoulders: ["frontdelts", "sidedelts", "reardelts"],
+  Arms: ["biceps", "triceps", "brachialis", "forearms"],
+  Legs: ["quads", "hamstrings", "glutes", "adductors", "abductors", "hipflexors"],
+  Calves: ["gastrocnemius", "soleus"],
+  Core: ["upperabs", "lowerabs", "obliques", "transverse"],
+};
+// Muscles to pick from for an exercise in each body group.
+const GROUP_MUSCLES = {
+  Chest: MUSCLE_SETS.Chest, Back: MUSCLE_SETS.Back, Shoulders: MUSCLE_SETS.Shoulders, Arms: MUSCLE_SETS.Arms, Core: MUSCLE_SETS.Core,
+  Legs: [...MUSCLE_SETS.Legs, ...MUSCLE_SETS.Calves], Glutes: ["glutes", "abductors", "adductors", "hamstrings"],
+  "Full body": Object.values(MUSCLE_SETS).flat(),
+};
+const REGION_NAMES = {
+  upperchest: "Upper chest", midchest: "Middle chest", lowerchest: "Lower chest",
+  lats: "Lats", traps: "Traps", rhomboids: "Rhomboids", lowerback: "Lower back (erectors)", rotatorcuff: "Rotator cuff",
+  frontdelts: "Front delts", sidedelts: "Side delts", reardelts: "Rear delts",
+  biceps: "Biceps", triceps: "Triceps", brachialis: "Brachialis", forearms: "Forearms",
+  quads: "Quadriceps", hamstrings: "Hamstrings", glutes: "Glutes", adductors: "Adductors (inner thighs)", abductors: "Abductors (outer hips)", hipflexors: "Hip flexors",
+  gastrocnemius: "Gastrocnemius", soleus: "Soleus",
+  upperabs: "Upper abs", lowerabs: "Lower abs", obliques: "Obliques", transverse: "Transverse abdominis",
+};
+const shortMuscle = (id) => REGION_NAMES[id].replace(/ \(.*\)/, "");
+// Checkbox chips for every muscle an exercise hits: its body group's muscles first, the rest of the body under
+// "More muscles" (open when something there is picked). A squat can be quads, glutes and hamstrings.
+function muscleChips(group, picked, name, assists = []) {
+  const main = group === "Full body" ? [] : GROUP_MUSCLES[group] || [];
+  const chip = (m) => `<label class="exn-chip${assists.includes(m) ? " assist" : ""}"><input type="checkbox" name="${name}" value="${m}"${picked.includes(m) ? " checked" : ""}><span>${esc(shortMuscle(m))}</span></label>`;
+  const sets = Object.entries(MUSCLE_SETS).map(([set, ids]) => [set, ids.filter((m) => !main.includes(m))]).filter(([, ids]) => ids.length);
+  const setsHtml = sets.map(([set, ids]) => `<div class="mp-set"><h5>${set}</h5><div class="exn-groups exn-muscles">${ids.map(chip).join("")}</div></div>`).join("");
+  if (!main.length) return setsHtml;
+  const open = sets.some(([, ids]) => ids.some((m) => picked.includes(m) || assists.includes(m)));
+  return `<div class="exn-groups exn-muscles">${main.map(chip).join("")}</div>
+    <details class="mp-more"${open ? " open" : ""}><summary>More muscles</summary>${setsHtml}</details>`;
+}
+
+const INFO_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.01"/></svg>`;
+
 function drawExercise() {
   const y = window.scrollY;
   const { exercise: x, notes } = detail;
-  const back = x.folderId != null ? `#/folder/${x.folderId}` : "#/";
+  const back = x.folderId != null ? `#/folder/${x.folderId}` : "#/workouts";
   // Days are "recorded" when they hold any journal text (sets are logged into the notes).
   const recorded = new Set(Object.keys(notes).filter((k) => (notes[k] || "").trim()));
   const sub = [x.equipment, x.muscle].filter(Boolean).join(" · ");
@@ -455,11 +883,12 @@ function drawExercise() {
   app.innerHTML = `
     ${topbar("", {
       back,
-      right: `<button class="icon-btn" data-go="#/exercise/${x.id}/stats" aria-label="Stats" title="Stats">${CHART_ICON}</button>
+      right: `<button class="icon-btn" data-act="exercise-guide" aria-label="How to do it" title="How to do it">${INFO_ICON}</button>
+              <button class="icon-btn" data-go="#/exercise/${x.id}/stats" aria-label="Stats" title="Stats">${CHART_ICON}</button>
               <button class="icon-btn" data-act="open-sudoku" aria-label="Brain break" title="Brain break">${BRAIN_ICON}</button>
               <button class="icon-btn${x.split ? " on" : ""}" data-act="toggle-split" aria-pressed="${x.split ? "true" : "false"}" aria-label="${x.split ? "Stop logging left and right separately" : "Split into left and right"}" title="Left / right split">${SPLIT_ICON}</button>
-              <button class="icon-btn" data-act="toggle-details" aria-label="Edit details">✏️</button>
-              <button class="icon-btn danger" data-act="delete-exercise" aria-label="Delete exercise">🗑</button>`,
+              <button class="icon-btn" data-act="toggle-details" aria-label="Edit details" title="Edit details">${EDIT_ICON}</button>
+              <button class="icon-btn danger" data-act="delete-exercise" aria-label="Delete exercise" title="Delete">${TRASH_ICON}</button>`,
     })}
     <header class="hdr">
       <div class="eyebrow">Exercise Journal</div>
@@ -467,18 +896,43 @@ function drawExercise() {
       <div class="sub" id="hdr-sub" ${sub ? "" : "hidden"}>${esc(sub)}</div>
     </header>
 
-    <section class="panel details" ${detailsOpen ? "" : "hidden"}>
+    <section class="exd-screen" ${detailsOpen ? "" : "hidden"}>
+     <div class="exd-top">
+      <h2>Exercise settings</h2>
+      <button type="button" class="primary exd-done" data-act="toggle-details">Done</button>
+     </div>
+     <div class="exd-scroll"><div class="panel details">
       <label>Name <input data-f="exname" value="${esc(x.name)}" maxlength="80"></label>
       <div class="row">
         <label>Equipment <input data-f="equipment" value="${esc(x.equipment)}" maxlength="80" placeholder="Barbell"></label>
-        <label>Muscle group <input data-f="muscle" value="${esc(x.muscle)}" maxlength="80" placeholder="Chest"></label>
+        <label>Muscle <input data-f="muscle" value="${esc(x.muscle)}" maxlength="80" placeholder="Triceps"></label>
       </div>
+      <div class="row">
+        <label>Body group
+          <select data-f="bodyGroup">
+            <option value="">Not set</option>
+            ${BODY_GROUPS.map((g) => `<option${g === x.bodyGroup ? " selected" : ""}>${g}</option>`).join("")}
+          </select>
+        </label>
+        <label>Intensity
+          <select data-f="intensity">
+            <option value="">Not set</option>
+            ${INTENSITIES.map(([v]) => `<option${v === x.intensity ? " selected" : ""}>${v}</option>`).join("")}
+          </select>
+        </label>
+      </div>
+      <fieldset class="exn-set exd-muscles">
+        <legend>Muscles it hits</legend>
+        <p class="exd-auto muted" id="exd-auto">${autoMusclesText(x)}</p>
+        <div id="exd-muscles">${muscleChips(x.bodyGroup, detailPicks(x).picked, "exd-muscle", detailPicks(x).assists)}</div>
+      </fieldset>
       <label>Folder
         <select data-f="folder">
           <option value="">None</option>
           ${folders.map((f) => `<option value="${f.id}" ${f.id === x.folderId ? "selected" : ""}>${esc(f.name)}</option>`).join("")}
         </select>
       </label>
+     </div></div>
     </section>
 
     ${calendarHtml(recorded)}
@@ -525,7 +979,7 @@ function playExerciseMotion() {
     return;
   }
   if (motion === "details") {
-    $(".panel.details")?.animate([{ opacity: 0, transform: "translateY(-8px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: EASE_OUT });
+    $(".exd-screen")?.animate([{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: EASE_OUT });
     return;
   }
   $(".wday.sel")?.classList.add("pop");
@@ -541,19 +995,21 @@ function animateIn(el) {
 
 /* ---------- routing ---------- */
 
-const TAB_ORDER = { home: 0, meals: 1, profile: 2 };
+const TAB_ORDER = { home: 0, workouts: 1, meals: 2, progress: 3, profile: 4 };
 
 // Which way a move between screens should slide: deeper or rightward goes forward.
 function navDirection(from, to) {
   if (!from) return "fade";
-  const place = ({ view, id, stats, recipes, recipe }) => {
+  const place = ({ view, id, stats, recipes, recipe, section }) => {
+    if (view === "progress") return [TAB_ORDER.progress, PROGRESS_SECTIONS.indexOf(section)];
     if (view === "meals" || view === "profile") return [TAB_ORDER[view], recipe ? 3 : recipes ? 2 : stats ? 1 : 0];
-    if (view === "plan") return [TAB_ORDER.profile, 10 + (id || 0)];
-    if (view === "exercise") return [0, stats ? 101 : 100];
+    if (view === "plan") return [TAB_ORDER.progress, 10 + (id || 0)];
+    if (view === "workouts") return [TAB_ORDER.workouts, 0];
+    if (view === "exercise") return [TAB_ORDER.workouts, stats ? 101 : 100];
     if (view === "folder") {
       let depth = 1;
       for (let f = folders.find((x) => x.id === id); f?.parentId != null; f = folders.find((x) => x.id === f.parentId)) depth++;
-      return [0, depth];
+      return [TAB_ORDER.workouts, depth];
     }
     return [0, 0];
   };
@@ -575,6 +1031,8 @@ function renderView({ view, id }) {
     if (current.recipes) return renderRecipes();
     return current.stats ? renderMealStats() : renderMeals();
   }
+  if (view === "workouts") return renderWorkouts();
+  if (view === "progress") return renderProgress();
   if (view === "profile") return renderProfile();
   return renderHome();
 }
@@ -584,11 +1042,10 @@ function route() {
   flushNote();
   flushExercise();
   const [, view, rawId, sub] = location.hash.split("/");
-  if (view === "progress") return location.replace("#/profile"); // Progress now lives on Profile
   const id = Number(rawId);
   const from = current;
   const recipes = view === "meals" && rawId === "recipes";
-  current = { view, id, stats: rawId === "stats" || sub === "stats", recipes, recipe: recipes ? sub || null : null };
+  current = { view, id, stats: rawId === "stats" || sub === "stats", recipes, recipe: recipes ? sub || null : null, section: view === "progress" && ["body", "nutrition"].includes(rawId) ? rawId : "exercise" };
   keepExercise = from?.view === "exercise" && view === "exercise" && from.id === id;
   const to = current;
   setActiveTab(view);
@@ -606,7 +1063,7 @@ window.addEventListener("hashchange", route);
 
 /* ---------- events ---------- */
 
-// Debounced save of exercise details (name, equipment, muscle, folder).
+// Debounced save of exercise details (name, equipment, muscle, body group, intensity, folder).
 let exTimer = null;
 let pendingEx = null;
 
@@ -623,7 +1080,20 @@ async function flushExercise() {
   pendingEx = null;
   await api(`exercises/${x.id}`, { method: "PUT", body: x }).catch(() => {});
   const row = exercises.find((e) => e.id === x.id);
-  if (row) Object.assign(row, { name: x.name, folderId: x.folderId });
+  if (row) Object.assign(row, { name: x.name, folderId: x.folderId, bodyGroup: x.bodyGroup, intensity: x.intensity });
+}
+
+// Saves the exercise now, then redraws its muscle picker with the server's automatic muscles.
+async function refreshMuscles() {
+  const x = detail?.exercise;
+  if (!x) return;
+  await flushExercise();
+  const { exercise } = await api(`exercises/${x.id}`).catch(() => ({}));
+  if (!exercise || detail?.exercise !== x) return;
+  Object.assign(x, { autoMuscles: exercise.autoMuscles, autoAssists: exercise.autoAssists });
+  const { picked, assists } = detailPicks(x);
+  $("#exd-muscles").innerHTML = muscleChips(x.bodyGroup, picked, "exd-muscle", assists);
+  $("#exd-auto").innerHTML = autoMusclesText(x);
 }
 
 // Debounced save of the selected day's note.
@@ -683,10 +1153,24 @@ app.addEventListener("change", (e) => {
   // `change` on an input only fires when its value was modified since focus,
   // so this is exactly "reps box touched, then clicked/tabbed out" → log it.
   if (e.target.name === "reps" || e.target.name === "repsR") return commitSet(false);
+  if (["bodyGroup", "intensity"].includes(e.target.dataset.f)) {
+    const x = detail.exercise;
+    x[e.target.dataset.f] = e.target.value;
+    saveExercise();
+    if (e.target.dataset.f === "bodyGroup") refreshMuscles(); // automatic muscles depend on it
+    return;
+  }
+  if (e.target.name === "exd-muscle") {
+    const x = detail.exercise;
+    x.muscles = [...document.querySelectorAll('input[name="exd-muscle"]:checked')].map((el) => el.value).join(",");
+    $("#exd-auto").innerHTML = autoMusclesText(x);
+    for (const el of document.querySelectorAll("#exd-muscles .assist")) el.classList.remove("assist"); // the chips are the user's now
+    return saveExercise();
+  }
   if (e.target.dataset.f === "folder") {
     const v = e.target.value;
     detail.exercise.folderId = v === "" ? null : Number(v);
-    $(".topbar [data-go]").dataset.go = v === "" ? "#/" : `#/folder/${v}`;
+    $(".topbar [data-go]").dataset.go = v === "" ? "#/workouts" : `#/folder/${v}`;
     saveExercise();
   }
 });
@@ -791,8 +1275,8 @@ const actions = {
     folders.push(folder);
     folders.sort((a, b) => a.name.localeCompare(b.name));
     if (current.view === "folder") renderFolder(current.id);
-    else if (!current.view) renderHome();
-    else location.hash = "#/"; // from profile, show the new top-level folder on Home
+    else if (current.view === "workouts") renderWorkouts();
+    else location.hash = "#/workouts"; // from elsewhere, show the new top-level folder in Workouts
   },
   async "rename-folder"() {
     const f = folders.find((x) => x.id === current.id);
@@ -810,44 +1294,43 @@ const actions = {
     exercises.forEach((x) => x.folderId === f.id && (x.folderId = parent));
     folders.forEach((c) => c.parentId === f.id && (c.parentId = parent));
     folders = folders.filter((x) => x.id !== f.id);
-    location.hash = parent != null ? `#/folder/${parent}` : "#/";
+    location.hash = parent != null ? `#/folder/${parent}` : "#/workouts";
   },
-  async "new-exercise"() {
-    const ctx = addContext(); // into the current folder, else unfiled
-    const name = await askName("New exercise");
-    if (!name) return;
-    const { exercise } = await api("exercises", { body: { name, folderId: ctx.folderId } });
-    exercises.push(exercise);
-    location.hash = `#/exercise/${exercise.id}`;
+  "new-exercise"() {
+    openExerciseLookup(addContext().folderId); // into the current folder, else unfiled
+  },
+  "exercise-guide"() {
+    openExerciseGuide(detail.exercise);
   },
   async "delete-exercise"() {
     const x = detail.exercise;
     if (!(await askConfirm({ title: `Delete "${x.name}"?`, message: "Everything logged on it will be deleted too. This can't be undone." }))) return;
     await api(`exercises/${x.id}`, { method: "DELETE" });
     exercises = exercises.filter((e) => e.id !== x.id);
-    location.hash = x.folderId != null ? `#/folder/${x.folderId}` : "#/";
+    location.hash = x.folderId != null ? `#/folder/${x.folderId}` : "#/workouts";
   },
   "pick-day"(d) {
     flushNote();
     selDay = d.day;
+    calMonth = startOfMonth(keyToDate(d.day)); // a day from the next or last month turns to it
     exerciseMotion = "day";
     drawExercise();
   },
   "go-last"(d) {
     flushNote();
     selDay = d.day;
-    weekStart = startOfWeek(keyToDate(d.day)); // jump the calendar to the week holding that entry
+    calMonth = startOfMonth(keyToDate(d.day)); // jump the calendar to the month holding that entry
     exerciseMotion = "day";
     drawExercise();
   },
   week(d) {
-    changeWeek(Number(d.d));
+    changeMonth(Number(d.d));
   },
   today() {
     flushNote();
     const now = new Date();
     selDay = localKey(now);
-    weekStart = startOfWeek(now);
+    calMonth = startOfMonth(now);
     exerciseMotion = "day";
     drawExercise();
   },
@@ -860,10 +1343,25 @@ const actions = {
     if (detailsOpen) exerciseMotion = "details";
     drawExercise();
   },
+  "reset-muscles"() {
+    detail.exercise.muscles = "";
+    saveExercise();
+    refreshMuscles();
+  },
   "toggle-split"() {
     detail.exercise.split = !detail.exercise.split;
     saveExercise(); // persist the unilateral setting on the exercise
     drawExercise();
+  },
+  "focus-days"(d) {
+    focusDays = Number(d.days);
+    localStorage.setItem("focusDays", focusDays);
+    for (const b of document.querySelectorAll("#pf-focus .pf-seg button")) {
+      const on = Number(b.dataset.days) === focusDays;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-checked", on);
+    }
+    loadFocus();
   },
   "set-theme"(d) {
     viewTransition(() => setThemeChoice(d.choice), "fade");
@@ -896,7 +1394,8 @@ app.addEventListener("click", async (e) => {
     const color = await pickColor(row?.color || "");
     if (color === null) return;
     if (row) row.color = color;
-    sw.style.background = color || "";
+    sw.style.setProperty("--c", color || "");
+    sw.classList.toggle("set", !!color);
     api("color", { body: { type, id, color } }).catch(() => {});
     return;
   }
@@ -1064,16 +1563,15 @@ async function reload() {
   rerenderCurrent();
 }
 
-/* ---------- week carousel swipe ---------- */
+/* ---------- calendar swipe ---------- */
 
-function changeWeek(delta) {
-  weekStart = new Date(weekStart);
-  weekStart.setDate(weekStart.getDate() + 7 * delta);
+function changeMonth(delta) {
+  calMonth = new Date(calMonth.getFullYear(), calMonth.getMonth() + delta, 1);
   exerciseMotion = delta;
   drawExercise();
 }
 
-// Swipe left/right on the week strip to move between weeks (touch and mouse).
+// Swipe left/right on the calendar to move between months (touch and mouse).
 let swipeStart = null;
 let swipeSuppress = false;
 
@@ -1089,31 +1587,45 @@ app.addEventListener("pointerup", (e) => {
   const dy = e.clientY - swipeStart.y;
   swipeStart = null;
   if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-    changeWeek(dx < 0 ? 1 : -1); // swipe left → next week
+    changeMonth(dx < 0 ? 1 : -1); // swipe left → next month
     swipeSuppress = true; // don't let this gesture also select the day it started on
     setTimeout(() => (swipeSuppress = false), 60);
   }
 });
 
 /* ---------- Sudoku brain break ---------- */
-// A 4×4 puzzle (four boxes of 2 rows × 2 columns, digits 1–4) kept in localStorage so it survives reloads; cleared and regenerated
-// only when the player solves it. Pure client-side — no server involved.
+// A 4×4 puzzle (boxes of 2×2, digits 1–4) or a 9×9 one (boxes of 3×3, digits 1–9), each kept in localStorage so it survives
+// reloads; cleared and regenerated only when the player solves it. Pure client-side — no server involved.
 // These keys keep their original name so saved puzzles and stats survive the rebrand.
 const SUDOKU_KEY = "liftcraft.sudoku";
-const SUDOKU_STATS_KEY = "liftcraft.sudokuStats"; // { completed, timeMs } — lifetime totals
-const S_BOX_R = 2, S_BOX_C = 2; // box height and width
-const S_N = S_BOX_R * S_BOX_C; // grid side length, and the highest digit
-const S_CELLS = S_N * S_N;
-const S_REMOVE = 10; // cells to blank out, leaving ~6 givens
+const SUDOKU_STATS_KEY = "liftcraft.sudokuStats"; // { completed, timeMs, best } — lifetime totals, and the top session score
+const SUDOKU_SIZE_KEY = "liftcraft.sudokuSize"; // 4 or 9, the size last played
+const S_SIZES = { 4: { box: 2, remove: 10 }, 9: { box: 3, remove: 50 } }; // remove: cells to blank out (~6 and ~31 givens left)
+let S_BOX_R, S_BOX_C; // box height and width
+let S_N; // grid side length, and the highest digit
+let S_CELLS, S_REMOVE;
+function setSudokuSize(n) {
+  if (!S_SIZES[n]) n = 4;
+  S_BOX_R = S_BOX_C = S_SIZES[n].box;
+  S_N = n;
+  S_CELLS = n * n;
+  S_REMOVE = S_SIZES[n].remove;
+}
+setSudokuSize(Number(localStorage.getItem(SUDOKU_SIZE_KEY)));
+const sudokuKey = () => (S_N === 4 ? SUDOKU_KEY : `${SUDOKU_KEY}${S_N}`); // the 4×4 keeps the original key
 let sudoku = null;
-let sudokuOpenedAt = 0; // timestamp the modal was opened; 0 when closed
+let sudokuSel = null; // index of the square picked for the next number, or null
+let sudokuOpenedAt = 0; // when time was last banked while open; 0 when closed
+let sudokuSessionAt = 0; // when this brain break started, for the timer on screen
+let sudokuTick = 0;
+let sudokuSession = { solved: 0, score: 0 }; // since the brain break was opened
 
 function sudokuLoadStats() {
   try {
     const s = JSON.parse(localStorage.getItem(SUDOKU_STATS_KEY));
-    if (s && typeof s.completed === "number" && typeof s.timeMs === "number") return s;
+    if (s && typeof s.completed === "number" && typeof s.timeMs === "number") return { best: 0, ...s };
   } catch {}
-  return { completed: 0, timeMs: 0 };
+  return { completed: 0, timeMs: 0, best: 0 };
 }
 let sudokuStats = sudokuLoadStats();
 function sudokuSaveStats() { try { localStorage.setItem(SUDOKU_STATS_KEY, JSON.stringify(sudokuStats)); } catch {} }
@@ -1124,8 +1636,40 @@ function sudokuAccrue() {
   if (!sudokuOpenedAt) return;
   const now = Date.now();
   sudokuStats.timeMs += now - sudokuOpenedAt;
+  if (sudoku) sudoku.timeMs = (sudoku.timeMs || 0) + (now - sudokuOpenedAt); // time on this puzzle, kept with it
   sudokuOpenedAt = now;
   sudokuSaveStats();
+  sudokuSave();
+}
+
+// 4:05, or 1:02:09 past an hour.
+function fmtClock(ms) {
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
+// 4×4: 100 a puzzle, up to 100 more for speed (gone after 50 s). 9×9: 500, up to 500 more (gone after 15 min).
+// Less 10 a mistake, and never under 10.
+function sudokuPoints(timeMs, mistakes) {
+  const [base, window] = S_N === 9 ? [500, 15 * 60] : [100, 50];
+  const speed = Math.max(0, base - Math.round((timeMs / 1000) * (base / window)));
+  return Math.max(10, base + speed - 10 * mistakes);
+}
+
+function drawSudokuScores() {
+  $("#sudoku-score").textContent = sudokuSession.score.toLocaleString("en-US");
+  $("#sudoku-solved").textContent = sudokuSession.solved;
+  $("#sudoku-best").textContent = sudokuStats.best.toLocaleString("en-US");
+}
+
+// The session clock, plus the lifetime totals with the time not yet banked.
+function drawSudokuTimer() {
+  const now = Date.now();
+  $("#sudoku-timer").textContent = fmtClock(now - sudokuSessionAt);
+  const total = sudokuStats.timeMs + (sudokuOpenedAt ? now - sudokuOpenedAt : 0);
+  const solved = sudokuStats.completed;
+  $("#sudoku-total").textContent = `${fmtDuration(total)} solving in all · ${solved} puzzle${solved === 1 ? "" : "s"} solved`;
 }
 
 function fmtDuration(ms) {
@@ -1204,11 +1748,11 @@ function sudokuNew() {
   return { puzzle: p, solution: solution.join(""), entries: p };
 }
 
-function sudokuSave() { try { localStorage.setItem(SUDOKU_KEY, JSON.stringify(sudoku)); } catch {} }
+function sudokuSave() { try { localStorage.setItem(sudokuKey(), JSON.stringify(sudoku)); } catch {} }
 
 function sudokuLoad() {
   try {
-    const s = JSON.parse(localStorage.getItem(SUDOKU_KEY));
+    const s = JSON.parse(localStorage.getItem(sudokuKey()));
     if (s && s.puzzle?.length === S_CELLS && s.solution?.length === S_CELLS && s.entries?.length === S_CELLS) return s; // older sizes fall through to a new puzzle
   } catch {}
   return sudokuNew();
@@ -1216,31 +1760,77 @@ function sudokuLoad() {
 
 function openSudoku() {
   sudoku = sudokuLoad();
+  sudokuSel = null;
   sudokuSave();
   drawSudoku();
-  sudokuOpenedAt = Date.now(); // start timing the session (no visible timer)
+  sudokuOpenedAt = sudokuSessionAt = Date.now();
+  sudokuSession = { solved: 0, score: 0 };
+  drawSudokuScores();
+  drawSudokuTimer();
+  clearInterval(sudokuTick);
+  sudokuTick = setInterval(drawSudokuTimer, 1000);
   $("#sudoku").showModal();
+  fitSudokuGrid();
+}
+
+// Switches between the 4×4 and 9×9 grids. Each size keeps its own puzzle in progress.
+function switchSudokuSize(n) {
+  if (n === S_N) return;
+  sudokuAccrue(); // the time so far belongs to the puzzle being left
+  setSudokuSize(n);
+  try { localStorage.setItem(SUDOKU_SIZE_KEY, String(n)); } catch {}
+  sudoku = sudokuLoad();
+  sudokuSel = null;
+  sudokuSave();
+  drawSudoku();
+  fitSudokuGrid();
 }
 
 function drawSudoku() {
   const { puzzle, entries } = sudoku;
+  if (sudokuSel != null && puzzle[sudokuSel] !== "0") sudokuSel = null;
+  const grid = $("#sudoku-grid");
+  grid.style.setProperty("--n", S_N);
+  grid.classList.toggle("big", S_N === 9);
+  $("#sudoku-pad").innerHTML = Array.from({ length: S_N }, (_, k) => `<button type="button" data-d="${k + 1}"></button>`).join("");
+  $("#sudoku-pad").style.setProperty("--n", S_N);
+  $("#sudoku-pad").classList.toggle("big", S_N === 9);
+  for (const b of $("#sudoku-size").querySelectorAll("button")) {
+    const on = Number(b.dataset.n) === S_N;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-checked", on);
+  }
   let html = "";
   for (let i = 0; i < S_CELLS; i++) {
     const r = (i / S_N) | 0, c = i % S_N;
     const cls = ["scell"];
     if (c % S_BOX_C === S_BOX_C - 1 && c !== S_N - 1) cls.push("br"); // thick lines between the boxes
     if (r % S_BOX_R === S_BOX_R - 1 && r !== S_N - 1) cls.push("bb");
+    if (c === S_N - 1) cls.push("re");
     if (puzzle[i] !== "0") {
       html += `<div class="${cls.join(" ")}"><span class="given">${puzzle[i]}</span></div>`;
     } else {
       const v = entries[i] === "0" ? "" : entries[i];
-      html += `<div class="${cls.join(" ")}"><input inputmode="numeric" maxlength="1" data-i="${i}" value="${v}" aria-label="Row ${r + 1} column ${c + 1}"></div>`;
+      if (i === sudokuSel) cls.push("sel");
+      html += `<div class="${cls.join(" ")}"><button type="button" class="sinput" data-i="${i}" aria-pressed="${i === sudokuSel}" aria-label="Row ${r + 1} column ${c + 1}${v ? `, ${v}` : ""}">${v}</button></div>`;
     }
   }
-  $("#sudoku-grid").innerHTML = html;
+  grid.innerHTML = html;
   markSudoku();
   sudokuStatus();
 }
+
+// Sizes the grid to the room left above the number pad.
+function fitSudokuGrid() {
+  const dlg = $("#sudoku");
+  if (!dlg.open) return;
+  const grid = $("#sudoku-grid");
+  const pad = $("#sudoku-pad");
+  const top = grid.getBoundingClientRect().top - dlg.getBoundingClientRect().top; // from the dialog, which rests at the top, so its slide-in doesn't count
+  const room = Math.max(120, Math.floor(dlg.clientHeight - top - pad.offsetHeight - 40));
+  grid.style.maxWidth = S_N === 9 ? `min(100%, 520px, ${room}px)` : `min(75%, 320px, 42dvh, ${room}px)`;
+}
+const refitSudokuGrid = () => requestAnimationFrame(fitSudokuGrid);
 
 // Flag any digit that repeats within its row, column, or box.
 function markSudoku() {
@@ -1264,6 +1854,18 @@ function markSudoku() {
     scan(idxs);
   }
   bad.forEach((idx) => cells[idx]?.classList.add("bad"));
+  drawSudokuPad();
+}
+
+// Each number shows how many more of it the grid needs; a used-up number dims.
+function drawSudokuPad() {
+  for (const key of $("#sudoku-pad").querySelectorAll("button[data-d]")) {
+    const d = key.dataset.d;
+    const left = Math.max(0, S_N - [...sudoku.entries].filter((x) => x === d).length);
+    key.innerHTML = `${d}<small>${left}${S_N === 4 ? " left" : ""}</small>`;
+    key.classList.toggle("done", left === 0);
+    key.setAttribute("aria-label", `${d}, ${left} left`);
+  }
 }
 
 function sudokuStatus(msg) {
@@ -1274,16 +1876,33 @@ function sudokuStatus(msg) {
   el.textContent = left ? `${left} square${left === 1 ? "" : "s"} left` : "Checking…";
 }
 
-function onSudokuInput(e) {
-  const inp = e.target.closest("input[data-i]");
-  if (!inp) return;
-  inp.value = inp.value.replace(/[^1-4]/g, "").slice(-1); // last typed digit, 1–4 only
-  const i = Number(inp.dataset.i);
+// Tap a square to pick it, then tap a number on the pad to fill it. Tapping the number it already holds empties it.
+function onSudokuCell(e) {
+  const cell = e.target.closest("button[data-i]");
+  if (!cell || cell.disabled) return;
+  const i = Number(cell.dataset.i);
+  sudokuSel = sudokuSel === i ? null : i; // tapping the picked square again lets go of it
+  for (const b of $("#sudoku-grid").querySelectorAll("button[data-i]")) {
+    const on = Number(b.dataset.i) === sudokuSel;
+    b.parentElement.classList.toggle("sel", on);
+    b.setAttribute("aria-pressed", on);
+  }
+}
+
+function onSudokuPad(e) {
+  const key = e.target.closest("button[data-d]");
+  if (!key) return;
+  if (sudokuSel == null) return sudokuStatus("Tap a square first.");
+  const i = sudokuSel;
   const entries = sudoku.entries.split("");
-  entries[i] = inp.value === "" ? "0" : inp.value;
+  const d = entries[i] === key.dataset.d ? "0" : key.dataset.d; // "0" is empty
+  entries[i] = d;
   sudoku.entries = entries.join("");
-  sudokuSave();
+  const cell = $(`#sudoku-grid button[data-i="${i}"]`);
+  cell.textContent = d === "0" ? "" : d;
   markSudoku();
+  if (d !== "0" && cell.parentElement.classList.contains("bad")) sudoku.mistakes = (sudoku.mistakes || 0) + 1; // a digit that clashes costs points
+  sudokuSave();
   if (sudoku.entries === sudoku.solution) sudokuSolved();
   else sudokuStatus();
 }
@@ -1292,9 +1911,26 @@ function sudokuSolved() {
   sudokuStats.completed += 1;
   sudokuSaveStats();
   sudokuAccrue(); // bank the time up to the solve
-  sudokuStatus("Solved! 🎉 Fresh puzzle coming up…");
+  const points = sudokuPoints(sudoku.timeMs || 0, sudoku.mistakes || 0);
+  sudokuSession.solved += 1;
+  sudokuSession.score += points;
+  const newBest = sudokuSession.score > sudokuStats.best;
+  if (newBest) {
+    sudokuStats.best = sudokuSession.score;
+    sudokuSaveStats();
+  }
+  sudokuStatus(`Solved in ${fmtClock(sudoku.timeMs || 0)}! +${points} points${newBest ? " · New top score!" : ""} 🎉`);
+  drawSudokuScores();
+  drawSudokuTimer();
+  for (const id of ["#sudoku-score", "#sudoku-solved", ...(newBest ? ["#sudoku-best"] : [])]) {
+    const el = $(id);
+    el.classList.remove("bump");
+    void el.offsetWidth; // restart the animation
+    el.classList.add("bump");
+  }
   const grid = $("#sudoku-grid");
-  grid.querySelectorAll("input").forEach((el) => (el.disabled = true));
+  grid.querySelectorAll("button").forEach((el) => (el.disabled = true));
+  sudokuSel = null;
   grid.classList.add("solved");
   burstFrom(grid);
   setTimeout(() => burstFrom(grid), 180);
@@ -1308,11 +1944,22 @@ function sudokuSolved() {
   }, 1300);
 }
 
-$("#sudoku-grid").addEventListener("input", onSudokuInput);
-$("#sudoku").addEventListener("close", () => { sudokuAccrue(); sudokuOpenedAt = 0; });
+$("#sudoku-grid").addEventListener("click", onSudokuCell);
+$("#sudoku-pad").addEventListener("click", onSudokuPad);
+$("#sudoku-size").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-n]");
+  if (b) switchSudokuSize(Number(b.dataset.n));
+});
+window.addEventListener("resize", refitSudokuGrid);
+$("#sudoku").addEventListener("close", () => {
+  sudokuAccrue();
+  sudokuOpenedAt = 0;
+  clearInterval(sudokuTick);
+});
 $("#sudoku-close").addEventListener("click", () => $("#sudoku").close());
 $("#sudoku-new").addEventListener("click", async () => {
   if (!(await askConfirm({ title: "Start a new puzzle?", message: "Your current progress will be lost.", confirmLabel: "New puzzle" }))) return;
+  sudokuAccrue(); // the time so far belongs to the old puzzle
   sudoku = sudokuNew();
   sudokuSave();
   drawSudoku();
@@ -1332,6 +1979,9 @@ let foodTouched = false; // the user has changed the amount or unit
 let foodQtyTyped = false; // the user has typed in the amount field
 let foodEditing = null; // the logged item being edited, if any
 let foodEditingCustom = null; // the scanned food being edited, if any
+let foodRecents = []; // foods logged lately and recipes, listed before anything is typed
+let foodSearchTimer = 0;
+let foodSearchSeq = 0; // bumped on every keystroke, so a slow search can't overwrite a newer one
 
 const fmtKcal = (n) => Math.round(n || 0).toLocaleString("en-US");
 const fmtGrams = (n) => `${Math.round((n || 0) * 10) / 10}g`;
@@ -1361,13 +2011,33 @@ function setMealItems(items, day = mealDay) {
   if (day === mealDay) mealItems = items;
 }
 
+const dayBefore = (day) => {
+  const d = keyToDate(day);
+  d.setDate(d.getDate() - 1);
+  return localKey(d);
+};
+
+// The day before is fetched alongside, so an empty meal can offer to repeat what was eaten then.
+async function loadDayBefore(day) {
+  const prev = dayBefore(day);
+  if (mealCache.has(prev)) return;
+  try {
+    const { items } = await api(`meals?day=${prev}`);
+    if (!mealCache.has(prev)) mealCache.set(prev, items);
+    if (mealLogShown() && mealDay === day && mealCache.get(day) === mealItems) drawMeals(); // only once this day's own list is in
+  } catch {
+    /* copying is a shortcut; adding food still works */
+  }
+}
+
 const skeletons = (cls, n) => `<span class="skel ${cls}"></span>`.repeat(n);
 const emptyHero = (text) => `<div class="empty-hero"><img src="/brand/mascot.png" width="253" height="224" alt=""><p>${esc(text)}</p></div>`;
 
 const mealLogShown = () => current?.view === "meals" && !current.stats && !current.recipes;
 
 const mealTabs = (on) => `
-  <div class="tabs" role="tablist">
+  <header class="page-head"><h1>Meals</h1></header>
+  <div class="pg-tabs" role="tablist" aria-label="Meals sections">
     <button role="tab" data-go="#/meals" aria-selected="${on === "log"}" class="${on === "log" ? "active" : ""}">Log</button>
     <button role="tab" data-go="#/meals/stats" aria-selected="${on === "stats"}" class="${on === "stats" ? "active" : ""}">Stats</button>
     <button role="tab" data-go="#/meals/recipes" aria-selected="${on === "recipes"}" class="${on === "recipes" ? "active" : ""}">Recipes</button>
@@ -1384,21 +2054,25 @@ function macroShares({ protein, carbs, fat }) {
 function ensureMealShell() {
   if ($("#meal-sections")) return;
   mealTotalsShown = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
-  const macro = (k, label, color) => `<div class="macro"><div class="n" id="total-${k}">0g</div><div class="l"><i class="key" style="background:var(${color})"></i>${label}</div></div>`;
+  const macro = (k, label) => `<div class="mh-macro" data-k="${k}">
+      <div class="mh-macro-head"><span class="mh-macro-name"><i class="key"></i>${label}</span><span class="mh-macro-val"><b id="total-${k}">0g</b><small id="goal-${k}"></small></span></div>
+      <div class="mh-track"><i id="fill-${k}"></i></div>
+    </div>`;
+  const arrow = (d, path, label) => `<button class="icon-btn" data-act="meal-day" data-d="${d}" aria-label="${label}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg></button>`;
   app.innerHTML = `
-    ${topbar("Meals")}
     ${mealTabs("log")}
-    <div class="cal-head meal-day">
-      <button class="icon-btn" data-act="meal-day" data-d="-1" aria-label="Previous day">‹</button>
+    <div class="meal-day">
+      ${arrow(-1, "m15 6-6 6 6 6", "Previous day")}
       <strong id="meal-day-label"></strong>
-      <button class="icon-btn" data-act="meal-day" data-d="1" aria-label="Next day">›</button>
+      ${arrow(1, "m9 6 6 6-6 6", "Next day")}
     </div>
-    <div class="meal-total">
-      <div class="kcal"><div class="n" id="total-kcal">0</div><div class="l">Calories</div></div>
-      <div class="macros">${macro("protein", "Protein", "--viz-1")}${macro("carbs", "Carbs", "--viz-2")}${macro("fat", "Fat", "--viz-3")}</div>
-      <div class="macro-bar" id="macro-bar" aria-hidden="true"><i style="background:var(--viz-1)"></i><i style="background:var(--viz-2)"></i><i style="background:var(--viz-3)"></i></div>
-      <div class="goals" id="meal-goals"></div>
-    </div>
+    <section class="meal-hero">
+      <div class="kcal-ring" id="kcal-ring" style="--p:0">
+        <div class="kcal-center"><div class="n" id="total-kcal">0</div><div class="l" id="kcal-sub">kcal eaten</div></div>
+      </div>
+      <div class="mh-macros">${macro("protein", "Protein")}${macro("carbs", "Carbs")}${macro("fat", "Fat")}</div>
+      <div class="mh-status" id="meal-goals"></div>
+    </section>
     <div id="meal-sections"></div>`;
 }
 
@@ -1412,6 +2086,7 @@ async function renderMeals(dir = 0) {
   ensureMealShell();
   showMealDay();
   loadGoals().then(() => mealLogShown() && drawGoals());
+  loadDayBefore(day);
   const cached = mealCache.get(day);
   const motion = dir ? "slide" : "fade";
   if (cached) {
@@ -1442,6 +2117,8 @@ function mealSectionsHtml() {
   return Object.entries(MEAL_NAMES).map(([meal, label]) => mealSectionHtml(meal, label, mealItems.filter((it) => it.meal === meal))).join("");
 }
 
+const MEAL_ICONS = { breakfast: "🍳", lunch: "🥗", dinner: "🍲", snack: "🍎" };
+
 function mealSectionHtml(meal, label, items) {
   const rows = items
     .map((it) => {
@@ -1449,12 +2126,27 @@ function mealSectionHtml(meal, label, items) {
       return `<div class="food-row" data-flip="row:${it.id}">
         <button class="food-main food-edit" data-act="edit-food" data-id="${it.id}" aria-label="Edit ${esc(it.name)}"><span class="name">${esc(it.name)}</span>${detail ? `<span class="meta">${esc(detail)}</span>` : ""}</button>
         <div class="food-kcal">${fmtKcal(it.kcal)}<small> kcal</small></div>
-        <button class="x" data-act="delete-food" data-id="${it.id}" aria-label="Remove ${esc(it.name)}">×</button>
+        <button class="x" data-act="delete-food" data-id="${it.id}" aria-label="Remove ${esc(it.name)}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
       </div>`;
     })
     .join("");
-  return `<h2 class="section meal-head" data-flip="head:${meal}"><span>${label}</span>${items.length ? `<span>${fmtKcal(sumOf(items, "kcal"))} kcal</span>` : ""}</h2>
-    ${rows}<button class="ghost add-food" data-flip="add:${meal}" data-act="add-food" data-meal="${meal}">+ Add food</button>`;
+  const prev = dayBefore(mealDay);
+  const before = items.length ? [] : (mealCache.get(prev) || []).filter((it) => it.meal === meal);
+  const when = fmtShort(prev) === "Yesterday" ? "yesterday" : fmtShort(prev);
+  const copy = before.length
+    ? `<button class="ghost add-food copy-meal" data-act="copy-meal" data-meal="${meal}" aria-label="Copy ${esc(label.toLowerCase())} from ${esc(when)}: ${before.length} ${before.length === 1 ? "food" : "foods"}">
+        Copy ${esc(when)}<small>${before.length} ${before.length === 1 ? "food" : "foods"} · ${fmtKcal(sumOf(before, "kcal"))} kcal</small></button>`
+    : "";
+  const kcal = sumOf(items, "kcal");
+  return `<section class="meal-card${items.length ? "" : " empty-meal"}">
+    <h2 class="meal-head" data-flip="head:${meal}">
+      <span class="meal-icon" aria-hidden="true">${MEAL_ICONS[meal]}</span>
+      <span class="meal-title">${label}${items.length ? `<small>${items.length} item${items.length === 1 ? "" : "s"}</small>` : ""}</span>
+      ${items.length ? `<span class="meal-kcal">${fmtKcal(kcal)}<small> kcal</small></span>` : ""}
+    </h2>
+    ${rows ? `<div class="meal-rows">${rows}</div>` : ""}
+    <div class="meal-actions${copy ? " two" : ""}" data-flip="add:${meal}"><button class="ghost add-food" data-act="add-food" data-meal="${meal}"><span class="plus" aria-hidden="true">+</span> Add food</button>${copy}</div>
+  </section>`;
 }
 
 function drawMeals(motion = "flip", dir = 0) {
@@ -1474,15 +2166,39 @@ function drawMeals(motion = "flip", dir = 0) {
   countTo($("#total-kcal"), mealTotalsShown.kcal, totals.kcal, fmtKcal);
   for (const k of ["protein", "carbs", "fat"]) countTo($(`#total-${k}`), mealTotalsShown[k], totals[k], fmtGrams);
   mealTotalsShown = totals;
-  const shares = macroShares(totals);
-  const parts = $("#macro-bar").children;
-  ["protein", "carbs", "fat"].forEach((k, i) => (parts[i].style.flexGrow = shares[k]));
   drawGoals();
 }
 
+// The day against the daily targets: the calorie ring fills toward the goal, each macro bar toward its target
+// (or, with no targets set, shows its share of the calories). Protein is a minimum; the rest are limits.
 function drawGoals() {
-  const box = $("#meal-goals");
-  if (box) box.innerHTML = goalMetersHtml(mealTotalsShown);
+  const ring = $("#kcal-ring");
+  if (!ring) return;
+  const t = mealTotalsShown;
+  const g = userGoals || {};
+  ring.style.setProperty("--p", g.kcal ? Math.min(100, (t.kcal / g.kcal) * 100) : 0);
+  ring.classList.toggle("over", !!g.kcal && t.kcal > g.kcal);
+  $("#kcal-sub").textContent = g.kcal ? `of ${fmtNumber(g.kcal)} kcal` : "kcal eaten";
+  const shares = macroShares(t);
+  for (const k of ["protein", "carbs", "fat"]) {
+    const fill = $(`#fill-${k}`);
+    fill.style.width = `${g[k] ? Math.min(100, (t[k] / g[k]) * 100) : shares[k]}%`;
+    fill.parentElement.parentElement.classList.toggle("over", !!g[k] && k !== "protein" && t[k] > g[k]);
+    fill.parentElement.parentElement.classList.toggle("met", !!g[k] && k === "protein" && t[k] >= g[k]);
+    $(`#goal-${k}`).textContent = g[k] ? ` / ${fmtNumber(g[k])}g` : "";
+  }
+  const parts = [];
+  if (g.kcal) {
+    const left = Math.round(g.kcal - t.kcal);
+    parts.push(left >= 0 ? `<b>${fmtNumber(left)}</b> kcal left` : `<b class="bad">${fmtNumber(-left)}</b> kcal over`);
+  }
+  if (g.protein) {
+    const toGo = Math.round(g.protein - t.protein);
+    parts.push(toGo > 0 ? `<b>${fmtNumber(toGo)} g</b> protein to go` : `✓ protein goal met`);
+  }
+  $("#meal-goals").innerHTML = parts.length
+    ? `<span>${parts.join(`<i class="sep">·</i>`)}</span><button class="link" data-go="#/progress/nutrition">Targets</button>`
+    : `<span class="muted">No daily targets yet.</span><button class="link" data-go="#/progress/nutrition">Set targets</button>`;
 }
 
 const mealDayLabel = (day, today) => (day === today || day === localKey(new Date(Date.now() - 864e5)) ? fmtShort(day) : fmtDay(keyToDate(day)));
@@ -1520,6 +2236,42 @@ async function removeLoggedFood(id) {
   });
 }
 
+// Logs the day before's foods for this meal again, in the same order, with Undo.
+async function copyMealFromDayBefore(meal, btn) {
+  const day = mealDay;
+  const source = (mealCache.get(dayBefore(day)) || []).filter((it) => it.meal === meal);
+  if (!source.length) return;
+  btn.disabled = true;
+  const copied = [];
+  let failed = null;
+  for (const { id: _old, ...fields } of source) {
+    try {
+      copied.push((await api("meals", { body: { ...fields, day, meal } })).item);
+    } catch (ex) {
+      failed = ex;
+      break;
+    }
+  }
+  if (copied.length) {
+    setMealItems([...(mealCache.get(day) || []), ...copied], day);
+    if (mealLogShown() && mealDay === day) drawMeals();
+  } else btn.disabled = false;
+  if (failed) return toast(failed.message, { error: true });
+  const ids = new Set(copied.map((it) => it.id));
+  toast(`Copied ${copied.length} ${copied.length === 1 ? "food" : "foods"} to ${MEAL_NAMES[meal].toLowerCase()}`, {
+    action: "Undo",
+    onAction: async () => {
+      try {
+        await Promise.all([...ids].map((id) => api(`meals/${id}`, { method: "DELETE" })));
+      } catch (ex) {
+        toast(ex.message, { error: true });
+      }
+      setMealItems((mealCache.get(day) || []).filter((it) => !ids.has(it.id)), day);
+      if (mealLogShown() && mealDay === day) drawMeals();
+    },
+  });
+}
+
 Object.assign(actions, {
   "meal-day"(d) {
     const next = keyToDate(mealDay);
@@ -1527,8 +2279,14 @@ Object.assign(actions, {
     mealDay = localKey(next);
     renderMeals(Number(d.d));
   },
+  "home-food"() {
+    openFood(); // logs to today, into the meal that fits the time
+  },
   "add-food"(d) {
     openFood(d.meal);
+  },
+  "copy-meal"(d, btn) {
+    copyMealFromDayBefore(d.meal, btn);
   },
   "edit-food"(d) {
     const item = mealItems.find((it) => it.id === Number(d.id));
@@ -1588,75 +2346,181 @@ const mealSelect = () =>
 function openFood(meal) {
   foodEditing = null;
   foodMeal = meal || mealForNow();
-  foodResults = [];
+  foodResults = foodRecents = withRecipes([]);
   foodPicked = null;
   drawFoodSearch();
+  $("#food").classList.add("food-page");
   $("#food").showModal();
-  $("#food-q").focus();
   loadFoodRecents();
   if (!recipeEditorOpen()) loadRecipes().catch(() => {}); // so recipes can be found and logged from here
 }
 
+const SCAN_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 8v8"/><path d="M11 8v8"/><path d="M14 8v8"/><path d="M17 8v8"/></svg>`;
+
+// Typing filters the list at once, then the food databases are searched once typing pauses. Enter searches right away.
 function drawFoodSearch(q = "", message = "") {
   $("#food-title").textContent = recipeEditorOpen() ? "Add ingredient" : "Add food";
   $("#food-body").innerHTML = `
     <form id="food-search" class="food-form">
       ${mealSelect()}
       <div class="food-searchbar">
-        <input id="food-q" type="search" enterkeyhint="search" autocomplete="off" maxlength="100" placeholder="Food name or barcode" aria-label="Food name or barcode" value="${esc(q)}">
-        <button class="primary" type="submit">Search</button>
+        <input id="food-q" type="search" enterkeyhint="search" autocomplete="off" maxlength="100" placeholder="Search foods or type a barcode" aria-label="Search foods or type a barcode" value="${esc(q)}">
+        <button type="button" class="icon-btn food-scan-btn" data-food="camera" aria-label="Scan a product">${SCAN_ICON}</button>
       </div>
     </form>
     <div id="food-results" class="food-results">${foodResultsHtml(message)}</div>
-    <button type="button" class="ghost food-scan" data-food="camera">Scan a product</button>
     <button type="button" class="link food-manual" data-food="manual">Enter manually (only you will see it)</button>`;
 }
 
 const foodSourceLabel = (f) =>
   f.source === "recipe" && !f.recent ? "Your recipe" : f.recent ? "Added before" : f.source === "usda" ? "USDA" : f.source === "off" ? "Open Food Facts" : f.isPublic ? "Community" : "Only you";
 
-function foodResultsHtml(message) {
-  if (message) return `<p class="muted food-msg">${esc(message)}</p>`;
-  return foodResults
-    .map(
-      (f, i) => `<button type="button" class="food-result" data-food="pick" data-i="${i}">
-        <span class="food-main"><span class="name">${esc(f.name)}</span><span class="meta">${esc([f.brand, foodSourceLabel(f)].filter(Boolean).join(" · "))}</span></span>
-        <span class="meta">${f.per100 ? `${fmtKcal(f.per100.kcal)} kcal/100g` : `${fmtKcal(f.kcal)} kcal`}</span>
-      </button>`,
-    )
-    .join("");
+// What a quick add logs: the amount from last time, or one serving of a recipe.
+function quickFoodItem(f) {
+  if (f.recipe) return recipeLogItem(f.recipe, 1);
+  if (f.source === "manual") return { name: f.name, brand: f.brand, qty: f.qty, unit: f.unit, grams: f.grams, kcal: f.kcal, protein: f.protein, carbs: f.carbs, fat: f.fat };
+  if (!f.last) return null;
+  const { qty, unit } = f.last;
+  const grams = foodGrams(f, qty, unit);
+  return grams > 0 ? { name: f.name, brand: f.brand, source: f.source, code: f.source === "off" ? f.code : f.id, qty, unit, grams, ...foodTotals(f, grams) } : null;
+}
+
+// message is shown after the list; "searching" shows placeholders while the databases answer.
+function foodResultsHtml(message = "") {
+  const typed = !!$("#food-q")?.value.trim();
+  const rows = foodResults.map((f, i) => {
+    const quick = quickFoodItem(f);
+    const amount = quick && quick.qty != null && quick.unit ? `${fmtAmount(quick.qty)} ${quick.unit} · ` : "";
+    const kcal = quick ? `${amount}${fmtKcal(quick.kcal)} kcal` : f.per100 ? `${fmtKcal(f.per100.kcal)} kcal/100g` : `${fmtKcal(f.kcal)} kcal`;
+    return `<div class="food-result">
+        <button type="button" class="food-pick" data-food="pick" data-i="${i}">
+          <span class="food-main"><span class="name">${esc(f.name)}</span><span class="meta">${esc([f.brand, foodSourceLabel(f)].filter(Boolean).join(" · "))}</span></span>
+          <span class="meta food-amt">${esc(kcal)}</span>
+        </button>
+        ${quick ? `<button type="button" class="icon-btn food-quick" data-food="quick" data-i="${i}" aria-label="Add ${esc(amount + f.name)}">+</button>` : ""}
+      </div>`;
+  });
+  const tail =
+    message === "searching" ? `<span class="skel skel-result"></span>`.repeat(rows.length ? 2 : 4)
+    : message ? `<p class="muted food-msg">${esc(message)}</p>`
+    : !rows.length && !typed ? `<p class="muted food-msg">Foods you log show up here, ready to add again.</p>`
+    : "";
+  return rows.join("") + tail;
+}
+
+function drawFoodResults(message) {
+  const box = $("#food-results");
+  if (box) box.innerHTML = foodResultsHtml(message);
+}
+
+const fmtAmount = (n) => String(Math.round(n * 100) / 100);
+
+// How well a food matches what's typed: 0 when any word is missing.
+function foodScore(f, q) {
+  const name = f.name.toLowerCase();
+  const text = `${name} ${(f.brand || "").toLowerCase()}`;
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.every((w) => text.includes(w))) return 0;
+  const phrase = words.join(" ");
+  if (name === phrase) return 5;
+  if (name.startsWith(phrase)) return 4;
+  const wordStart = (w) => new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(text);
+  if (words.every(wordStart)) return 3;
+  return words.every((w) => name.includes(w)) ? 2 : 1;
+}
+
+// Foods logged lately first, then the rest, each by how well they match. Ties keep their order.
+function rankFoods(foods, q) {
+  return foods
+    .map((f, i) => ({ f, i, lately: f.lately ? 0 : 1, score: foodScore(f, q) }))
+    .sort((a, b) => a.lately - b.lately || b.score - a.score || a.i - b.i)
+    .map((x) => x.f);
+}
+
+function onFoodQuery() {
+  const q = $("#food-q").value.trim();
+  clearTimeout(foodSearchTimer);
+  const seq = ++foodSearchSeq;
+  $("#food-results").classList.add("live"); // no entrance animation on every keystroke
+  foodResults = q ? rankFoods(foodRecents.filter((f) => foodScore(f, q) > 0), q) : foodRecents;
+  const remote = q.length >= 2 && !/^\d+$/.test(q); // barcodes wait for Enter
+  drawFoodResults(remote ? "searching" : "");
+  if (remote) foodSearchTimer = setTimeout(() => searchFoods(q, seq), 350);
+}
+
+async function searchFoods(q, seq) {
+  try {
+    const { foods } = await api(`food/search?q=${encodeURIComponent(q)}`);
+    if (seq !== foodSearchSeq || !$("#food-q")) return;
+    foodResults = rankFoods(withRecipes(foods, q), q);
+    drawFoodResults(foodResults.length ? "" : "No foods found. Try other words, or enter it manually.");
+  } catch (ex) {
+    if (seq === foodSearchSeq && $("#food-q")) drawFoodResults(ex.message); // what already matched stays listed
+  }
 }
 
 async function runFoodSearch() {
   const q = $("#food-q").value.trim();
   if (!q) return;
-  const box = $("#food-results");
-  const btn = $("#food-search button.primary");
-  box.innerHTML = `<span class="skel skel-result"></span>`.repeat(4);
-  btn.disabled = true;
+  clearTimeout(foodSearchTimer);
+  const seq = ++foodSearchSeq;
+  $("#food-q").blur(); // put the keyboard away to show the results
+  if (!/^\d{8,14}$/.test(q)) {
+    drawFoodResults("searching");
+    return searchFoods(q, seq);
+  }
+  drawFoodResults("searching");
   try {
-    if (/^\d{8,14}$/.test(q)) {
-      const { food } = await api(`food/barcode/${q}`);
-      foodResults = [food];
-      foodTouched = foodQtyTyped = false;
-      return drawFoodAmount(food);
-    }
-    const { foods } = await api(`food/search?q=${encodeURIComponent(q)}`);
-    foodResults = withRecipes(foods, q);
-    box.innerHTML = foodResultsHtml(foodResults.length ? "" : "No foods found. Try other words, or enter it manually.");
+    const { food } = await api(`food/barcode/${q}`);
+    if (seq !== foodSearchSeq) return;
+    foodResults = [food];
+    foodTouched = foodQtyTyped = false;
+    return drawFoodAmount(food);
   } catch (ex) {
-    foodResults = [];
-    box.innerHTML = foodResultsHtml(ex.message);
-  } finally {
-    btn.disabled = false;
+    if (seq === foodSearchSeq) drawFoodResults(ex.message);
   }
 }
 
-// Recipes come first when logging. Their past logs would only repeat them, so those are dropped.
+// Logs a food at its last amount without leaving the list, so several can be added in a row.
+async function quickAddFood(f, btn) {
+  const item = quickFoodItem(f);
+  if (!item) return;
+  if (recipeEditorOpen()) return saveIngredient(item, null);
+  btn.disabled = true;
+  try {
+    const saved = await storeMealItem(item, null);
+    btn.textContent = "✓";
+    btn.classList.add("done");
+    btn.closest(".food-result")?.classList.add("added");
+    toast(`Added ${f.name} to ${MEAL_NAMES[saved.meal].toLowerCase()}`);
+  } catch (ex) {
+    toast(ex.message, { error: true });
+  } finally {
+    setTimeout(() => {
+      btn.disabled = false;
+      btn.textContent = "+";
+      btn.classList.remove("done");
+      btn.closest(".food-result")?.classList.remove("added");
+    }, 1200);
+  }
+}
+
+// Foods logged lately come first, then recipes, then everything else.
+// A recipe's past logs would only repeat it, so they stand in for the recipe at their place in the list.
 function withRecipes(foods, q = "") {
   if (recipeEditorOpen()) return foods;
+  const left = new Map(recipeFoods(q).map((r) => [r.name.toLowerCase(), r]));
   const known = new Set((recipes || []).map((r) => r.name.toLowerCase()));
-  return [...recipeFoods(q), ...foods.filter((f) => !(f.recent && known.has(f.name.toLowerCase())))];
+  const asRecipe = (f) => {
+    const key = f.name.toLowerCase();
+    if (!f.recent || !known.has(key)) return f;
+    const r = left.get(key);
+    left.delete(key);
+    return r && { ...r, lately: f.lately }; // nothing when the recipe doesn't match the search, or is already listed
+  };
+  const lately = foods.filter((f) => f.lately).map(asRecipe).filter(Boolean);
+  const rest = foods.filter((f) => !f.lately).map(asRecipe).filter(Boolean);
+  return [...lately, ...left.values(), ...rest];
 }
 
 async function pickFood(food) {
@@ -2051,6 +2915,7 @@ function openLoggedFood(item) {
   const food = itemToFood(item);
   if (food) drawFoodAmount(food);
   else drawFoodManual(item);
+  $("#food").classList.add("food-page");
   $("#food").showModal();
   if (food) enrichFood(food);
 }
@@ -2058,10 +2923,9 @@ function openLoggedFood(item) {
 async function loadFoodRecents() {
   try {
     const { foods } = await api("food/recent");
-    const input = $("#food-q");
-    if (!$("#food").open || !input || input.value.trim() || foodResults.length) return; // the user has moved on
-    foodResults = withRecipes(foods);
-    $("#food-results").innerHTML = foodResultsHtml();
+    if (!$("#food").open) return;
+    foodRecents = withRecipes(foods);
+    if ($("#food-q")) onFoodQuery(); // also filters by anything typed meanwhile
   } catch {
     /* the list is a convenience; searching still works */
   }
@@ -2073,19 +2937,9 @@ async function saveFood(form, item) {
   const btn = form.querySelector("button.primary");
   err.textContent = "";
   btn.disabled = true;
-  const onStats = current?.view === "meals" && current.stats;
-  const day = mealLogShown() ? mealDay : localKey(new Date()); // Stats and Recipes have no day of their own, so food added there is today's
   const editing = foodEditing;
   try {
-    const body = { ...item, day, meal: foodMeal };
-    const { item: saved } = await (editing ? api(`meals/${editing.id}`, { method: "PUT", body }) : api("meals", { body }));
-    if (mealLogShown() && mealDay === day) {
-      setMealItems(editing ? mealItems.map((it) => (it.id === editing.id ? saved : it)) : [...mealItems, saved], day);
-      drawMeals();
-    } else {
-      mealCache.delete(day);
-      if (onStats) loadMealStats();
-    }
+    const saved = await storeMealItem(item, editing);
     toast(editing ? "Saved" : `Added to ${MEAL_NAMES[saved.meal].toLowerCase()}`);
     $("#food").close();
   } catch (ex) {
@@ -2094,11 +2948,403 @@ async function saveFood(form, item) {
   }
 }
 
+// Saves a new or edited item to the day shown, or today, and refreshes whatever shows it.
+async function storeMealItem(item, editing) {
+  const onStats = current?.view === "meals" && current.stats;
+  const day = mealLogShown() ? mealDay : localKey(new Date()); // Stats and Recipes have no day of their own, so food added there is today's
+  const body = { ...item, day, meal: foodMeal };
+  const { item: saved } = await (editing ? api(`meals/${editing.id}`, { method: "PUT", body }) : api("meals", { body }));
+  if (mealLogShown() && mealDay === day) {
+    setMealItems(editing ? mealItems.map((it) => (it.id === editing.id ? saved : it)) : [...mealItems, saved], day);
+    drawMeals();
+  } else {
+    mealCache.delete(day);
+    if (onStats) loadMealStats();
+  }
+  return saved;
+}
+
+/* Adding an exercise: look it up in the exercise catalog, or create one by name. */
+
+let exlFolderId = null;
+let exlCatalog = [];
+let exlTimer = null;
+let exlSeq = 0;
+let exlAddedHere = false; // quick adds stay on this page, so the screen behind needs a redraw on close
+let exlHash = "";
+
+function openExerciseLookup(folderId) {
+  exlFolderId = folderId;
+  exlAddedHere = false;
+  exlHash = location.hash;
+  showExerciseForm(false);
+  exlCatalog = [];
+  $("#exl-q").value = "";
+  drawExerciseLookup();
+  $("#exlookup").showModal();
+  $("#exl-q").focus();
+}
+
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+// Your own matching exercises come first, so you don't make the same one twice; then the catalog.
+function drawExerciseLookup(message = "") {
+  const q = $("#exl-q").value.trim();
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const mine = words.length ? exercises.filter((x) => words.every((w) => x.name.toLowerCase().includes(w))).slice(0, 5) : [];
+  const shown = exlCatalog.filter((c) => !mine.some((x) => sameName(x.name, c.name)));
+  const row = (attrs, thumb, name, meta, quick = "") => `<div class="food-result">
+      <button type="button" class="food-pick" ${attrs}>${thumb}
+        <span class="food-main"><span class="name">${esc(name)}</span><span class="meta">${esc(meta)}</span></span>
+      </button>${quick}
+    </div>`;
+  const rows = [
+    ...mine.map((x) => row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none">🏋️</span>`, x.name, "Already in your list")),
+    ...shown.map((c) => {
+      const i = exlCatalog.indexOf(c);
+      return row(`data-exl="preview" data-i="${i}" aria-label="About ${esc(c.name)}"`,
+        c.image ? `<img class="exl-thumb" src="${esc(c.image)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'), { className: 'exl-thumb none', textContent: '🏋️' }))">` : `<span class="exl-thumb none">🏋️</span>`,
+        c.name, [c.muscle, c.equipment, c.level].filter(Boolean).join(" · "),
+        `<button type="button" class="icon-btn food-quick" data-exl="quick" data-i="${i}" aria-label="Add ${esc(c.name)}">+</button>`);
+    }),
+  ];
+  const tail =
+    message === "searching" ? `<span class="skel skel-result"></span>`.repeat(rows.length ? 2 : 4)
+    : message ? `<p class="muted food-msg">${esc(message)}</p>`
+    : !q ? `<p class="muted food-msg">Search the exercise catalog, or create your own below.</p>`
+    : q.length < 2 ? `<p class="muted food-msg">Keep typing to search the catalog.</p>`
+    : !rows.length ? `<p class="muted food-msg">No matches. Create it below.</p>`
+    : "";
+  const credit = shown.length ? `<p class="muted exl-credit">Exercises from <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener">free-exercise-db</a></p>` : "";
+  $("#exl-results").innerHTML = rows.join("") + tail + credit;
+  $("#exl-create").textContent = q ? `Create “${q}”` : "Create a new exercise";
+}
+
+function onExerciseQuery() {
+  const q = $("#exl-q").value.trim();
+  const seq = ++exlSeq;
+  clearTimeout(exlTimer);
+  exlCatalog = exlCatalog.filter((c) => q && c.name.toLowerCase().includes(q.toLowerCase())); // narrow at once while the catalog answers
+  if (q.length < 2) return drawExerciseLookup();
+  drawExerciseLookup(exlCatalog.length ? "" : "searching");
+  exlTimer = setTimeout(async () => {
+    try {
+      const { results } = await api(`catalog?q=${encodeURIComponent(q)}`);
+      if (seq !== exlSeq) return; // a newer search is on its way
+      exlCatalog = results;
+      drawExerciseLookup();
+    } catch {
+      if (seq === exlSeq) drawExerciseLookup("Exercise lookup isn't answering right now.");
+    }
+  }, 150);
+}
+
+async function postExercise(fields) {
+  const { exercise } = await api("exercises", { body: { ...fields, folderId: exlFolderId } });
+  exercises.push(exercise);
+  return exercise;
+}
+
+// Add it and open it.
+async function addExercise(fields) {
+  try {
+    const exercise = await postExercise(fields);
+    $("#exguide").close();
+    $("#exlookup").close();
+    location.hash = `#/exercise/${exercise.id}`;
+  } catch (e) {
+    toast(e.message, { error: true });
+  }
+}
+
+const catalogFields = (c) => ({ name: c.name, equipment: c.equipment, muscle: c.muscle, catalogId: c.slug });
+
+// The plus on a result: add it and stay, so several can be added in a row.
+async function quickAddExercise(c, btn) {
+  btn.disabled = true;
+  try {
+    const exercise = await postExercise(catalogFields(c));
+    exlAddedHere = true;
+    btn.textContent = "✓";
+    btn.classList.add("done");
+    btn.closest(".food-result")?.classList.add("added");
+    toast(`Added ${c.name}`, { action: "Open", onAction: () => {
+      $("#exlookup").close();
+      location.hash = `#/exercise/${exercise.id}`;
+    } });
+  } catch (e) {
+    btn.disabled = false;
+    toast(e.message, { error: true });
+  }
+}
+
+/* Creating a custom exercise: its name, body group and intensity, on the same full-screen page. */
+
+const levelBars = (i) => `<span class="exn-bars" aria-hidden="true">${[0, 1, 2].map((k) => `<i${k <= i ? ` class="on"` : ""}></i>`).join("")}</span>`;
+
+function showExerciseForm(on) {
+  $("#exl-title").textContent = on ? "New exercise" : "Add exercise";
+  for (const id of ["#exl-form", "#exl-results", "#exl-create"]) $(id).hidden = on;
+  $("#exl-new").hidden = !on;
+}
+
+// Opens the form with what was typed; a close catalog match suggests the body group and intensity.
+function createTypedExercise() {
+  const name = $("#exl-q").value.trim();
+  const like = name && exlCatalog[0];
+  $("#exn-name").value = name;
+  $("#exn-groups").innerHTML = BODY_GROUPS.map((g) =>
+    `<label class="exn-chip"><input type="radio" name="bodyGroup" value="${g}"${like?.bodyGroup === g ? " checked" : ""}><span>${g}</span></label>`).join("");
+  $("#exn-levels").innerHTML = INTENSITIES.map(([v, about], i) =>
+    `<label class="exn-level"><input type="radio" name="intensity" value="${v}"${like?.intensity === v ? " checked" : ""}>
+      <span class="exn-level-name">${v}</span><span class="exn-level-about">${about}</span>${levelBars(i)}</label>`).join("");
+  $("#exn-muscles").innerHTML = ""; // a fresh form starts from the close match's muscles, or none
+  drawNewMuscles(like?.bodyGroup, like?.targets || []);
+  $("#exn-hint").textContent = like?.bodyGroup ? `Suggested from ${like.name}. Change them if they don't fit.` : "";
+  $("#exn-hint").classList.remove("bad");
+  showExerciseForm(true);
+  if (!name) $("#exn-name").focus(); // with a name already, leave the keyboard down so the choices show
+}
+
+// The new exercise's muscle chips follow the body group picked above them.
+function drawNewMuscles(group, start) {
+  const picked = start || [...document.querySelectorAll('input[name="exn-muscle"]:checked')].map((el) => el.value);
+  $("#exn-muscles").innerHTML = muscleChips(group, picked, "exn-muscle");
+  $("#exn-muscle-set").hidden = !GROUP_MUSCLES[group];
+}
+
+async function saveNewExercise(e) {
+  e.preventDefault();
+  const form = $("#exl-new");
+  const name = $("#exn-name").value.trim();
+  const bodyGroup = form.bodyGroup.value;
+  const intensity = form.intensity.value;
+  const missing = !name ? "#exn-name" : !bodyGroup ? "#exn-groups" : !intensity ? "#exn-levels" : null;
+  if (missing) {
+    const hint = $("#exn-hint");
+    hint.textContent = !name ? "Give it a name." : !bodyGroup ? "Pick the body group it works." : "Pick how hard it is.";
+    hint.classList.add("bad");
+    const el = $(missing);
+    el.classList.remove("nudge");
+    void el.offsetWidth;
+    el.classList.add("nudge");
+    if (!name) el.focus();
+    return;
+  }
+  $("#exn-save").disabled = true;
+  const muscles = [...form.querySelectorAll('input[name="exn-muscle"]:checked')].map((el) => el.value).join(",");
+  await addExercise({ name, bodyGroup, intensity, muscles });
+  $("#exn-save").disabled = false;
+}
+
+/* The exercise guide: start and finish photos played as a loop, form cues, and videos to watch. */
+
+let guideTimer = null;
+const GUIDE_FRAME_MS = 1400;
+const LEVELS = ["Beginner", "Intermediate", "Expert"];
+const YT_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="4" fill="currentColor"/><path d="M10 9.2v5.6l4.8-2.8z" fill="#fff"/></svg>`;
+const CLOSE_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
+
+const guideClose = `<button type="button" class="exg-close" data-exg="close" aria-label="Close">${CLOSE_ICON}</button>`;
+
+let guideAdd = null; // set while previewing a catalog exercise that isn't added yet
+
+async function openExerciseGuide(x, { path = `exercises/${x.id}/guide`, onAdd = null } = {}) {
+  guideAdd = onAdd;
+  const dlg = $("#exguide");
+  $("#exg-body").innerHTML = `
+    <div class="exg-hero exg-hero-skel">${guideClose}<span class="skel"></span></div>
+    <div class="exg-content">
+      <div class="exg-tiles">${`<span class="skel exg-tile-skel"></span>`.repeat(3)}</div>
+      <span class="skel skel-result"></span><span class="skel skel-result"></span>
+    </div>`;
+  $("#exg-foot").innerHTML = "";
+  dlg.showModal();
+  $("#exg-body").scrollTop = 0;
+  try {
+    const { guide } = await api(path);
+    if (dlg.open) drawExerciseGuide(x, guide);
+  } catch (e) {
+    $("#exg-body .exg-content").innerHTML = `<p class="muted food-msg">${esc(e.message)}</p>`;
+  }
+}
+
+// Bold the first sentence of a cue, so the list can be skimmed.
+function cueHtml(text) {
+  const m = text.match(/^(.+?[.!?])(\s+[\s\S]*)?$/);
+  return m && m[2] ? `<strong>${esc(m[1])}</strong>${esc(m[2])}` : esc(text);
+}
+
+function drawExerciseGuide(x, g) {
+  const videos = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${g?.name || x.name} exercise form`)}`;
+  $("#exg-foot").innerHTML = guideAdd
+    ? `<div class="exg-actions">
+        <a class="exg-watch alt" href="${videos}" target="_blank" rel="noopener" aria-label="Watch form videos">${YT_ICON}<span>Videos</span></a>
+        <button type="button" class="exg-watch" data-exg="add"><span class="exg-plus">+</span><span>Add exercise</span></button>
+      </div>`
+    : `<a class="exg-watch" href="${videos}" target="_blank" rel="noopener">${YT_ICON}<span>Watch form videos</span></a>`;
+  if (!g) {
+    $("#exg-body").innerHTML = `
+      <div class="exg-hero exg-hero-empty">${guideClose}
+        <div class="exg-hero-text"><div class="exg-kicker">How to do it</div><h2>${esc(x.name)}</h2></div>
+      </div>
+      <div class="exg-content">
+        <div class="exg-empty">
+          <span class="exg-empty-icon">${INFO_ICON}</span>
+          <p><strong>No guide for this one yet.</strong><br>Exercises picked from the catalog when you add them come with photos and form cues.</p>
+        </div>
+      </div>`;
+    return;
+  }
+  const level = Math.max(0, LEVELS.indexOf(g.level)) + 1;
+  const tile = (label, value, extra = "") => `<div class="exg-tile"><span class="exg-tile-label">${label}</span><span class="exg-tile-value">${esc(value || "—")}</span>${extra}</div>`;
+  const meter = `<span class="exg-meter" aria-hidden="true">${[1, 2, 3].map((n) => `<i${n <= level ? ` class="on"` : ""}></i>`).join("")}</span>`;
+  const sameName = x.name.trim().toLowerCase() === g.name.toLowerCase();
+  $("#exg-body").innerHTML = `
+    <div class="exg-hero">
+      ${g.images.map((src, i) => `<img src="${esc(src)}" alt="${esc(g.name)}, ${i ? "finish" : "start"} position"${i ? "" : ` class="on"`}>`).join("")}
+      ${guideClose}
+      ${g.images.length > 1 ? `<div class="exg-progress" aria-hidden="true">${g.images.map((_, i) => `<span class="exg-seg"><i></i><b>${i ? "Finish" : "Start"}</b></span>`).join("")}</div>` : ""}
+      <div class="exg-hero-text">
+        <div class="exg-kicker">${esc([g.category, g.matched === "name" ? "Closest match" : ""].filter(Boolean).join(" · "))}</div>
+        <h2>${esc(x.name)}</h2>
+        ${sameName ? "" : `<div class="exg-alias">Guide for ${esc(g.name)}</div>`}
+      </div>
+      <span class="exg-paused" aria-hidden="true">Paused</span>
+    </div>
+    <div class="exg-content">
+      <div class="exg-tiles">
+        ${tile("Target", g.targets?.length ? g.targets.map(shortMuscle).join(", ") : g.muscle)}
+        ${tile("Equipment", g.equipment || "None")}
+        ${tile("Level", g.level, meter)}
+      </div>
+      ${g.also.length ? `<section class="exg-section"><h3>Also works</h3><div class="exg-pills">${g.also.map((m) => `<span>${esc(m)}</span>`).join("")}</div></section>` : ""}
+      <section class="exg-section">
+        <h3>Form cues <span class="exg-count">${g.steps.length} steps</span></h3>
+        <ol class="exg-steps">${g.steps.map((t) => `<li><p>${cueHtml(t)}</p></li>`).join("")}</ol>
+      </section>
+      <p class="muted exg-credit">Photos and cues from <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener">free-exercise-db</a></p>
+    </div>`;
+  playGuideDemo();
+}
+
+// Switch between the start and finish photos like a short clip, with story-style progress. Tap to pause and step.
+function playGuideDemo() {
+  clearInterval(guideTimer);
+  guideTimer = null;
+  const hero = $("#exg-body .exg-hero");
+  const frames = [...hero.querySelectorAll("img")];
+  if (frames.length < 2) return;
+  const segs = [...hero.querySelectorAll(".exg-seg")];
+  let i = 0;
+  const show = (n, running) => {
+    i = n;
+    frames.forEach((f, k) => f.classList.toggle("on", k === i));
+    segs.forEach((s, k) => {
+      s.classList.remove("run");
+      s.classList.toggle("done", k < i || (!running && k === i));
+      s.classList.toggle("cur", k === i);
+    });
+    if (running) {
+      void segs[i].offsetWidth; // restart the fill
+      segs[i].classList.add("run");
+    }
+  };
+  const play = () => {
+    show(i, true);
+    guideTimer = setInterval(() => show((i + 1) % frames.length, true), GUIDE_FRAME_MS);
+  };
+  hero.style.setProperty("--frame", `${GUIDE_FRAME_MS}ms`);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    hero.classList.add("paused");
+    show(0, false);
+  } else play();
+  const pause = (n) => {
+    clearInterval(guideTimer);
+    guideTimer = null;
+    hero.classList.add("paused");
+    show(n, false);
+  };
+  // Tap the photo to pause or play; tap Start or Finish to hold that position.
+  hero.onclick = (e) => {
+    if (e.target.closest('[data-exg="close"]')) return;
+    const seg = e.target.closest(".exg-seg");
+    if (seg) return pause(segs.indexOf(seg));
+    if (guideTimer) return pause(i);
+    hero.classList.remove("paused");
+    play();
+  };
+}
+
+$("#exguide").addEventListener("click", (e) => {
+  if (e.target.closest('[data-exg="close"]')) $("#exguide").close();
+  const add = e.target.closest('[data-exg="add"]');
+  if (add && guideAdd) {
+    add.disabled = true;
+    guideAdd().finally(() => (add.disabled = false));
+  }
+});
+$("#exguide").addEventListener("close", () => {
+  clearInterval(guideTimer);
+  guideTimer = null;
+});
+
+$("#exl-close").addEventListener("click", () => $("#exlookup").close());
+$("#exlookup").addEventListener("close", () => {
+  clearTimeout(exlTimer);
+  exlSeq++;
+  if (exlAddedHere && location.hash === exlHash) route(); // show what was quick-added
+});
+$("#exl-q").addEventListener("input", onExerciseQuery);
+$("#exl-create").addEventListener("click", createTypedExercise);
+$("#exl-new").addEventListener("submit", saveNewExercise);
+$("#exl-new").addEventListener("change", (e) => {
+  if (e.target.name === "bodyGroup") drawNewMuscles(e.target.value);
+  const hint = $("#exn-hint");
+  if (hint.classList.contains("bad")) {
+    hint.textContent = "";
+    hint.classList.remove("bad");
+  }
+});
+$("#exn-back").addEventListener("click", () => {
+  showExerciseForm(false);
+  $("#exl-q").focus();
+});
+// Enter takes an exact match when there is one, else creates what was typed.
+$("#exl-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = $("#exl-q").value.trim();
+  if (!q) return;
+  const own = exercises.find((x) => sameName(x.name, q));
+  const match = exlCatalog.find((c) => sameName(c.name, q));
+  if (own) {
+    $("#exlookup").close();
+    location.hash = `#/exercise/${own.id}`;
+  } else if (match) addExercise(catalogFields(match));
+  else createTypedExercise();
+});
+$("#exl-results").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-exl]");
+  if (!b) return;
+  if (b.dataset.exl === "open") {
+    $("#exlookup").close();
+    location.hash = `#/exercise/${b.dataset.id}`;
+  } else {
+    const c = exlCatalog[b.dataset.i];
+    if (!c) return;
+    if (b.dataset.exl === "quick") quickAddExercise(c, b);
+    else openExerciseGuide({ name: c.name }, { path: `catalog?id=${encodeURIComponent(c.slug)}`, onAdd: () => addExercise(catalogFields(c)) });
+  }
+});
+
 $("#food-close").addEventListener("click", () => $("#food").close());
 watchDialogHeight($("#food"), $("#food-body"));
 $("#food").addEventListener("close", () => {
   stopFoodCamera(); // also covers the Esc key
+  clearTimeout(foodSearchTimer);
+  foodSearchSeq++;
   foodEditing = null;
+  $("#food").classList.remove("food-page");
 });
 $("#food-body").addEventListener("change", (e) => {
   if (e.target.id === "food-meal") foodMeal = e.target.value;
@@ -2126,6 +3372,7 @@ $("#food-body").addEventListener("input", (e) => {
     drawMacroSum();
   }
   if (e.target.id === "goal-weight") bodyGoalHint();
+  if (e.target.id === "food-q") onFoodQuery();
   if (e.target.id === "food-qty") {
     foodQty = e.target.value;
     foodTouched = foodQtyTyped = true;
@@ -2142,6 +3389,7 @@ $("#food-body").addEventListener("click", (e) => {
     else if (food.recipe) drawRecipeLog(food.recipe);
     else pickFood(food);
   }
+  else if (act === "quick") quickAddFood(foodResults[Number(btn.dataset.i)], btn);
   else if (act === "close") $("#food").close();
   else if (act === "plan-open") {
     $("#food").close();
@@ -2178,7 +3426,7 @@ $("#food-body").addEventListener("click", (e) => {
     askConfirm({ title: `Remove "${food.name}"?`, message: "Anything you've already logged stays.", confirmLabel: "Remove" })
       .then((yes) => yes && api(`food/custom/${food.id}`, { method: "DELETE" }).then(() => {
         foodPicked = null;
-        foodResults = [];
+        foodResults = foodRecents = foodRecents.filter((f) => !(f.source === "custom" && f.id === food.id));
         drawFoodSearch();
         loadFoodRecents();
         toast(`Removed ${food.name}`);
@@ -2188,6 +3436,7 @@ $("#food-body").addEventListener("click", (e) => {
     if (foodEditing) return $("#food").close();
     stopFoodCamera();
     foodPicked = null;
+    foodResults = foodRecents;
     drawFoodSearch();
   }
 });
@@ -2233,8 +3482,43 @@ $("#food-body").addEventListener("submit", (e) => {
   }
 });
 
+/* ---------- tap to retype ---------- */
+
+// Tapping into a filled box empties it, so a new value goes in without deleting the old one first.
+// Leaving it, or pressing Enter, without typing puts the old value back. An empty box keeps its ghost
+// (placeholder) value. Only taps count, so boxes the app focuses itself keep what they show.
+const CLEAR_ON_TAP = 'input:not([type]), input[type="text"], input[type="number"], input[type="tel"], input[type="url"]';
+let tapTarget = null;
+let tapCleared = null; // { el, value } while a tapped box sits emptied and untouched
+
+document.addEventListener("pointerdown", (e) => (tapTarget = e.target), true);
+document.addEventListener("focusin", (e) => {
+  const el = e.target;
+  if (el !== tapTarget || !el.matches?.(CLEAR_ON_TAP) || el.readOnly || el.disabled || !el.value) return;
+  tapCleared = { el, value: el.value };
+  el.value = "";
+}, true);
+const restoreTapped = (el) => {
+  if (tapCleared?.el !== el) return;
+  if (!el.value) el.value = tapCleared.value;
+  tapCleared = null;
+};
+// Capture runs first, so anything that saves on blur or submit sees the restored value.
+document.addEventListener("input", (e) => tapCleared?.el === e.target && (tapCleared = null), true);
+document.addEventListener("focusout", (e) => restoreTapped(e.target), true);
+document.addEventListener("keydown", (e) => e.key === "Enter" && restoreTapped(e.target), true);
+
 /* ---------- boot ---------- */
 
-api("me")
-  .then(({ user: u }) => start(u))
-  .catch(signedOut);
+// A password-reset email links to /#reset=<token>. Take the token and drop it from the address bar and history.
+const resetLink = location.hash.match(/^#reset=([0-9a-f]{64})$/);
+if (resetLink) {
+  resetToken = resetLink[1];
+  history.replaceState(null, "", location.pathname + location.search);
+  signedOut();
+  selectTab("reset");
+} else {
+  api("me")
+    .then(({ user: u }) => start(u))
+    .catch(signedOut);
+}

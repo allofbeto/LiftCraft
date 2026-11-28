@@ -174,7 +174,7 @@ async function planClose() {
   const started = plan.step > plan.first;
   if (started && !(await askConfirm({ title: "Leave without saving?", message: "Your answers won't be kept.", confirmLabel: "Leave" }))) return;
   plan = null;
-  location.hash = "#/profile";
+  location.hash = "#/progress/nutrition";
 }
 
 /* ---------- shared pieces ---------- */
@@ -623,7 +623,7 @@ function drawPlanDone(p) {
       </div>
       <div class="wiz-foot"><div class="wiz-foot-inner wiz-done-actions">
         <button class="primary wiz-next" type="button" data-go="#/meals">Log a meal</button>
-        <button class="ghost" type="button" data-go="#/profile">Back to Profile</button>
+        <button class="ghost" type="button" data-go="#/progress/nutrition">Back to Progress</button>
       </div></div>
     </div>`;
   burstFrom($(".wiz-mascot"));
