@@ -29,6 +29,7 @@ const MOMENTS = {
   "spark/farthest": ["spark", "excited", ["We went SO far! Again! Again!", "New distance record, let's gooo!", "Farther than ever. Race you to the next one!"]],
   "spark/longest": ["spark", "exhausted", ["That was SO long... I need a nap.", "My legs are noodles. Worth it.", "Longest one yet! Drink some water, okay?"]],
   "spark/session": ["spark", "competitive", ["Race you tomorrow!", "Nice! Same time tomorrow?", "Bet I can go longer next time!"]],
+  "blaze/plan": ["blaze", "confident", ["Your plan is locked in. Let's work.", "New plan. Same fire.", "I made this one just for you."]],
   "blaze/return": ["blaze", "embarrassed", ["I definitely wasn't waiting for you.", "Missed you. Don't make it weird.", "Welcome back. Ready when you are."]],
 };
 

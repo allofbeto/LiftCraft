@@ -8,6 +8,7 @@ import { handleAdmin } from "./admin.js";
 import { handleAccount } from "./account.js";
 import { withSecurityHeaders, rejectCrossSite } from "./security.js";
 import { setRow, convertNoteSets, createSet, updateSet, deleteSet } from "./sets.js";
+import { handleCoach } from "./coach.js";
 
 const cleanName = (v) => String(v ?? "").trim().slice(0, 80);
 const UNITS = ["lb", "kg"];
@@ -1081,8 +1082,27 @@ async function trainingFocus(env, user, url) {
   };
 }
 
+// Adds a catalog exercise to someone's library, as picking it from the catalog would. Returns its id.
+async function createFromCatalog(env, userId, folderId, entry) {
+  const traits = catalogTraits(entry);
+  const r = await env.DB.prepare(
+    `INSERT INTO exercises (user_id, folder_id, name, position, equipment, muscle, catalog_id, body_group, intensity, muscles, kind)
+     SELECT ?, ?, ?, COALESCE(MAX(position), 0) + 1, ?, ?, ?, ?, ?, '', ? FROM exercises WHERE user_id = ? RETURNING id`,
+  ).bind(userId, folderId, cleanName(entry.name), cleanName(entry.equipment), cleanName(entry.muscle), entry.id,
+    traits.bodyGroup, traits.intensity, catalogKind(entry), userId).first();
+  return r.id;
+}
+
 async function handleData(request, env, url, user) {
   const [, resource, rawId, sub, arg] = url.pathname.split("/").filter(Boolean); // api/<resource>/<id>/<sub>
+  // /api/coach, /api/coach/plans, /api/coach/plans/:id[/start]
+  if (resource === "coach") {
+    const [, , plans, planId, action] = url.pathname.split("/").filter(Boolean);
+    const pid = planId ? Number(planId) : null;
+    if ((plans && plans !== "plans") || (planId && !Number.isInteger(pid))) return json({ error: "Not found." }, 404);
+    const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
+    return handleCoach(request, env, user, { method: request.method, id: pid, sub: action || null, body, catalog: CATALOG, createFromCatalog });
+  }
   const id = rawId ? Number(rawId) : null;
   if (rawId && !Number.isInteger(id)) return json({ error: "Not found." }, 404);
   const method = request.method;
@@ -1449,7 +1469,7 @@ async function handleData(request, env, url, user) {
   return json({ error: "Not found." }, 404);
 }
 
-const DATA_ROUTES = /^\/api\/(library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|sets)(\/|$)/;
+const DATA_ROUTES = /^\/api\/(coach|library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|sets)(\/|$)/;
 const READ_ONLY = "You're viewing this account as an admin, so it's read-only.";
 
 async function handleApi(request, env, url, ctx) {

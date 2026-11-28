@@ -12,7 +12,7 @@ const dropUserId = (rows) => rows.map(({ user_id, ...r }) => r);
 export async function collectUserData(env, user) {
   const q = (sql, ...args) => env.DB.prepare(sql).bind(...args);
   const id = user.id;
-  const [account, goals, folders, exercises, sets, notes, meals, recipes, ingredients, body, scans, foods, reports, sessions, activity] =
+  const [account, goals, folders, exercises, sets, notes, meals, recipes, ingredients, body, coach, scans, foods, reports, sessions, activity] =
     (await env.DB.batch([
       q(`SELECT public_id, email, first_name, last_name, created_at, last_active_at, password_changed_at FROM users WHERE id = ?`, id),
       q("SELECT * FROM user_goals WHERE user_id = ?", id),
@@ -24,6 +24,7 @@ export async function collectUserData(env, user) {
       q("SELECT * FROM recipes WHERE user_id = ?", id),
       q("SELECT ri.* FROM recipe_ingredients ri JOIN recipes r ON r.id = ri.recipe_id WHERE r.user_id = ?", id),
       q("SELECT * FROM body_logs WHERE user_id = ?", id),
+      q("SELECT id, status, answers, plan, source, created_at, started_at, ended_at FROM coach_plans WHERE user_id = ?", id),
       q("SELECT id, reading, created_at, used_at FROM label_scans WHERE user_id = ?", id),
       q(`SELECT f.name, f.brand, f.serving_label, f.serving_grams, f.kcal, f.protein, f.carbs, f.fat, s.verified
          FROM custom_food_scans s JOIN custom_foods f ON f.id = s.food_id WHERE s.user_id = ?`, id),
@@ -52,6 +53,7 @@ export async function collectUserData(env, user) {
     meals: dropUserId(meals),
     recipes: dropUserId(recipes).map((r) => ({ ...r, ingredients: byRecipe.get(r.id) ?? [] })),
     bodyLogs: dropUserId(body),
+    coachPlans: coach.map((c) => ({ ...c, answers: JSON.parse(c.answers), plan: JSON.parse(c.plan), createdAt: msToIso(c.created_at), startedAt: msToIso(c.started_at), endedAt: msToIso(c.ended_at) })),
     nutritionLabelScans: scans,
     foodsYouScanned: foods,
     foodsYouReported: reports,
@@ -88,6 +90,7 @@ export async function deleteUserData(env, userId) {
     d("DELETE FROM recipe_ingredients WHERE recipe_id IN (SELECT id FROM recipes WHERE user_id = ?)"),
     d("DELETE FROM recipes WHERE user_id = ?"),
     d("DELETE FROM body_logs WHERE user_id = ?"),
+    d("DELETE FROM coach_plans WHERE user_id = ?"),
     d("DELETE FROM user_goals WHERE user_id = ?"),
     d("DELETE FROM label_scans WHERE user_id = ?"),
     d("DELETE FROM custom_food_scans WHERE user_id = ?"),

@@ -106,7 +106,7 @@ async function start(u) {
   $("body > .card").hidden = true;
   $("#app").hidden = false;
   $("#tabbar").hidden = false;
-  await loadLibrary();
+  await Promise.all([loadLibrary(), loadCoach()]);
   route();
   blazeWelcomeBack();
 }
@@ -119,6 +119,8 @@ function signedOut() {
   resetRecipes();
   resetBody();
   resetPlan();
+  coachPlan = undefined;
+  coachChat = null;
   $("body > .card").hidden = false;
   $("#app").hidden = true;
   $("#tabbar").hidden = true;
@@ -376,6 +378,7 @@ function renderHome() {
       ${tile("home-food", "sizzle", "Log food")}
       ${tile("open-sudoku", "ember", "Brain break")}
     </div>
+    ${coachHomeHtml()}
     <h2 class="duo-h2">This week</h2>
     <div class="duo-stats" id="home-kpis">${`<span class="skel duo-stat-skel"></span>`.repeat(3)}</div>
     <h2 class="duo-h2">Recently trained${recent.length ? `<button class="duo-link" data-go="#/workouts">See all</button>` : ""}</h2>
@@ -823,6 +826,7 @@ function renderProfile() {
         <span>Appearance</span>
         <div class="tabs theme-picker" role="radiogroup" aria-label="Appearance">${["auto", "light", "dark"].map(seg).join("")}</div>
       </div>
+      <button class="pf-setting pf-link" data-go="${coachPlan ? "#/coach" : "#/coach/new"}"><span>${activePlan() ? "Training plan" : "Build a training plan"}</span><span class="item-chev">${CHEVRON}</span></button>
       <button class="pf-setting pf-link" data-go="#/progress/nutrition"><span>Nutrition plan and targets</span><span class="item-chev">${CHEVRON}</span></button>
     </section>
     <h2 class="section">Torch Squad</h2>
@@ -1277,6 +1281,7 @@ function drawExercise() {
       <h1 id="hdr-name">${esc(x.name)}</h1>
       <div class="sub" id="hdr-sub" ${sub ? "" : "hidden"}>${esc(sub)}</div>
     </header>
+    ${coachTargetHtml(x, detail.sets)}
 
     <section class="exd-screen" ${detailsOpen ? "" : "hidden"}>
      <div class="exd-top">
@@ -1416,6 +1421,7 @@ function renderView({ view, id }) {
   if (view === "folder") return renderFolder(id);
   if (view === "exercise") return renderExercise(id);
   if (view === "plan") return renderPlan(id);
+  if (view === "coach") return renderCoach();
   if (view === "meals") {
     if (current.recipe) return renderRecipeEditor(current.recipe);
     if (current.recipes) return renderRecipes();
@@ -1439,7 +1445,7 @@ function route() {
   keepExercise = from?.view === "exercise" && view === "exercise" && from.id === id;
   const to = current;
   setActiveTab(view);
-  $("#tabbar").hidden = view === "plan"; // the planner has the whole screen
+  $("#tabbar").hidden = view === "plan" || (view === "coach" && (rawId === "new" || !!coachChat || !coachPlan)); // the planner and the chat have the whole screen
   const paint = () => {
     const rendered = renderView(to);
     window.scrollTo(0, 0);

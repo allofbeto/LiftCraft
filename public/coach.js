@@ -1,0 +1,657 @@
+// The AI Coach: a chat with Blaze (training) and Sizzle (food) that ends in a weekly plan.
+//
+// #/coach shows the current plan, or starts the chat when there isn't one; #/coach/new always
+// starts it. The chat is scripted, with tap-to-answer replies, so it's quick and every answer is
+// one the server understands. Blaze's answers go to the server, which builds the training week
+// (src/coach.js). Sizzle's work out calorie and macro targets in the app with the goal planner's
+// math (plan-math.js), floors and all.
+//
+// The plan then shows on Home ("Today: Upper A") and on each exercise in it, with a weight to try
+// worked out from the last session: hit the top of the rep range on every set, and it goes up.
+
+let coachPlan; // the active plan, the newest draft, or null; undefined until loaded
+let coachChat = null; // the chat in progress
+
+async function loadCoach() {
+  try {
+    ({ plan: coachPlan } = await api("coach"));
+  } catch {
+    coachPlan = null;
+  }
+}
+const activePlan = () => (coachPlan?.status === "active" ? coachPlan : null);
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Monday first
+const SQUAD_FACE = { blaze: "/squad/blaze-confident.webp", sizzle: "/squad/sizzle-delighted.webp" };
+
+// Mirrors splitOptions in src/coach.js: which splits fit a number of days, recommended first.
+const COACH_SPLITS = {
+  full: "Full body",
+  ul: "Upper / Lower",
+  ppl: "Push / Pull / Legs",
+  ulppl: "Upper / Lower + Push / Pull / Legs",
+  bro: "One body part a day",
+};
+const COACH_SPLIT_DETAIL = {
+  full: "Every session works your whole body",
+  ul: "Alternate upper body and lower body days",
+  ppl: "Pushing, pulling and legs each get a day",
+  ulppl: "Upper and lower, then push, pull and legs",
+  bro: "Chest, back, legs, shoulders, arms",
+};
+function coachSplitOptions(count, experience) {
+  const order = { 2: ["full"], 3: experience === "new" ? ["full", "ppl"] : ["ppl", "full"], 4: ["ul", "full"], 5: ["ulppl", "bro"], 6: ["ppl"] };
+  return order[count] || [];
+}
+
+/* ---------- the script ---------- */
+
+// Sizzle works out targets unless they're keeping theirs, told her something that means a
+// doctor should set them, or are under 18.
+const coachNeedsFood = (c) => c.keepGoals !== "keep" && !c.care?.length && !(c.age > 0 && c.age < 18);
+
+const COACH_STEPS = [
+  { who: "blaze", say: () => `Hey ${user.firstName}! I'm Blaze. Sizzle and I are building your plan: training and food. Just tap your answers. It takes about two minutes.` },
+  {
+    who: "blaze", say: () => "First up: what are we chasing?",
+    ask: { type: "one", key: "goal", options: () => Object.entries(PLAN_GOALS).map(([id, g]) => ({ id, label: g.name, detail: g.detail })) },
+  },
+  {
+    who: "blaze", say: () => "How long have you been lifting?",
+    ask: { type: "one", key: "experience", options: () => [
+      { id: "new", label: "Just starting", detail: "Under 6 months" },
+      { id: "some", label: "A while", detail: "6 months to 2 years" },
+      { id: "seasoned", label: "Years", detail: "More than 2 years" },
+    ] },
+  },
+  {
+    who: "blaze", say: () => "Which days can you train? Pick 2 to 6.",
+    ask: { type: "many", key: "weekdays", min: 2, max: 6, options: () => WEEK_ORDER.map((d) => ({ id: d, label: WEEKDAYS[d].slice(0, 3) })) },
+  },
+  {
+    who: "blaze",
+    when: (c) => coachSplitOptions(c.weekdays.length, c.experience).length > 1,
+    say: (c) => `${c.weekdays.length} days. Nice! How do you want to split them up?`,
+    ask: { type: "one", key: "split", options: (c) => coachSplitOptions(c.weekdays.length, c.experience).map((id, i) => ({
+      id, label: COACH_SPLITS[id] + (i === 0 ? " (my pick)" : ""), detail: COACH_SPLIT_DETAIL[id],
+    })) },
+  },
+  {
+    who: "blaze", say: () => "How long can each session be?",
+    ask: { type: "one", key: "minutes", options: () => [
+      { id: 30, label: "30 min" }, { id: 45, label: "45 min" }, { id: 60, label: "1 hour" }, { id: 75, label: "75 min or more" },
+    ] },
+  },
+  {
+    who: "blaze", say: () => "Where are you training?",
+    ask: { type: "one", key: "equipment", options: () => [
+      { id: "gym", label: "A full gym", detail: "Machines, cables, barbells, the works" },
+      { id: "home", label: "Home gym", detail: "Barbell, dumbbells and a bench" },
+      { id: "dumbbells", label: "Just dumbbells" },
+      { id: "bodyweight", label: "No equipment", detail: "Bodyweight only" },
+    ] },
+  },
+  {
+    who: "blaze", say: () => "Anything that hurts, or that I should go easy on?",
+    ask: { type: "many", key: "limits", min: 0, none: "Nothing, I'm good", options: () => [
+      { id: "back", label: "Lower back" }, { id: "knees", label: "Knees" }, { id: "shoulders", label: "Shoulders" },
+      { id: "wrists", label: "Wrists or elbows" }, { id: "hips", label: "Hips" },
+    ] },
+  },
+  {
+    who: "blaze", say: () => "Anything else I should know? Like “bigger arms” or “training for a 5K”.",
+    ask: { type: "text", key: "note", skip: "Nope, that's it", placeholder: "Optional" },
+  },
+  { who: "blaze", say: () => "Got it. Sizzle, you're up!" },
+  { who: "sizzle", say: () => "Hi! I'm Sizzle. Training is only half of it, so let's sort out your food." },
+  {
+    who: "sizzle",
+    when: () => userGoals?.kcal > 0,
+    say: () => `You already have daily targets: ${fmtNumber(userGoals.kcal)} calories, with ${fmtNumber(userGoals.protein || 0)} g protein, ${fmtNumber(userGoals.carbs || 0)} g carbs and ${fmtNumber(userGoals.fat || 0)} g fat. Keep them, or should I redo them for this plan?`,
+    ask: { type: "one", key: "keepGoals", options: (c) => {
+      const redo = { id: "redo", label: "Redo them for this plan" };
+      const keep = { id: "keep", label: "Keep my targets" };
+      return userGoals.plan === c.goal ? [keep, redo] : [redo, keep];
+    } },
+  },
+  {
+    who: "sizzle",
+    when: (c) => c.keepGoals !== "keep",
+    say: () => "Before I do the math: do any of these apply to you?",
+    ask: { type: "many", key: "care", min: 0, none: "None of these", options: () => [
+      { id: "pregnant", label: "Pregnant or breastfeeding" },
+      { id: "eating", label: "An eating disorder, now or in the past" },
+      { id: "medical", label: "A medical condition, like diabetes or a heart or kidney condition" },
+    ] },
+  },
+  {
+    who: "sizzle",
+    when: (c) => c.care?.length,
+    say: (c) => c.care.includes("eating")
+      ? "Thank you for telling me. I won't set calorie numbers for you. A doctor or dietitian is the best person for that, and you can log meals any way you like."
+      : "Thanks for telling me. Calorie targets should come from your doctor or a dietitian, so I'll leave those to them. You can add them yourself in Goals anytime.",
+  },
+  {
+    who: "sizzle", when: coachNeedsFood, say: () => "For the math, which formula should I use?",
+    ask: { type: "one", key: "sex", options: () => [{ id: "male", label: "Male" }, { id: "female", label: "Female" }, { id: "", label: "Rather not say" }] },
+  },
+  {
+    who: "sizzle", when: coachNeedsFood, say: () => "How old are you?",
+    ask: { type: "number", key: "age", min: 13, max: 100, suffix: "years", whole: true },
+  },
+  {
+    who: "sizzle", when: (c) => c.keepGoals !== "keep" && !c.care?.length && c.age < 18,
+    say: () => "Calorie targets are made for adults, so I'll skip those. Eat plenty around your training. You're still growing!",
+  },
+  { who: "sizzle", when: coachNeedsFood, say: () => "How tall are you?", ask: { type: "height", key: "cm" } },
+  {
+    who: "sizzle", when: coachNeedsFood, say: () => "And what do you weigh right now?",
+    ask: { type: "number", key: "weight", min: () => (bodyUnit() === "lb" ? 66 : 30), max: () => (bodyUnit() === "lb" ? 700 : 320), suffix: () => bodyUnit() },
+  },
+  {
+    who: "sizzle", when: coachNeedsFood, say: () => "Outside of workouts, how active are your days?",
+    ask: { type: "one", key: "activity", options: () => ACTIVITY_LEVELS.map((a) => ({ id: a.id, label: a.name, detail: a.detail })) },
+  },
+  {
+    who: "sizzle", when: (c) => coachNeedsFood(c) && goalHasWeight(c.goal),
+    say: (c) => (c.goal === "lose" ? "How fast do you want to lose?" : "How fast do you want to gain?"),
+    ask: { type: "one", key: "pace", options: (c) => PLAN_PACES[c.goal].map((p) => {
+      const kg = (p.pct / 100) * coachKg(c);
+      return { id: p.id, label: p.name, detail: `About ${fmtOne(bodyUnit() === "lb" ? kg * LB_PER_KG : kg)} ${bodyUnit()} a week` };
+    }) },
+  },
+  {
+    who: "sizzle", when: coachNeedsFood, say: () => "Last one! How do you like to eat?",
+    ask: { type: "one", key: "style", options: () => [
+      { id: "balanced", label: "Balanced", detail: "A bit of everything" },
+      { id: "protein", label: "High protein", detail: "Extra protein, a little less of the rest" },
+      { id: "lowcarb", label: "Lower carb", detail: "More fat, fewer carbs" },
+    ] },
+  },
+  {
+    who: "sizzle", when: coachNeedsFood,
+    say: (c) => {
+      const m = coachMacros(c);
+      return `Here's your fuel: ${fmtNumber(m.kcal)} calories a day, with ${m.protein} g protein, ${m.carbs} g carbs and ${m.fat} g fat. You'll see them on Meals.`;
+    },
+  },
+  { who: "blaze", say: () => "Perfect. Give me a few seconds to build your week…", build: true },
+];
+
+/* ---------- nutrition, with the goal planner's math ---------- */
+
+const coachKg = (c) => (bodyUnit() === "lb" ? Number(c.weight) / LB_PER_KG : Number(c.weight));
+function coachPerson(c) {
+  const p = { sex: c.sex, age: Number(c.age), cm: Number(c.cm), kg: coachKg(c), activity: c.activity, goal: c.goal, pace: c.pace || "steady", bodyFat: 0 };
+  p.goalKg = suggestGoalWeight(p);
+  return p;
+}
+const coachMacros = (c) => planMacros(planCalories(coachPerson(c)).target, coachPerson(c), c.style);
+
+/* ---------- the chat ---------- */
+
+function newCoachChat() {
+  const g = userGoals || {};
+  const latest = (bodyLogs || []).find((l) => l.weight != null);
+  coachChat = {
+    answers: {},
+    trail: [], // answered step indexes, in order
+    shown: 0, // messages already on screen, so only new ones animate in
+    // Prefilled from the goal planner and body log, so returning people only confirm.
+    defaults: {
+      cm: g.heightCm || "",
+      age: g.birthYear ? new Date().getFullYear() - g.birthYear : "",
+      weight: latest ? fmtOne(convertWeight(latest.weight, latest.unit, bodyUnit())) : "",
+    },
+    building: false,
+    built: null, // the plan from the server
+    error: "",
+    started: false,
+  };
+}
+
+// The conversation so far, worked out from the answers: [{ who, text } | { me, text }], and the
+// step waiting for an answer (or null when it reached the end).
+function coachTranscript() {
+  const c = coachChat.answers;
+  const log = [];
+  let pending = null;
+  for (let i = 0; i < COACH_STEPS.length; i++) {
+    const s = COACH_STEPS[i];
+    if (s.when && !s.when(c)) continue;
+    log.push({ who: s.who, text: s.say(c) });
+    if (s.ask) {
+      if (!coachChat.trail.includes(i)) {
+        pending = i;
+        break;
+      }
+      log.push({ me: true, text: coachAnswerText(s, c) });
+    }
+    if (s.build) pending = "build";
+  }
+  return { log, pending };
+}
+
+function coachAnswerText(s, c) {
+  const v = c[s.ask.key];
+  const opts = s.ask.options ? s.ask.options(c) : [];
+  if (s.ask.type === "one") return opts.find((o) => o.id === v)?.label.replace(" (my pick)", "") ?? "";
+  if (s.ask.type === "many") return v.length ? opts.filter((o) => v.includes(o.id)).map((o) => o.label).join(", ") : s.ask.none;
+  if (s.ask.type === "text") return v || s.ask.skip;
+  if (s.ask.type === "height") return bodyUnit() === "lb" ? `${Math.floor(Math.round(v / 2.54) / 12)} ft ${Math.round(v / 2.54) % 12} in` : `${Math.round(v)} cm`;
+  const suffix = typeof s.ask.suffix === "function" ? s.ask.suffix() : s.ask.suffix;
+  return `${v} ${suffix}`;
+}
+
+const bubble = (m, fresh) => m.me
+  ? `<div class="cb me${fresh ? " fresh" : ""}"><div class="cb-text">${esc(m.text)}</div></div>`
+  : `<div class="cb${fresh ? " fresh" : ""}"><img class="cb-face" src="${SQUAD_FACE[m.who]}" width="40" height="40" alt=""><div class="cb-text"><b>${m.who === "blaze" ? "Blaze" : "Sizzle"}</b>${esc(m.text)}</div></div>`;
+
+async function renderCoach() {
+  if (userGoals == null) await loadGoals();
+  if (!bodyLogs) await loadBody();
+  if (coachPlan === undefined) await loadCoach();
+  if (current?.view !== "coach") return;
+  const fresh = location.hash === "#/coach/new";
+  if (!fresh && !coachChat && coachPlan) return drawCoachPlanScreen();
+  if (!coachChat || coachChat.started) newCoachChat(); // a finished chat never reopens
+  drawCoach();
+}
+
+function drawCoach() {
+  const { log, pending } = coachTranscript();
+  const old = coachChat.shown;
+  app.innerHTML = `
+    <div class="wiz coach">
+      <div class="wiz-top coach-top">
+        <button class="icon-btn" type="button" data-coach="close" aria-label="Close">✕</button>
+        <div class="coach-title"><img src="${SQUAD_FACE.blaze}" width="28" height="28" alt=""><img src="${SQUAD_FACE.sizzle}" width="28" height="28" alt=""><span>Blaze &amp; Sizzle</span></div>
+        <button class="icon-btn" type="button" data-coach="undo" aria-label="Change my last answer" title="Change my last answer" ${coachChat.trail.length && !coachChat.building && !coachChat.started ? "" : "disabled"}>↶</button>
+      </div>
+      <div class="wiz-scroll coach-scroll"><div class="coach-log" aria-live="polite">
+        ${log.map((m, i) => bubble(m, i >= old)).join("")}
+        ${coachChat.built ? coachPlanCard(coachChat.built, { fresh: !coachChat.cardShown }) : ""}
+        ${coachChat.started ? bubble({ who: "blaze", text: coachStartedLine(coachChat.built) }, !coachChat.doneShown) : ""}
+        ${coachChat.building ? `<div class="cb typing"><img class="cb-face" src="${SQUAD_FACE.blaze}" width="40" height="40" alt=""><div class="cb-text"><i></i><i></i><i></i></div></div>` : ""}
+      </div></div>
+      <div class="wiz-foot coach-foot"><div class="wiz-foot-inner">${coachFoot(pending)}</div></div>
+    </div>`;
+  coachChat.shown = log.length;
+  coachChat.cardShown = !!coachChat.built;
+  coachChat.doneShown = coachChat.started;
+  // New messages arrive one at a time, like someone typing.
+  const items = [...app.querySelectorAll(".cb.fresh, .coach-plan.fresh")];
+  const foot = $(".coach-foot");
+  foot.classList.add("wait");
+  items.forEach((el, i) => (el.style.animationDelay = `${i * 380}ms`));
+  setTimeout(() => foot.classList.remove("wait"), items.length * 380);
+  const scroll = $(".coach-scroll");
+  requestAnimationFrame(() => scroll.scrollTo({ top: scroll.scrollHeight, behavior: old ? "smooth" : "auto" }));
+  setTimeout(() => scroll.scrollTo({ top: scroll.scrollHeight, behavior: "smooth" }), items.length * 380 + 50);
+  if (pending === "build" && !coachChat.building && !coachChat.built && !coachChat.error) coachBuild();
+  $("#coach-input")?.focus({ preventScroll: true });
+}
+
+function coachFoot(pending) {
+  if (coachChat.started) return `<button class="primary wiz-next" type="button" data-coach="finish">Let's go</button>`;
+  if (coachChat.built) {
+    return `<p class="error" role="alert">${esc(coachChat.error)}</p>
+      <button class="primary wiz-next" type="button" data-coach="start">Start this plan</button>
+      <button class="ghost" type="button" data-coach="restart">Change my answers</button>`;
+  }
+  if (coachChat.error) return `<p class="error" role="alert">${esc(coachChat.error)}</p><button class="primary wiz-next" type="button" data-coach="retry">Try again</button>`;
+  if (pending === "build" || pending == null) return "";
+  const s = COACH_STEPS[pending];
+  const a = s.ask;
+  const c = coachChat.answers;
+  if (a.type === "one") {
+    return `<div class="coach-chips one">${a.options(c).map((o) =>
+      `<button type="button" class="coach-chip" data-coach="one" data-v="${esc(JSON.stringify(o.id))}"><strong>${esc(o.label)}</strong>${o.detail ? `<small>${esc(o.detail)}</small>` : ""}</button>`).join("")}</div>`;
+  }
+  if (a.type === "many") {
+    const picked = coachChat.picking || [];
+    const ok = picked.length >= a.min && (!a.max || picked.length <= a.max);
+    return `<div class="coach-chips many${a.key === "weekdays" ? " days" : ""}">${a.options(c).map((o) =>
+      `<button type="button" class="coach-chip${picked.includes(o.id) ? " on" : ""}" aria-pressed="${picked.includes(o.id)}" data-coach="toggle" data-v="${esc(JSON.stringify(o.id))}"><strong>${esc(o.label)}</strong></button>`).join("")}</div>
+      <div class="coach-row">
+        ${a.none ? `<button type="button" class="ghost" data-coach="none">${esc(a.none)}</button>` : ""}
+        <button type="button" class="primary" data-coach="many" ${ok && picked.length ? "" : "disabled"}>${a.key === "weekdays" && picked.length ? `Done: ${picked.length} day${picked.length === 1 ? "" : "s"}` : "Done"}</button>
+      </div>`;
+  }
+  const err = `<p class="error" id="coach-error" role="alert"></p>`;
+  if (a.type === "text") {
+    return `<form class="coach-form" data-coach-form="text">${err}<div class="coach-row">
+      <input id="coach-input" maxlength="200" placeholder="${esc(a.placeholder || "")}" autocomplete="off">
+      <button class="primary" type="submit">Send</button></div>
+      <button type="button" class="ghost" data-coach="skip">${esc(a.skip)}</button></form>`;
+  }
+  if (a.type === "height") {
+    const cm = Number(c.cm || coachChat.defaults.cm) || 0;
+    const inches = Math.round(cm / 2.54);
+    return `<form class="coach-form" data-coach-form="height">${err}<div class="coach-row">${bodyUnit() === "lb"
+      ? `<span class="wiz-input"><input id="coach-input" type="number" inputmode="numeric" value="${cm ? Math.floor(inches / 12) : ""}" aria-label="Feet"><em>ft</em></span>
+         <span class="wiz-input"><input id="coach-input2" type="number" inputmode="numeric" value="${cm ? inches % 12 : ""}" aria-label="Inches"><em>in</em></span>`
+      : `<span class="wiz-input"><input id="coach-input" type="number" inputmode="numeric" value="${cm ? Math.round(cm) : ""}" aria-label="Height"><em>cm</em></span>`}
+      <button class="primary" type="submit">Send</button></div></form>`;
+  }
+  const suffix = typeof a.suffix === "function" ? a.suffix() : a.suffix;
+  const value = c[a.key] ?? coachChat.defaults[a.key] ?? "";
+  return `<form class="coach-form" data-coach-form="number">${err}<div class="coach-row">
+    <span class="wiz-input"><input id="coach-input" type="number" inputmode="${a.whole ? "numeric" : "decimal"}" step="any" value="${esc(String(value))}" aria-label="${esc(s.say(c))}"><em>${esc(suffix)}</em></span>
+    <button class="primary" type="submit">Send</button></div></form>`;
+}
+
+function coachAnswer(value) {
+  const { pending } = coachTranscript();
+  const s = COACH_STEPS[pending];
+  coachChat.answers[s.ask.key] = value;
+  coachChat.trail.push(pending);
+  coachChat.picking = null;
+  // A different number of days needs a fresh split choice.
+  if (s.ask.key === "weekdays") coachForget("split");
+  drawCoach();
+}
+
+function coachForget(key) {
+  const i = COACH_STEPS.findIndex((s) => s.ask?.key === key);
+  coachChat.trail = coachChat.trail.filter((t) => t !== i);
+  delete coachChat.answers[key];
+}
+
+function coachUndo() {
+  const i = coachChat.trail.pop();
+  if (i == null) return;
+  const key = COACH_STEPS[i].ask.key;
+  coachChat.picking = COACH_STEPS[i].ask.type === "many" ? coachChat.answers[key] : null;
+  delete coachChat.answers[key];
+  coachChat.shown = Infinity; // redraw without replaying
+  coachChat.error = "";
+  coachChat.built = null; // a changed answer means a new plan
+  drawCoach();
+}
+
+function readCoachForm(form) {
+  const kind = form.dataset.coachForm;
+  const err = $("#coach-error");
+  const { pending } = coachTranscript();
+  const a = COACH_STEPS[pending].ask;
+  if (kind === "text") return coachAnswer($("#coach-input").value.replace(/\s+/g, " ").trim());
+  if (kind === "height") {
+    const cm = bodyUnit() === "lb"
+      ? (Number($("#coach-input").value) * 12 + Number($("#coach-input2").value || 0)) * 2.54
+      : Number($("#coach-input").value);
+    if (!(cm >= 120 && cm <= 230)) return (err.textContent = bodyUnit() === "lb" ? "Enter your height, like 5 ft 10 in." : "Enter your height in cm, like 178.");
+    return coachAnswer(Math.round(cm * 10) / 10);
+  }
+  const v = Number($("#coach-input").value);
+  const min = typeof a.min === "function" ? a.min() : a.min;
+  const max = typeof a.max === "function" ? a.max() : a.max;
+  if (!Number.isFinite(v) || v < min || v > max || (a.whole && !Number.isInteger(v))) {
+    return (err.textContent = `Enter a number from ${min} to ${max}.`);
+  }
+  coachAnswer(v);
+}
+
+/* ---------- building and starting ---------- */
+
+async function coachBuild() {
+  const c = coachChat.answers;
+  coachChat.building = true;
+  coachChat.error = "";
+  drawCoach();
+  try {
+    const { plan } = await api("coach/plans", {
+      body: {
+        answers: {
+          goal: c.goal, experience: c.experience, weekdays: c.weekdays, split: c.split, minutes: c.minutes,
+          equipment: c.equipment, limits: c.limits, care: c.care || [], note: c.note || "",
+          age: c.age || (userGoals?.birthYear ? new Date().getFullYear() - userGoals.birthYear : null),
+        },
+      },
+    });
+    coachChat.built = plan;
+    coachPlan = coachPlan?.status === "active" ? coachPlan : plan;
+  } catch (e) {
+    coachChat.error = e.message || "Blaze couldn't build your plan just now.";
+  }
+  coachChat.building = false;
+  if (current?.view === "coach") drawCoach();
+}
+
+async function coachStart(btn) {
+  const c = coachChat.answers;
+  btn.disabled = true;
+  try {
+    const { plan } = await api(`coach/plans/${coachChat.built.id}/start`, { body: {} });
+    if (coachNeedsFood(c)) await coachSaveGoals(c);
+    coachPlan = plan;
+    coachChat.built = plan;
+    coachChat.started = true;
+    if (user.squad) user.squad.trainingDays = plan.days.length;
+    await loadLibrary(); // the plan's new exercises
+    drawCoach();
+    squadBig({ moment: "blaze/plan", title: "Plan started!", value: "\u{1F525}" });
+  } catch (e) {
+    coachChat.error = e.message;
+    btn.disabled = false;
+    drawCoach();
+  }
+}
+
+// Saves Sizzle's targets the way the goal planner does, with today's weight in the body log.
+async function coachSaveGoals(c) {
+  const p = coachPerson(c);
+  const m = coachMacros(c);
+  const unit = bodyUnit();
+  const latest = (bodyLogs || []).find((l) => l.weight != null);
+  if (!latest || Math.abs(convertWeight(latest.weight, latest.unit, unit) - Number(c.weight)) >= 0.1) {
+    const today = localKey(new Date());
+    const entry = (bodyLogs || []).find((l) => l.day === today);
+    ({ logs: bodyLogs } = await api("body", { body: { day: today, weight: c.weight, unit, bodyFat: entry?.bodyFat ?? "" } }));
+  }
+  const goalWeight = goalHasWeight(c.goal) ? fmtOne(unit === "lb" ? p.goalKg * LB_PER_KG : p.goalKg) : c.goal === "maintain" ? c.weight : "";
+  ({ goals: userGoals } = await api("goals", {
+    method: "PUT",
+    body: {
+      sex: c.sex, birthYear: new Date().getFullYear() - p.age, heightCm: p.cm, activity: c.activity, plan: c.goal,
+      pace: goalHasWeight(c.goal) ? c.pace : "", weight: goalWeight, weightUnit: unit, bodyFat: "",
+      kcal: m.kcal, protein: m.protein, carbs: m.carbs, fat: m.fat,
+    },
+  }));
+}
+
+function coachStartedLine(plan) {
+  const next = coachNextDay(plan);
+  return next.today ? `Locked in. First session is today: ${next.day.name}. Let's go!` : `Locked in. See you ${WEEKDAYS[next.day.weekday]} for ${next.day.name}!`;
+}
+
+/* ---------- showing a plan ---------- */
+
+// Today's session, or the next one.
+function coachNextDay(plan) {
+  const wd = new Date().getDay();
+  for (let i = 0; i < 7; i++) {
+    const day = plan.days.find((d) => d.weekday === (wd + i) % 7);
+    if (day) return { day, today: i === 0, inDays: i };
+  }
+  return { day: plan.days[0], today: false, inDays: 0 };
+}
+
+const fmtReps = (e) => (e.repsLow === e.repsHigh ? `${e.repsLow}` : `${e.repsLow}–${e.repsHigh}`);
+
+function coachPlanCard(plan, { fresh = false } = {}) {
+  return `<section class="coach-plan${fresh ? " fresh" : ""}">
+    <header><span class="duo-kicker">${plan.days.length} days a week</span><h2>${esc(plan.splitName)}</h2><p>${esc(plan.summary)}</p></header>
+    ${plan.days.map((d) => `
+      <div class="coach-day">
+        <h3><span>${WEEKDAYS[d.weekday]}</span>${esc(d.name)}</h3>
+        <ol>${d.exercises.map((e) => `<li><span>${esc(e.name)}</span><em>${e.sets} × ${fmtReps(e)}</em></li>`).join("")}</ol>
+      </div>`).join("")}
+    ${plan.source === "template" ? `<p class="muted coach-note">Built from Blaze's standard templates. The AI coach wasn't available just now.</p>` : ""}
+  </section>`;
+}
+
+// #/coach with a plan: the plan, with ways to rebuild or end it.
+function drawCoachPlanScreen() {
+  const plan = coachPlan;
+  const draft = plan.status === "draft";
+  app.innerHTML = `
+    ${topbar("", { back: "#/" })}
+    <header class="page-head"><h1>${draft ? "Your new plan" : "Your plan"}</h1>
+      <p>${draft ? "Built and ready when you are." : `Started ${esc(whenText(localKey(new Date(plan.startedAt))))}`}</p></header>
+    ${coachPlanCard(plan)}
+    <p class="error" id="coach-error" role="alert"></p>
+    <div class="actions coach-actions">
+      ${draft ? `<button class="primary" data-coach="start-draft">Start this plan</button>` : ""}
+      <button class="ghost" data-go="#/coach/new">Build a new plan</button>
+      ${draft ? "" : `<button class="ghost danger-text" data-coach="end">End this plan</button>`}
+    </div>
+    <p class="muted coach-note">General fitness guidance, not medical advice. Stop any exercise that causes pain.</p>`;
+}
+
+/* ---------- Home and the exercise screen ---------- */
+
+const COACH_DISMISS = "coach-promo-dismissed";
+
+function coachHomeHtml() {
+  const plan = activePlan();
+  if (!plan) {
+    let dismissed = false;
+    try { dismissed = localStorage.getItem(COACH_DISMISS) === "1"; } catch { /* storage blocked */ }
+    if (dismissed || coachPlan === undefined) return "";
+    const draft = coachPlan?.status === "draft";
+    return `<section class="coach-promo">
+      <div class="coach-promo-art">${idleSprite("blaze", { small: true })}${idleSprite("sizzle", { small: true })}</div>
+      <div class="coach-promo-text">
+        <h2>${draft ? "Your plan is ready" : "Want a plan?"}</h2>
+        <p>${draft ? "Blaze built your week. Take a look and start it." : "Blaze and Sizzle will build your training week and food targets in about two minutes."}</p>
+        <div class="coach-promo-actions">
+          <button class="primary" data-go="#/coach${draft ? "" : "/new"}">${draft ? "See my plan" : "Build my plan"}</button>
+          ${draft ? "" : `<button class="ghost" data-coach="dismiss">Not now</button>`}
+        </div>
+      </div>
+    </section>`;
+  }
+  const { day, today, inDays } = coachNextDay(plan);
+  const doneToday = (id) => exercises.find((x) => x.id === id)?.lastDay === localKey(new Date());
+  const rows = day.exercises.map((e) => {
+    const done = today && doneToday(e.exerciseId);
+    return `<button class="coach-ex${done ? " done" : ""}" data-go="#/exercise/${e.exerciseId}">
+      <span class="coach-check" aria-hidden="true">${done ? "✓" : ""}</span>
+      <span class="coach-ex-name">${esc(e.name)}</span><em>${e.sets} × ${fmtReps(e)}</em>${done ? `<span class="sr-only">Done</span>` : ""}
+    </button>`;
+  }).join("");
+  const left = today ? day.exercises.filter((e) => !doneToday(e.exerciseId)).length : 0;
+  const head = today
+    ? `<span class="duo-kicker">Today</span><h2>${esc(day.name)}</h2><p>${left ? `${left} of ${day.exercises.length} left` : "All done. Great work!"}</p>`
+    : `<span class="duo-kicker">Rest day</span><h2>Next: ${esc(day.name)}</h2><p>${inDays === 1 ? "Tomorrow" : WEEKDAYS[day.weekday]}</p>`;
+  return `<section class="coach-today${today ? "" : " rest"}">
+    <header>${head}<button class="duo-link" data-go="#/coach">Plan</button></header>
+    ${today ? `<div class="coach-ex-list">${rows}</div>` : ""}
+  </section>`;
+}
+
+// The plan's line for one exercise: sets and reps, and a weight to try from the last session.
+function coachTargetHtml(x, sets) {
+  const plan = activePlan();
+  if (!plan || x.kind === "cardio") return "";
+  const wd = new Date().getDay();
+  const days = plan.days.filter((d) => d.exercises.some((e) => e.exerciseId === x.id));
+  if (!days.length) return "";
+  const day = days.find((d) => d.weekday === wd) || days[0];
+  const e = day.exercises.find((y) => y.exerciseId === x.id);
+  const t = coachNextWeight(sets, e);
+  const weight = t
+    ? t.up ? `Try <b>${fmtNumber(t.weight)} ${t.unit}</b>: you earned +${t.step}` : `Stay at <b>${fmtNumber(t.weight)} ${t.unit}</b> and beat your reps`
+    : `Pick a weight you could do about ${e.repsHigh + 2} times`;
+  return `<div class="coach-strip">
+    <img src="${SQUAD_FACE.blaze}" width="36" height="36" alt="">
+    <div><span class="coach-strip-k">Plan · ${esc(day.name)}</span>
+      <span class="coach-strip-v"><b>${e.sets} × ${fmtReps(e)}</b> · ${weight}</span>
+      ${e.tip ? `<small>${esc(e.tip)}</small>` : ""}</div>
+  </div>`;
+}
+
+// Double progression: once every planned set reaches the top of the rep range at a weight, add
+// the smallest jump. Looks at the last day logged before today.
+function coachNextWeight(sets, e) {
+  const today = localKey(new Date());
+  const before = sets.filter((s) => s.day < today && s.weight != null && s.durationSec == null);
+  if (!before.length) return null;
+  const last = before.reduce((m, s) => (s.day > m ? s.day : m), "");
+  const day = before.filter((s) => s.day === last);
+  const top = Math.max(...day.map((s) => s.weight));
+  const atTop = day.filter((s) => s.weight === top);
+  const reps = (s) => s.reps ?? Math.min(s.repsLeft ?? 0, s.repsRight ?? 0);
+  const unit = atTop[0].unit;
+  const step = unit === "kg" ? 2.5 : 5;
+  const up = atTop.length >= e.sets && atTop.every((s) => reps(s) >= e.repsHigh);
+  return { weight: up ? top + step : top, unit, up, step: `${step} ${unit}` };
+}
+
+/* ---------- wiring ---------- */
+
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-coach]");
+  if (!btn) return;
+  const act = btn.dataset.coach;
+  if (act === "dismiss") {
+    try { localStorage.setItem(COACH_DISMISS, "1"); } catch { /* storage blocked */ }
+    btn.closest(".coach-promo")?.remove();
+    return;
+  }
+  if (act === "end") {
+    if (!confirm("End this plan? Your exercises and everything you've logged stay.")) return;
+    await api(`coach/plans/${coachPlan.id}`, { method: "DELETE" });
+    coachPlan = null;
+    location.hash = "#/";
+    return;
+  }
+  if (act === "start-draft") {
+    btn.disabled = true;
+    try {
+      ({ plan: coachPlan } = await api(`coach/plans/${coachPlan.id}/start`, { body: {} }));
+      if (user.squad) user.squad.trainingDays = coachPlan.days.length;
+      await loadLibrary();
+      squadBig({ moment: "blaze/plan", title: "Plan started!", value: "\u{1F525}" });
+      location.hash = "#/";
+    } catch (e) {
+      $("#coach-error").textContent = e.message;
+      btn.disabled = false;
+    }
+    return;
+  }
+  if (!coachChat) return;
+  if (act === "close" || act === "finish") {
+    coachChat = null;
+    location.hash = "#/";
+  } else if (act === "undo") coachUndo();
+  else if (act === "one") coachAnswer(JSON.parse(btn.dataset.v));
+  else if (act === "toggle") {
+    const v = JSON.parse(btn.dataset.v);
+    const { pending } = coachTranscript();
+    const max = COACH_STEPS[pending].ask.max;
+    const picked = coachChat.picking || [];
+    coachChat.picking = picked.includes(v) ? picked.filter((p) => p !== v) : max && picked.length >= max ? picked : [...picked, v];
+    $(".coach-foot .wiz-foot-inner").innerHTML = coachFoot(pending);
+  } else if (act === "many") {
+    const { pending } = coachTranscript();
+    const order = COACH_STEPS[pending].ask.options(coachChat.answers).map((o) => o.id);
+    coachAnswer([...(coachChat.picking || [])].sort((a, b) => order.indexOf(a) - order.indexOf(b)));
+  } else if (act === "none") coachAnswer([]);
+  else if (act === "skip") coachAnswer("");
+  else if (act === "retry") {
+    coachChat.error = "";
+    coachBuild();
+  } else if (act === "restart") {
+    newCoachChat();
+    drawCoach();
+  } else if (act === "start") coachStart(btn);
+});
+
+document.addEventListener("submit", (ev) => {
+  if (!ev.target.dataset?.coachForm) return;
+  ev.preventDefault();
+  readCoachForm(ev.target);
+});
