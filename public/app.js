@@ -1069,6 +1069,37 @@ function setEditHtml(s, n) {
     </li>`;
 }
 
+// The target strip above the cardio log form: the target, and how the selected day stacks up
+// (its time and distance added together), with a check once it's reached.
+function cardioTargetHtml() {
+  const x = detail.exercise;
+  const wantDist = x.tracks !== "time" && x.targetDistance > 0;
+  if (!x.targetSec && !wantDist) return `<span id="cardio-target" hidden></span>`;
+  const day = detail.sets.filter((s) => s.day === selDay && isCardioSet(s));
+  const sec = day.reduce((t, s) => t + s.durationSec, 0);
+  const unit = x.targetUnit || "mi";
+  const dist = day.reduce((t, s) => t + (s.distance ? (s.distance * METERS[s.distanceUnit || unit]) / METERS[unit] : 0), 0);
+  const part = (label, have, want, text) => {
+    const done = have >= want;
+    return `<div class="ct-part${done ? " done" : ""}">
+      <span class="ct-k">${label}</span>
+      <span class="ct-v"><b>${text(have)}</b> / ${text(want)}${done ? ` <span class="ct-check" aria-label="Reached">✓</span>` : ""}</span>
+      <span class="ct-bar"><i style="width:${Math.min(100, (have / want) * 100)}%"></i></span>
+    </div>`;
+  };
+  const parts = [
+    x.targetSec ? part("Time", sec, x.targetSec, fmtCardioTime) : "",
+    wantDist ? part("Distance", dist, x.targetDistance, (v) => `${fmtWeightNum(Math.round(v * 100) / 100)} ${unit}`) : "",
+  ];
+  const all = (!x.targetSec || sec >= x.targetSec) && (!wantDist || dist >= x.targetDistance);
+  return `<div class="cardio-target${all ? " hit" : ""}" id="cardio-target">
+    <span class="ct-badge">${cardioSvg(cardioIcon(x.name, x.icon), 22)}</span>
+    <div class="ct-main"><span class="ct-title">${all ? "Target hit!" : "Target"}</span>${parts.join("")}</div>
+  </div>`;
+}
+const targetText = (x) => [x.targetSec ? `${Math.round(x.targetSec / 60)} min` : "", x.tracks !== "time" && x.targetDistance ? `${fmtWeightNum(x.targetDistance)} ${x.targetUnit || "mi"}` : ""]
+  .filter(Boolean).join(" · ");
+
 function cardioFormHtml() {
   const last = lastCardio(detail.sets);
   const x = detail.exercise;
@@ -1076,7 +1107,7 @@ function cardioFormHtml() {
   const distance = x.tracks !== "time"; // "Time only" exercises skip the distance box
   if (!timeModeManual) timeMode = autoTimeMode(last);
   const ghost = last ? timeValue(last.durationSec, timeMode) : "mm:ss";
-  return `<div class="log-row">
+  return `${cardioTargetHtml()}<div class="log-row">
       <div class="fld"><div class="lbl">Time (<button type="button" class="unit-btn" data-act="toggle-time-mode">${timeMode}</button>)</div>
         <input class="big" name="duration" data-mode="${timeMode}" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="done"
           aria-label="Time, mm:ss, ${timeMode === "min" ? "minutes first" : "seconds first"}" placeholder="${ghost}"></div>
@@ -1356,6 +1387,13 @@ function drawExercise() {
           </select>
         </label>
       </div>
+      <div class="row exd-targets">
+        <label>Target time <span class="exn-tin"><input data-f="targetMin" type="number" inputmode="numeric" min="1" max="1440" step="1" placeholder="None"
+          value="${x.targetSec ? Math.round(x.targetSec / 60) : ""}"><em>min</em></span></label>
+        ${x.tracks !== "time" ? `<label>Target distance <span class="exn-tin"><input data-f="targetDistance" type="number" inputmode="decimal" min="0" step="any" placeholder="None"
+          value="${x.targetDistance || ""}"><select data-f="targetUnit" aria-label="Target distance unit">
+          ${DIST_UNITS.map((u) => `<option${u === (x.targetUnit || x.distUnit || "mi") ? " selected" : ""}>${u}</option>`).join("")}</select></span></label>` : ""}
+      </div>
       ${x.tracks !== "time" ? `<label>Distance in
         <select data-f="distUnit">
           <option value=""${!x.distUnit ? " selected" : ""}>Same as last time</option>
@@ -1632,6 +1670,20 @@ app.addEventListener("change", (e) => {
     if (row) row.kind = e.target.value;
     saveExercise();
     return drawExercise(); // the log form changes to match
+  }
+  if (["targetMin", "targetDistance", "targetUnit"].includes(e.target.dataset.f)) {
+    const x = detail.exercise;
+    const f = e.target.dataset.f;
+    if (f === "targetMin") x.targetSec = Math.max(0, Math.round(Number(e.target.value) * 60) || 0);
+    if (f === "targetDistance") x.targetDistance = Math.max(0, Number(e.target.value) || 0);
+    if (f === "targetUnit" || !x.targetUnit) x.targetUnit = $('select[data-f="targetUnit"]')?.value || "mi";
+    const row = exercises.find((y) => y.id === x.id);
+    if (row) Object.assign(row, { targetSec: x.targetSec, targetDistance: x.targetDistance, targetUnit: x.targetUnit });
+    saveExercise();
+    const strip = $("#cardio-target");
+    if (strip) strip.outerHTML = cardioTargetHtml(); // in place, so the settings keep their focus
+    else $("#log-form")?.insertAdjacentHTML("afterbegin", cardioTargetHtml());
+    return;
   }
   if (["icon", "tracks", "distUnit"].includes(e.target.dataset.f)) {
     detail.exercise[e.target.dataset.f] = e.target.value;
@@ -3996,7 +4048,7 @@ function suggestedRows(catalogRows) {
       : all.length ? `<div class="exl-sec"><b>Your cardio</b><span>${all.length}</span></div>` : "";
     const tiles = mine.length
       ? `<div class="cardio-grid">${mine.map((x) => `<button type="button" class="cardio-tile${x.lastDay === today ? " done" : ""}" data-exl="open" data-id="${x.id}">
-          <span class="ct-icon">${cardioSvg(cardioIcon(x.name, x.icon), 26)}</span><b>${esc(x.name)}</b><small>${esc(lastDoneText(x, today))}</small></button>`).join("")}</div>`
+          <span class="ct-icon">${cardioSvg(cardioIcon(x.name, x.icon), 26)}</span><b>${esc(x.name)}</b>${targetText(x) ? `<span class="ct-goal">Target ${esc(targetText(x))}</span>` : ""}<small>${esc(lastDoneText(x, today))}</small></button>`).join("")}</div>`
       : onDay && all.length
         ? `<p class="muted food-msg">No cardio on ${exlDays.length === 1 ? `${DAY_LONG[exlDays[0]]}s` : "those days"} yet. <button type="button" class="link" data-exl="all">See all of yours</button></p>`
         : `<div class="exl-empty">${idleSprite("spark", { small: true, cls: "exl-empty-art" })}<p><b>No cardio yet.</b> Tap one below to add it, or search for anything.</p></div>`;
@@ -4167,6 +4219,8 @@ function showCardioFields() {
   const cardio = form.kind.value === "cardio";
   $("#exn-cardio").hidden = !cardio;
   $("#exn-unit-set").hidden = form.tracks.value !== "distance";
+  $("#exn-target-dist-wrap").hidden = form.tracks.value !== "distance";
+  $("#exn-target-unit").textContent = form.distUnit.value;
   $("#exn-muscle-set").hidden = cardio || !GROUP_MUSCLES[form.bodyGroup.value];
   if (!form.hidden) $("#exl-title").textContent = cardio ? "Custom cardio" : "Custom exercise";
   $("#exn-save").textContent = cardio ? "Add cardio" : "Add exercise";
@@ -4198,6 +4252,8 @@ function createTypedExercise() {
   $("#exn-icons").innerHTML = CARDIO_ICON_CHOICES.map((k) => cardioIconPick(k, k === cardioIcon(name || ""), `name="icon"`)).join("");
   $("#exl-new").tracks.value = /rope|jump|class|zumba|danc|box|hiit|spin/i.test(name) ? "time" : "distance";
   $("#exl-new").distUnit.value = /swim/i.test(name) ? "m" : "mi";
+  $("#exn-target-min").value = "";
+  $("#exn-target-dist").value = "";
   $("#exn-hint").textContent = like?.bodyGroup ? `Suggested from ${like.name}. Change them if they don't fit.` : "";
   $("#exn-hint").classList.remove("bad");
   showExerciseForm(true);
@@ -4241,8 +4297,11 @@ async function saveNewExercise(e) {
   $("#exn-save").disabled = true;
   const muscles = [...form.querySelectorAll('input[name="exn-muscle"]:checked')].map((el) => el.value).join(",");
   const cardio = form.kind.value === "cardio";
+  const distance = form.tracks.value === "distance";
   await addExercise({ name, bodyGroup, intensity, muscles: cardio ? "" : muscles, kind: form.kind.value,
-    ...(cardio ? { icon: form.icon.value, tracks: form.tracks.value, distUnit: form.distUnit.value } : {}) });
+    ...(cardio ? { icon: form.icon.value, tracks: form.tracks.value, distUnit: form.distUnit.value,
+      targetSec: Math.round(Number($("#exn-target-min").value) * 60) || 0,
+      targetDistance: distance ? Number($("#exn-target-dist").value) || 0 : 0, targetUnit: form.distUnit.value } : {}) });
   $("#exn-save").disabled = false;
 }
 
@@ -4409,7 +4468,7 @@ $("#exl-create").addEventListener("click", createTypedExercise);
 $("#exl-new").addEventListener("submit", saveNewExercise);
 $("#exl-new").addEventListener("change", (e) => {
   if (e.target.name === "bodyGroup") drawNewMuscles(e.target.value);
-  if (["kind", "tracks", "bodyGroup"].includes(e.target.name)) showCardioFields();
+  if (["kind", "tracks", "bodyGroup", "distUnit"].includes(e.target.name)) showCardioFields();
   const hint = $("#exn-hint");
   if (hint.classList.contains("bad")) {
     hint.textContent = "";

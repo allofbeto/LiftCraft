@@ -1641,3 +1641,30 @@ body > .card .logo { margin-bottom:22px; }
 .exd-danger { display:grid; gap:8px; margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
 .exd-danger button { display:inline-flex; align-items:center; justify-content:center; gap:8px; }
 .exd-danger p { margin:0; font-size:13px; }
+
+/* Cardio targets: in the custom form and settings, and the strip on the log screen */
+.exn-targets { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; padding-right:8px; }
+.exn-targets[hidden], .exn-target[hidden] { display:none; }
+.exn-target { display:grid; gap:4px; font-size:13px; font-weight:700; color:var(--muted); }
+.exn-tin { display:flex; align-items:center; gap:6px; }
+.exn-tin input { flex:1; min-width:0; }
+.exn-tin em { font-style:normal; font-weight:800; color:var(--text); }
+.exn-tin select { width:auto; flex:none; min-height:44px; padding:6px 8px; }
+.cardio-target { display:flex; gap:12px; align-items:flex-start; margin-bottom:12px; padding:12px; border-radius:16px; border:2px solid var(--spark);
+  background:color-mix(in srgb, var(--spark) 12%, var(--card)); }
+.cardio-target.hit { border-color:var(--sizzle); background:color-mix(in srgb, var(--sizzle) 12%, var(--card)); }
+.cardio-target .ct-badge { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:12px; background:var(--spark); color:#3c3c3c; box-shadow:0 3px 0 #cca000; }
+.cardio-target.hit .ct-badge { background:var(--sizzle); color:#fff; box-shadow:0 3px 0 var(--sizzle-edge); }
+.ct-main { flex:1; min-width:0; display:grid; gap:8px; }
+.ct-title { font-size:15px; font-weight:800; }
+.ct-part { display:grid; grid-template-columns:auto 1fr; align-items:baseline; gap:2px 8px; }
+.ct-k { font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+.ct-v { justify-self:end; font-size:14px; color:var(--muted); }
+.ct-v b { color:var(--text); }
+.ct-check { color:var(--sizzle); font-weight:900; }
+.ct-bar { grid-column:1 / -1; height:8px; border-radius:999px; background:color-mix(in srgb, var(--line) 80%, transparent); overflow:hidden; }
+.ct-bar i { display:block; height:100%; border-radius:inherit; background:var(--spark); transition:width 300ms var(--ease); }
+.ct-part.done .ct-bar i { background:var(--sizzle); }
+.cardio-tile .ct-goal { font-size:12px; font-weight:800; color:#a37f00; }
+:root[data-theme="dark"] .cardio-tile .ct-goal { color:var(--spark); }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cardio-tile .ct-goal { color:var(--spark); } }

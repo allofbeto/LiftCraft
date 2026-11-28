@@ -786,11 +786,20 @@ const KINDS = ["strength", "cardio"];
 const CARDIO_ICONS = ["run", "walk", "bike", "row", "swim", "rope", "stairs", "skate", "box", "dance", "hike", "hiit", "flame"];
 const TRACKS = ["distance", "time"];
 const DIST_UNITS = ["mi", "km", "m"];
-const cardioStyle = (body) => ({
-  icon: oneOf(CARDIO_ICONS, body.icon),
-  tracks: oneOf(TRACKS, body.tracks) || "distance",
-  distUnit: oneOf(DIST_UNITS, body.distUnit),
-});
+const MAX_TARGET_DISTANCE = { mi: 1000, km: 1600, m: 1600000 };
+const cardioStyle = (body) => {
+  const targetSec = Math.round(Number(body.targetSec) || 0);
+  const targetUnit = oneOf(DIST_UNITS, body.targetUnit) || "mi";
+  const targetDistance = Number(body.targetDistance) || 0;
+  return {
+    icon: oneOf(CARDIO_ICONS, body.icon),
+    tracks: oneOf(TRACKS, body.tracks) || "distance",
+    distUnit: oneOf(DIST_UNITS, body.distUnit),
+    targetSec: targetSec > 0 && targetSec <= 24 * 3600 ? targetSec : 0, // a target is optional: 0 is none
+    targetDistance: targetDistance > 0 && targetDistance <= MAX_TARGET_DISTANCE[targetUnit] ? targetDistance : 0,
+    targetUnit,
+  };
+};
 const catalogKind = (x) => (x?.category === "Cardio" ? "cardio" : "strength");
 const catalogImages = (x) => (x.imgs || []).map((p) => CATALOG_IMG + p.split("/").map(encodeURIComponent).join("/"));
 
@@ -1145,6 +1154,7 @@ async function handleData(request, env, url, user) {
       env.DB.prepare("SELECT id, name, parent_id AS parentId, color FROM folders WHERE user_id = ? ORDER BY position, name COLLATE NOCASE").bind(user.id).all(),
       env.DB.prepare(
         `SELECT x.id, x.name, x.folder_id AS folderId, x.color, x.body_group AS bodyGroup, x.intensity, x.kind, x.icon, x.archived,
+                x.target_sec AS targetSec, x.target_distance AS targetDistance, x.target_unit AS targetUnit,
                 (SELECT COUNT(*) FROM exercise_days d WHERE d.exercise_id = x.id) AS dayCount,
                 (SELECT MAX(day) FROM exercise_days d WHERE d.exercise_id = x.id) AS lastDay,
                 (SELECT group_concat(day) FROM exercise_days d WHERE d.exercise_id = x.id AND d.day >= ?) AS recentDays
@@ -1420,16 +1430,19 @@ async function handleData(request, env, url, user) {
       const muscles = cleanMuscles(body.muscles);
       // Cardio when the person says so, or when it's from the catalog's Cardio category.
       const kind = oneOf(KINDS, body.kind) || catalogKind(entry);
-      const { icon, tracks, distUnit } = cardioStyle(body);
+      const style = cardioStyle(body);
+      const { icon, tracks, distUnit, targetSec, targetDistance, targetUnit } = style;
       const r = await env.DB.prepare(
-        `INSERT INTO exercises (user_id, folder_id, name, position, equipment, muscle, catalog_id, body_group, intensity, muscles, kind, icon, tracks, dist_unit)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(user.id, folderId, name, pos, equipment, muscle, entry ? entry.id : "", bodyGroup, intensity, muscles, kind, icon, tracks, distUnit).run();
-      return json({ exercise: { id: r.meta.last_row_id, name, folderId, equipment, muscle, bodyGroup, intensity, muscles, kind, icon, tracks, distUnit, dayCount: 0, lastDay: null } }, 201);
+        `INSERT INTO exercises (user_id, folder_id, name, position, equipment, muscle, catalog_id, body_group, intensity, muscles, kind, icon, tracks, dist_unit,
+                                target_sec, target_distance, target_unit)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(user.id, folderId, name, pos, equipment, muscle, entry ? entry.id : "", bodyGroup, intensity, muscles, kind, icon, tracks, distUnit,
+        targetSec, targetDistance, targetUnit).run();
+      return json({ exercise: { id: r.meta.last_row_id, name, folderId, equipment, muscle, bodyGroup, intensity, muscles, kind, ...style, dayCount: 0, lastDay: null } }, 201);
     }
     if (method === "GET" && id && !sub) {
       const x = await env.DB.prepare(
-        "SELECT id, name, folder_id AS folderId, equipment, muscle, muscles, body_group AS bodyGroup, intensity, split, catalog_id AS catalogId, kind, icon, tracks, dist_unit AS distUnit FROM exercises WHERE id = ? AND user_id = ?",
+        "SELECT id, name, folder_id AS folderId, equipment, muscle, muscles, body_group AS bodyGroup, intensity, split, catalog_id AS catalogId, kind, icon, tracks, dist_unit AS distUnit, target_sec AS targetSec, target_distance AS targetDistance, target_unit AS targetUnit FROM exercises WHERE id = ? AND user_id = ?",
       ).bind(id, user.id).first();
       if (!x) return json({ error: "Not found." }, 404);
       x.split = x.split === 1; // expose as a boolean
@@ -1450,11 +1463,13 @@ async function handleData(request, env, url, user) {
       if (!name) return json({ error: "Name is required." }, 400);
       const folderId = await ownedFolder(env, user.id, body.folderId ?? null);
       if (folderId === undefined) return json({ error: "Folder not found." }, 404);
-      const { icon, tracks, distUnit } = cardioStyle(body);
+      const { icon, tracks, distUnit, targetSec, targetDistance, targetUnit } = cardioStyle(body);
       await env.DB.prepare(
-        "UPDATE exercises SET name = ?, folder_id = ?, equipment = ?, muscle = ?, body_group = ?, intensity = ?, muscles = ?, split = ?, kind = ?, icon = ?, tracks = ?, dist_unit = ? WHERE id = ? AND user_id = ?",
+        `UPDATE exercises SET name = ?, folder_id = ?, equipment = ?, muscle = ?, body_group = ?, intensity = ?, muscles = ?, split = ?, kind = ?,
+                icon = ?, tracks = ?, dist_unit = ?, target_sec = ?, target_distance = ?, target_unit = ? WHERE id = ? AND user_id = ?`,
       ).bind(name, folderId, cleanName(body.equipment), cleanName(body.muscle), oneOf(BODY_GROUPS, body.bodyGroup), oneOf(INTENSITIES, body.intensity),
-        cleanMuscles(body.muscles), body.split ? 1 : 0, oneOf(KINDS, body.kind) || "strength", icon, tracks, distUnit, id, user.id).run();
+        cleanMuscles(body.muscles), body.split ? 1 : 0, oneOf(KINDS, body.kind) || "strength", icon, tracks, distUnit,
+        targetSec, targetDistance, targetUnit, id, user.id).run();
       return json({ ok: true });
     }
     if (method === "PUT" && id && sub === "archive") {
