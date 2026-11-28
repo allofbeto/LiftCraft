@@ -899,15 +899,29 @@ const cardioPace = (s) =>
 // Distance units, in the order the switch steps through them.
 const DIST_UNITS = ["mi", "m", "km"];
 const nextDistUnit = (u) => DIST_UNITS[(DIST_UNITS.indexOf(u) + 1) % DIST_UNITS.length];
-// What someone types for time: "32" or "32.5" minutes, "32:15", or "1:05:00". Seconds, or null.
-function parseDuration(text) {
-  const v = String(text).trim();
-  if (!v) return null;
-  if (/^\d+(\.\d+)?$/.test(v)) return Math.round(Number(v) * 60);
-  const m = /^(?:(\d+):)?(\d{1,2}):(\d{2})$/.exec(v);
-  if (!m || Number(m[3]) > 59 || (m[1] && Number(m[2]) > 59)) return null;
-  return Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+/* Time is typed timer-style on the number pad: digits fill from the right, so 3-2-1-5 reads
+   32:15 and 1-0-0-0-0 reads 1:00:00. No colon to find (phone number pads don't have one). */
+const timeDigits = (v) => String(v).replace(/\D/g, "").replace(/^0+/, "").slice(-6);
+function fmtTimeDigits(d) {
+  if (!d) return "";
+  const p = d.padStart(3, "0");
+  const ss = p.slice(-2);
+  const mm = p.slice(-4, -2);
+  const hh = p.slice(0, -4);
+  return hh ? `${Number(hh)}:${mm.padStart(2, "0")}:${ss}` : `${Number(mm)}:${ss}`;
 }
+// Seconds from the field, or null when empty. Generous: 90:00 is 90 minutes, 0:75 is 1:15.
+function parseDuration(text) {
+  const p = timeDigits(text).padStart(6, "0");
+  const sec = Number(p.slice(0, 2)) * 3600 + Number(p.slice(2, 4)) * 60 + Number(p.slice(4));
+  return sec || null;
+}
+// Keeps the time field formatted as digits are typed or deleted, with the cursor at the end.
+function formatTimeInput(el) {
+  el.value = fmtTimeDigits(timeDigits(el.value));
+  el.setSelectionRange?.(el.value.length, el.value.length);
+}
+const QUICK_MINUTES = [10, 20, 30, 45, 60];
 let distUnit = "mi"; // the distance unit in the log form
 // The newest cardio entry, to ghost its time and distance in the form.
 const lastCardio = (sets) => sets.findLast(isCardioSet) || null;
@@ -969,14 +983,19 @@ function cardioFormHtml() {
   if (last?.distanceUnit) distUnit = last.distanceUnit;
   return `<div class="log-row">
       <div class="fld"><div class="lbl">Time</div>
-        <input class="big" name="duration" inputmode="decimal" autocomplete="off" aria-label="Time, in minutes or minutes:seconds"
-          placeholder="${last ? fmtCardioTime(last.durationSec) : "0:00"}"></div>
+        <input class="big" name="duration" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="done"
+          aria-label="Time. Type digits, like 3215 for 32 minutes 15 seconds" placeholder="${last ? fmtCardioTime(last.durationSec) : "0:00"}"></div>
       <div class="fld"><div class="lbl">Distance (<button type="button" class="unit-btn" data-act="toggle-dist-unit">${distUnit}</button>)</div>
-        <input class="big" name="distance" type="number" inputmode="decimal" min="0" step="any" aria-label="Distance (optional)"
+        <input class="big" name="distance" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done" aria-label="Distance (optional)"
           placeholder="${last?.distance ? fmtWeightNum(last.distance) : "0.0"}"></div>
       <button class="save-btn" type="submit" aria-label="Save">${SAVE_ICON}</button>
     </div>
-    <p class="form-hint muted">Minutes (like 32) or minutes:seconds (32:15). Distance is optional.</p>`;
+    <div class="quick-times" role="group" aria-label="Quick times">
+      ${QUICK_MINUTES.map((m) => `<button type="button" data-act="quick-time" data-min="${m}">${m} min</button>`).join("")}
+    </div>
+    <p class="form-hint muted">${last
+      ? `Type digits, like 3215 for 32:15. Save with both boxes empty to repeat ${esc(setText(last))}.`
+      : "Type digits, like 3215 for 32:15. Distance is optional."}</p>`;
 }
 
 function cardioEditHtml(s, n) {
@@ -985,7 +1004,7 @@ function cardioEditHtml(s, n) {
       <form class="set-edit" data-id="${s.id}" data-dist-unit="${s.distanceUnit || distUnit}" novalidate>
         <span class="set-n">${n}</span>
         <div class="set-fields">
-          <label class="set-fld"><span>Time</span><input name="duration" inputmode="decimal" autocomplete="off" value="${fmtCardioTime(s.durationSec)}"></label>
+          <label class="set-fld"><span>Time</span><input name="duration" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" value="${fmtCardioTime(s.durationSec)}"></label>
           <label class="set-fld"><span>Distance (<button type="button" class="unit-btn" data-act="set-edit-dist-unit">${s.distanceUnit || distUnit}</button>)</span>
             <input name="distance" type="number" inputmode="decimal" min="0" step="any" value="${s.distance ?? ""}" placeholder="Optional"></label>
         </div>
@@ -1000,9 +1019,15 @@ function cardioEditHtml(s, n) {
 }
 
 // Reads a cardio entry from a form: { durationSec, distance, distanceUnit } or { error }.
-function readCardio(form, unitOfDistance) {
-  const durationSec = parseDuration(form.elements.duration.value);
-  if (!durationSec) return { error: "Enter the time, like 32 or 32:15." };
+// In the log form, both boxes empty means "the same as last time".
+function readCardio(form, unitOfDistance, { repeatLast = false } = {}) {
+  const f = form.elements;
+  const last = repeatLast ? lastCardio(detail.sets) : null;
+  if (last && !f.duration.value.trim() && !f.distance.value.trim()) {
+    return { durationSec: last.durationSec, distance: last.distance ?? "", distanceUnit: last.distanceUnit || unitOfDistance };
+  }
+  const durationSec = parseDuration(f.duration.value);
+  if (!durationSec) return { error: "Enter the time: type digits, like 3215 for 32:15." };
   const d = form.elements.distance.value.trim();
   if (d && !(Number(d) > 0)) return { error: "Enter a distance above 0, or leave it empty." };
   return { durationSec, distance: d ? Number(d) : "", distanceUnit: unitOfDistance };
@@ -1014,7 +1039,7 @@ async function commitCardio() {
   const form = $("#log-form");
   const err = form.querySelector(".error");
   err.textContent = "";
-  const c = readCardio(form, distUnit);
+  const c = readCardio(form, distUnit, { repeatLast: true });
   if (c.error) return void (err.textContent = c.error);
   committing = true;
   const today = localKey(new Date());
@@ -1448,6 +1473,7 @@ window.addEventListener("pagehide", () => {
 });
 
 app.addEventListener("input", (e) => {
+  if (e.target.name === "duration") return formatTimeInput(e.target);
   const f = e.target.dataset.f;
   if (f === "note") return onNote(e.target.value);
   if (f === "recipe-name" || f === "recipe-servings") return onRecipeField(f, e.target.value);
@@ -1803,6 +1829,14 @@ const actions = {
     calMonth = startOfMonth(now);
     exerciseMotion = "day";
     drawExercise();
+  },
+  "quick-time"(d) {
+    const input = $("#log-form")?.elements.duration;
+    if (!input) return;
+    input.value = fmtCardioTime(Number(d.min) * 60);
+    input.classList.remove("flash-fill");
+    void input.offsetWidth;
+    input.classList.add("flash-fill");
   },
   "toggle-dist-unit"(d, btn) {
     distUnit = nextDistUnit(distUnit);
