@@ -459,6 +459,16 @@ export async function handleCoach(request, env, user, { method, id, sub, section
       .bind(user.id, week).first();
     return json({ minutes: Math.round(r.sec / 60) });
   }
+  // "Rate my routine": Blaze's score and recommendations, a few a day.
+  if (section === "review" && method === "POST") {
+    const { used } = await env.DB.prepare("SELECT COUNT(*) AS used FROM coach_reviews WHERE user_id = ? AND created_at > ?")
+      .bind(user.id, Date.now() - 864e5).first();
+    if (used >= DAILY_REVIEWS) return json({ error: "Blaze has reviewed a lot today. Try again tomorrow." }, 429);
+    const { review, error } = await reviewRoutine(env, user.id, body);
+    if (error) return json({ error }, 400);
+    await env.DB.prepare("INSERT INTO coach_reviews (user_id, review, created_at) VALUES (?, ?, ?)").bind(user.id, JSON.stringify(review), Date.now()).run();
+    return json({ review });
+  }
   if (section) return json({ error: "Not found." }, 404);
 
   // The plan the app follows, or the newest one built but not started, and the chat's answers.
@@ -549,4 +559,166 @@ export async function handleCoach(request, env, user, { method, id, sub, section
     return json({ ok: true });
   }
   return json({ error: "Not found." }, 404);
+}
+
+/* ---------- rating a routine ---------- */
+
+const DAILY_REVIEWS = 10;
+const MAIN_GROUPS = ["Chest", "Back", "Shoulders", "Arms", "Core", "Legs", "Glutes"];
+// Hard sets a week per body group that suit each goal, and days a week to aim for.
+const REVIEW_TARGETS = {
+  gain: { sets: 10, days: 4, reps: [6, 15] }, strength: { sets: 6, days: 3, reps: [3, 8] }, lose: { sets: 8, days: 3, reps: [6, 15] },
+  tone: { sets: 8, days: 3, reps: [8, 15] }, maintain: { sets: 6, days: 2, reps: [5, 15] },
+};
+const REVIEW_CARDIO = { lose: 150, tone: 120, gain: 60, strength: 60, maintain: 150 };
+
+// What someone's routine looks like: their folders, and the last 4 weeks of training.
+async function routineFacts(env, userId) {
+  const since = new Date(Date.now() - 28 * 864e5).toISOString().slice(0, 10);
+  const [f, x, s] = await Promise.all([
+    env.DB.prepare("SELECT id, name FROM folders WHERE user_id = ?").bind(userId).all(),
+    env.DB.prepare("SELECT id, name, folder_id AS folderId, body_group AS bodyGroup, kind FROM exercises WHERE user_id = ? AND archived = 0").bind(userId).all(),
+    env.DB.prepare(
+      `SELECT exercise_id AS id, day, COALESCE(reps, MIN(reps_left, reps_right)) AS reps, duration_sec AS sec FROM sets WHERE user_id = ? AND day >= ?`,
+    ).bind(userId, since).all(),
+  ]);
+  const byId = new Map(x.results.map((e) => [e.id, { ...e, sets: 0, days: new Set(), reps: [] }]));
+  const days = new Set();
+  let cardioSec = 0;
+  for (const r of s.results) {
+    const e = byId.get(r.id);
+    if (!e) continue;
+    days.add(r.day);
+    if (e.kind === "cardio") cardioSec += r.sec || 0;
+    else {
+      e.sets++;
+      e.days.add(r.day);
+      if (r.reps) e.reps.push(r.reps);
+    }
+  }
+  const groups = {};
+  for (const g of MAIN_GROUPS) groups[g] = { setsPerWeek: 0, daysPerWeek: 0 };
+  const groupDays = {};
+  for (const e of byId.values()) {
+    if (e.kind === "cardio" || !groups[e.bodyGroup]) continue;
+    groups[e.bodyGroup].setsPerWeek += e.sets / 4;
+    groupDays[e.bodyGroup] = new Set([...(groupDays[e.bodyGroup] || []), ...e.days]);
+  }
+  for (const [g, d] of Object.entries(groupDays)) groups[g].daysPerWeek = Math.round((d.size / 4) * 10) / 10;
+  for (const g of MAIN_GROUPS) groups[g].setsPerWeek = Math.round(groups[g].setsPerWeek * 10) / 10;
+  const reps = [...byId.values()].flatMap((e) => e.reps);
+  const ex = (e) => ({ name: e.name, bodyGroup: e.bodyGroup || "not set", kind: e.kind, setsLast4Weeks: e.sets,
+    typicalReps: e.reps.length ? Math.round(e.reps.reduce((a, b) => a + b, 0) / e.reps.length) : null });
+  return {
+    folders: f.results.map((fo) => ({ name: fo.name, exercises: [...byId.values()].filter((e) => e.folderId === fo.id).map(ex) })).filter((fo) => fo.exercises.length),
+    looseExercises: [...byId.values()].filter((e) => e.folderId == null).map(ex),
+    trainingDaysPerWeek: Math.round((days.size / 4) * 10) / 10,
+    bodyGroups: groups,
+    typicalReps: reps.length ? Math.round(reps.reduce((a, b) => a + b, 0) / reps.length) : null,
+    cardioMinutesPerWeek: Math.round(cardioSec / 60 / 4),
+    exerciseCount: byId.size,
+  };
+}
+
+// A review from rules, when Claude isn't available: missing body groups, too few sets or days,
+// reps that don't fit the goal, and cardio against the target.
+function ruleReview(facts, goal, cardioGoal) {
+  const t = REVIEW_TARGETS[goal] || REVIEW_TARGETS.maintain;
+  const strengths = [];
+  const fixes = [];
+  let score = 8;
+  const missing = MAIN_GROUPS.filter((g) => !facts.bodyGroups[g].setsPerWeek);
+  const low = MAIN_GROUPS.filter((g) => facts.bodyGroups[g].setsPerWeek > 0 && facts.bodyGroups[g].setsPerWeek < t.sets);
+  const solid = MAIN_GROUPS.filter((g) => facts.bodyGroups[g].setsPerWeek >= t.sets);
+  if (facts.trainingDaysPerWeek >= t.days) strengths.push(`You're training about ${facts.trainingDaysPerWeek} days a week. That consistency is the hardest part, and you've got it.`);
+  else {
+    score -= 1;
+    fixes.push({ title: `Train ${t.days} days a week`, detail: `You've averaged ${facts.trainingDaysPerWeek} days a week lately. ${t.days} days lets each muscle get worked about twice a week.` });
+  }
+  if (solid.length) strengths.push(`${solid.join(", ")} get${solid.length === 1 ? "s" : ""} plenty of work.`);
+  if (missing.length) {
+    score -= Math.min(3, missing.length);
+    fixes.push({ title: `Add ${missing.slice(0, 3).join(", ")}`, detail: `Nothing for ${missing.join(", ")} in the last 4 weeks. Add an exercise or two for ${missing.length === 1 ? "it" : "them"} to one of your folders.` });
+  }
+  if (low.length) {
+    score -= 1;
+    fixes.push({ title: `More sets for ${low.slice(0, 3).join(", ")}`, detail: `Aim for about ${t.sets} hard sets a week for each body group. ${low.slice(0, 3).join(", ")} ${low.length === 1 ? "is" : "are"} below that.` });
+  }
+  if (facts.typicalReps) {
+    if (facts.typicalReps < t.reps[0] || facts.typicalReps > t.reps[1]) {
+      score -= 1;
+      fixes.push({ title: `Work in ${t.reps[0]}–${t.reps[1]} reps`, detail: `Your sets average ${facts.typicalReps} reps. For your goal, most sets should land between ${t.reps[0]} and ${t.reps[1]}.` });
+    } else strengths.push(`Your reps (about ${facts.typicalReps} a set) fit your goal.`);
+  }
+  if (!strengths.length) strengths.push("You've got a routine set up, which is the first step.");
+  const cardio = facts.cardioMinutesPerWeek >= cardioGoal
+    ? `You're doing about ${facts.cardioMinutesPerWeek} minutes of cardio a week. Right on target!`
+    : `You're at about ${facts.cardioMinutesPerWeek} minutes of cardio a week. Aim for ${cardioGoal} to support your goal.`;
+  return { score: Math.max(3, Math.min(10, score)), headline: score >= 8 ? "Solid routine. A few tweaks and it's great." : "Good start. Here's how to make it work harder for you.", strengths: strengths.slice(0, 3), fixes: fixes.slice(0, 4), cardio };
+}
+
+const RoutineReview = z.object({
+  score: z.number().int(),
+  headline: z.string(),
+  strengths: z.array(z.string()),
+  fixes: z.array(z.object({ title: z.string(), detail: z.string() })),
+  cardio: z.string(),
+});
+
+const REVIEW_SYSTEM = `You are Blaze, the upbeat training coach in TorchRep, a strength-training app. You rate one lifter's routine against their goal and give specific, friendly recommendations.
+
+You get their goal, experience, their folders and exercises, and facts from the last 4 weeks: training days per week, hard sets per week for each body group, typical reps, and cardio minutes per week.
+
+Guidelines for judging:
+- Building muscle (hypertrophy): about 10 to 20 hard sets per body group per week, each body group trained about twice a week, mostly 6 to 15 reps.
+- Getting stronger: big compound lifts for 3 to 6 reps with long rests, about 6 to 12 hard sets per body group per week, plus some lighter accessory work.
+- Losing fat or toning: keep lifting 3 to 4 days a week, 8 to 15 reps, so muscle stays while fat comes off; cardio helps.
+- Staying where they are: 2 to 3 days a week of 6 to 15 reps is enough.
+- Balance matters: chest and back, front and back of the legs, and core should all get work.
+
+How to answer:
+- score: a whole number from 1 to 10 for how well the routine fits the goal.
+- headline: one short, encouraging sentence.
+- strengths: 1 to 3 short sentences about what is working, naming their own exercises or folders.
+- fixes: 1 to 4 concrete changes, most important first. title is a few words; detail is one or two sentences naming exercises or folders to add to or change.
+- cardio: one or two sentences about their cardio against the weekly target you are given.
+Write in plain, warm words a beginner understands. Talk in sets, reps, days and exercises. Never mention "volume", tonnage, BMI or body weight. Give no medical advice. If there is little training history, judge the routine they have set up and say so.`;
+
+async function reviewRoutine(env, userId, body) {
+  const goal = GOALS.includes(body?.goal) ? body.goal : "maintain";
+  const experience = EXPERIENCE.includes(body?.experience) ? body.experience : "some";
+  const cardioGoal = Math.round(Number(body?.cardioGoalMin) || 0) || REVIEW_CARDIO[goal];
+  const facts = await routineFacts(env, userId);
+  if (!facts.exerciseCount) return { error: "Add a few exercises first, then Blaze can rate your routine." };
+  let review = null;
+  if (env.ANTHROPIC_API_KEY) {
+    try {
+      const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, timeout: 90_000, maxRetries: 1 });
+      const response = await client.beta.messages.parse({
+        model: COACH_MODEL,
+        max_tokens: 4000,
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        system: REVIEW_SYSTEM,
+        output_config: { effort: "low", format: betaZodOutputFormat(RoutineReview) },
+        messages: [{ role: "user", content: JSON.stringify({ goal, experience, weeklyCardioTargetMinutes: cardioGoal, ...facts }) }],
+      });
+      const r = response.stop_reason === "end_turn" ? response.parsed_output : null;
+      if (r?.headline && r.fixes?.length) {
+        const clip = (t, n) => String(t).replace(/\s+/g, " ").trim().slice(0, n);
+        review = {
+          score: Math.max(1, Math.min(10, Math.round(r.score))),
+          headline: clip(r.headline, 160),
+          strengths: r.strengths.slice(0, 3).map((t) => clip(t, 240)),
+          fixes: r.fixes.slice(0, 4).map((x) => ({ title: clip(x.title, 60), detail: clip(x.detail, 300) })),
+          cardio: clip(r.cardio, 300),
+          source: "ai",
+        };
+      }
+    } catch (e) {
+      console.error("coach review:", e);
+    }
+  }
+  if (!review) review = { ...ruleReview(facts, goal, cardioGoal), source: "rules" };
+  return { review: { ...review, goal, trainingDaysPerWeek: facts.trainingDaysPerWeek, cardioMinutesPerWeek: facts.cardioMinutesPerWeek } };
 }

@@ -1126,8 +1126,8 @@ async function handleData(request, env, url, user) {
   if (resource === "coach") {
     const [, , plans, planId, action] = url.pathname.split("/").filter(Boolean);
     const body = ["POST", "PUT"].includes(request.method) ? await request.json().catch(() => ({})) : {};
-    // /api/coach/profile (the chat's answers) and /api/coach/cardio?week= (minutes this week)
-    if (plans === "profile" || plans === "cardio") return handleCoach(request, env, user, { method: request.method, section: plans, url, body });
+    // /api/coach/profile (the chat's answers), /api/coach/cardio?week= (minutes this week), /api/coach/review (rate my routine)
+    if (plans === "profile" || plans === "cardio" || plans === "review") return handleCoach(request, env, user, { method: request.method, section: plans, url, body });
     const pid = planId ? Number(planId) : null;
     if ((plans && plans !== "plans") || (planId && !Number.isInteger(pid))) return json({ error: "Not found." }, 404);
     return handleCoach(request, env, user, { method: request.method, id: pid, sub: action || null, body, catalog: CATALOG, createFromCatalog });

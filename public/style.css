@@ -1800,3 +1800,27 @@ body > .card .logo { margin-bottom:22px; }
   .coach-title img { width:24px; height:24px; }
 }
 .coach-title span { white-space:nowrap; }
+
+/* "Rate my routine": Blaze's score card in the chat */
+.coach-review { display:grid; gap:8px; margin:6px 0 4px; padding:16px; border-radius:20px; border:2px solid var(--blaze); background:var(--card);
+  box-shadow:0 4px 0 var(--blaze-edge); animation:rise 300ms var(--ease) backwards; }
+.coach-review header { display:flex; align-items:center; gap:14px; }
+.coach-review h3 { margin:2px 0 0; font-size:16px; font-weight:800; line-height:1.3; }
+.rv-score { --p:.5; flex:none; position:relative; display:grid; place-content:center; justify-items:center; width:72px; height:72px; border-radius:50%;
+  background:conic-gradient(var(--blaze) calc(var(--p) * 360deg), var(--line) 0); }
+.rv-score::before { content:""; position:absolute; inset:7px; border-radius:50%; background:var(--card); }
+.rv-score b, .rv-score small { position:relative; line-height:1; }
+.rv-score b { font-size:26px; font-weight:900; }
+.rv-score small { font-size:11px; font-weight:800; color:var(--muted); }
+.coach-review h4 { margin:8px 0 0; font-size:12px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
+.rv-good, .rv-fix { margin:0; padding:0; list-style:none; display:grid; gap:6px; }
+.rv-good li { position:relative; padding-left:24px; font-size:14px; }
+.rv-good li::before { content:"✓"; position:absolute; left:0; top:0; color:var(--sizzle); font-weight:900; }
+.rv-fix { counter-reset:fix; }
+.rv-fix li { counter-increment:fix; position:relative; display:grid; gap:2px; padding:10px 10px 10px 42px; border-radius:14px; background:color-mix(in srgb, var(--blaze) 9%, var(--card)); font-size:14px; }
+.rv-fix li::before { content:counter(fix); position:absolute; left:10px; top:10px; display:grid; place-items:center; width:22px; height:22px; border-radius:50%;
+  background:var(--blaze); color:#fff; font-size:12px; font-weight:900; }
+.rv-fix b { font-size:15px; }
+.rv-cardio { display:flex; gap:10px; align-items:flex-start; margin-top:6px; padding:10px; border-radius:14px; background:color-mix(in srgb, var(--spark) 12%, var(--card)); }
+.rv-cardio p { margin:0; font-size:14px; }
+.rv-cardio b { display:block; }

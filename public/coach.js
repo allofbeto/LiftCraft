@@ -88,18 +88,22 @@ const coachNeedsFood = (c) => c.keepGoals !== "keep" && !c.care?.length && !(c.a
 const COACH_STEPS = [
   {
     who: "torch",
-    say: () => `Hey ${user.firstName}! The whole squad's here to set you up: Blaze for training, Spark for cardio, Ember for your head and Sizzle for food. About two minutes of tapping.`,
+    say: () => coachPlan
+      ? `Hey ${user.firstName}! The squad's here. What do you want to do?`
+      : `Hey ${user.firstName}! The whole squad's here to set you up: Blaze for training, Spark for cardio, Ember for your head and Sizzle for food. About two minutes of tapping.`,
     ask: { type: "one", key: "route", options: () => [
-      { id: "chat", label: "Let's chat", detail: "Answer a few questions and we'll build it for you" },
-      { id: "diy", label: "I'll set it up myself", detail: "Pick your own days, exercises, sets and rest" },
-    ] },
+      coachPlan && { id: "plan", label: activePlan() ? "See my plan" : "See the plan Blaze built", detail: activePlan() ? `${activePlan().splitName}, ${activePlan().days.length} days a week` : "Ready to start" },
+      exercises.filter((x) => x.kind !== "cardio").length >= 2 && { id: "review", label: "Rate my routine", detail: "Blaze looks at your folders and last 4 weeks, and suggests changes" },
+      { id: "chat", label: coachPlan ? "Build me a new plan" : "Build me a plan", detail: "Answer a few questions and we'll build it for you" },
+      { id: "diy", label: activePlan() ? "Change my plan myself" : "I'll set it up myself", detail: "Pick your own days, exercises, sets and rest" },
+    ].filter(Boolean) },
   },
   {
-    who: "blaze", say: () => "First up: what are we chasing?",
+    who: "blaze", review: true, say: () => "First up: what are we chasing?",
     ask: { type: "one", key: "goal", options: () => Object.entries(PLAN_GOALS).map(([id, g]) => ({ id, label: g.name, detail: g.detail })) },
   },
   {
-    who: "blaze", say: () => "How long have you been lifting?",
+    who: "blaze", review: true, say: () => "How long have you been lifting?",
     ask: { type: "one", key: "experience", options: () => [
       { id: "new", label: "Just starting", detail: "Under 6 months" },
       { id: "some", label: "A while", detail: "6 months to 2 years" },
@@ -252,6 +256,7 @@ const COACH_STEPS = [
     },
   },
   { who: "blaze", when: (c) => c.schedule !== "later", say: () => "Perfect. Give me a few seconds to build your week…", build: true },
+  { who: "blaze", review: true, reviewOnly: true, say: () => "Let me take a look at your routine…", reviewing: true },
   {
     who: "torch", when: (c) => c.schedule === "later",
     say: () => "You're all set! Your goals are saved. Whenever you want your training plan, tap Blaze on Home and it's ready in a few seconds.", done: true,
@@ -275,9 +280,12 @@ const coachMacros = (c) => planMacros(planCalories(coachPerson(c)).target, coach
 function newCoachChat() {
   const g = userGoals || {};
   const p = coachProfile || {};
-  const known = p.goal && p.experience
-    ? { route: "chat", goal: p.goal, experience: p.experience, cardioGoalMin: p.cardioGoalMin || 0, cardioKinds: p.cardioKinds || [], brainBreaks: !!p.brainBreaks }
-    : {};
+  const goal = p.goal || (PLAN_GOALS[g.plan] ? g.plan : "");
+  const known = {
+    ...(goal ? { goal } : {}),
+    ...(p.experience ? { experience: p.experience } : {}),
+    ...(p.goal ? { cardioGoalMin: p.cardioGoalMin || 0, cardioKinds: p.cardioKinds || [], brainBreaks: !!p.brainBreaks } : {}),
+  };
   const knownKeys = Object.keys(known).filter((k) => k !== "cardioKinds" || known.cardioGoalMin > 0);
   const latest = (bodyLogs || []).find((l) => l.weight != null);
   coachChat = {
@@ -305,6 +313,8 @@ function coachTranscript() {
   let pending = null;
   for (let i = 0; i < COACH_STEPS.length; i++) {
     const s = COACH_STEPS[i];
+    // "Rate my routine" only needs the goal and experience; the plan chat skips the review.
+    if (i > 0 && (c.route === "review" ? !s.review : s.reviewOnly)) continue;
     if (s.when && !s.when(c)) continue;
     log.push({ who: s.who, text: s.say(c) });
     if (s.ask) {
@@ -316,6 +326,7 @@ function coachTranscript() {
     }
     if (s.build) pending = "build";
     if (s.done) pending = "done";
+    if (s.reviewing) pending = "review";
   }
   return { log, pending };
 }
@@ -342,9 +353,13 @@ async function renderCoach() {
   if (current?.view !== "coach") return;
   const hash = location.hash;
   if (hash.startsWith("#/coach/diy")) return renderDiy(hash === "#/coach/diy/edit");
-  const fresh = hash === "#/coach/new" || hash === "#/coach/later";
-  if (!fresh && !coachChat && coachPlan) return drawCoachPlanScreen();
+  if (hash === "#/coach/plan") return coachPlan ? drawCoachPlanScreen() : void (location.hash = "#/coach");
   if (!coachChat || coachChat.started) newCoachChat(); // a finished chat never reopens
+  // "Build my plan" and "Plan later" go straight into the plan chat; #/coach asks first.
+  if ((hash === "#/coach/new" || hash === "#/coach/later") && !coachChat.answers.route) {
+    coachChat.answers.route = "chat";
+    coachChat.trail = [0, ...coachChat.trail];
+  }
   // "Plan later" from Home: the chat still happens (goals, cardio, brain breaks, food), and the
   // training plan waits.
   if (hash === "#/coach/later" && !coachChat.answers.schedule) {
@@ -367,16 +382,17 @@ function drawCoach() {
       <div class="wiz-scroll coach-scroll"><div class="coach-log" aria-live="polite">
         ${log.map((m, i) => bubble(m, i >= old)).join("")}
         ${coachChat.built ? coachPlanCard(coachChat.built, { fresh: !coachChat.cardShown }) : ""}
+        ${coachChat.review ? coachReviewHtml(coachChat.review, !coachChat.cardShown) : ""}
         ${coachChat.started ? bubble({ who: "blaze", text: coachStartedLine(coachChat.built) }, !coachChat.doneShown) : ""}
-        ${coachChat.building ? `<div class="cb typing"><img class="cb-face" src="${SQUAD_FACE.blaze}" width="40" height="40" alt=""><div class="cb-text"><i></i><i></i><i></i></div></div>` : ""}
+        ${coachChat.building || coachChat.reviewing ? `<div class="cb typing"><img class="cb-face" src="${SQUAD_FACE.blaze}" width="40" height="40" alt=""><div class="cb-text"><i></i><i></i><i></i></div></div>` : ""}
       </div></div>
       <div class="wiz-foot coach-foot"><div class="wiz-foot-inner">${coachFoot(pending)}</div></div>
     </div>`;
   coachChat.shown = log.length;
-  coachChat.cardShown = !!coachChat.built;
+  coachChat.cardShown = !!(coachChat.built || coachChat.review);
   coachChat.doneShown = coachChat.started;
   // New messages arrive one at a time, like someone typing.
-  const items = [...app.querySelectorAll(".cb.fresh, .coach-plan.fresh")];
+  const items = [...app.querySelectorAll(".cb.fresh, .coach-plan.fresh, .coach-review.fresh")];
   const foot = $(".coach-foot");
   foot.classList.add("wait");
   items.forEach((el, i) => (el.style.animationDelay = `${i * 380}ms`));
@@ -385,6 +401,7 @@ function drawCoach() {
   requestAnimationFrame(() => scroll.scrollTo({ top: scroll.scrollHeight, behavior: old ? "smooth" : "auto" }));
   setTimeout(() => scroll.scrollTo({ top: scroll.scrollHeight, behavior: "smooth" }), items.length * 380 + 50);
   if (pending === "build" && !coachChat.building && !coachChat.built && !coachChat.error) coachBuild();
+  if (pending === "review" && !coachChat.reviewing && !coachChat.review && !coachChat.error) coachReview();
   $("#coach-input")?.focus({ preventScroll: true });
 }
 
@@ -396,8 +413,14 @@ function coachFoot(pending) {
       <button class="ghost" type="button" data-coach="restart">Change my answers</button>`;
   }
   if (coachChat.error) return `<p class="error" role="alert">${esc(coachChat.error)}</p><button class="primary wiz-next" type="button" data-coach="retry">Try again</button>`;
+  if (coachChat.review) {
+    return `<button class="primary wiz-next" type="button" data-coach="routine-plan">Turn my routine into a plan</button>
+      <button class="ghost" type="button" data-coach="to-chat">Build me a new plan instead</button>
+      <button class="ghost" type="button" data-coach="close">Done</button>`;
+  }
+  if (pending === "review" && coachChat.error) return `<p class="error" role="alert">${esc(coachChat.error)}</p><button class="primary wiz-next" type="button" data-coach="retry-review">Try again</button>`;
   if (pending === "done") return `<p class="error" role="alert">${esc(coachChat.error)}</p><button class="primary wiz-next" type="button" data-coach="save-later">Finish</button>`;
-  if (pending === "build" || pending == null) return "";
+  if (pending === "build" || pending === "review" || pending == null) return "";
   const s = COACH_STEPS[pending];
   const a = s.ask;
   const c = coachChat.answers;
@@ -441,9 +464,9 @@ function coachFoot(pending) {
 function coachAnswer(value) {
   const { pending } = coachTranscript();
   const s = COACH_STEPS[pending];
-  if (s.ask.key === "route" && value === "diy") {
+  if (s.ask.key === "route" && (value === "diy" || value === "plan")) {
     coachChat = null;
-    location.hash = "#/coach/diy"; // build it by hand instead
+    location.hash = value === "plan" ? "#/coach/plan" : activePlan() ? "#/coach/diy/edit" : "#/coach/diy"; // build or change it by hand
     return;
   }
   coachChat.answers[s.ask.key] = value;
@@ -688,7 +711,7 @@ function coachHomeHtml() {
           : later ? "Blaze has your answers. Pick your days and it's built in seconds."
           : "Chat with the squad: training, cardio, brain breaks and food targets in about two minutes. Or build it yourself."}</p>
         <div class="coach-promo-actions">
-          <button class="primary" data-go="#/coach${draft ? "" : "/new"}">${draft ? "See my plan" : "Build my plan"}</button>
+          <button class="primary" data-go="#/coach${draft ? "/plan" : "/new"}">${draft ? "See my plan" : "Build my plan"}</button>
           ${draft || later ? "" : `<button class="ghost" data-go="#/coach/later">Plan later</button>`}
         </div>
       </div>
@@ -711,7 +734,7 @@ function coachHomeHtml() {
     ? `<button type="button" class="duo-btn duo-btn-go sess-start" data-sess="start-plan"><span class="sess-play" aria-hidden="true">▶</span><span>Start guided workout</span><small>Rest timer between sets · Blaze calls the next one</small></button>`
     : "";
   return `<section class="coach-today${today ? "" : " rest"}">
-    <header>${head}<button class="duo-link" data-go="#/coach">Plan</button></header>
+    <header>${head}<button class="duo-link" data-go="#/coach/plan">Plan</button></header>
     ${today ? `<div class="coach-ex-list">${rows}</div>` : ""}
     ${guided}
   </section>`;
@@ -815,6 +838,17 @@ document.addEventListener("click", async (ev) => {
     drawCoach();
   } else if (act === "start") coachStart(btn);
   else if (act === "save-later") coachSaveLater(btn);
+  else if (act === "retry-review") {
+    coachChat.error = "";
+    coachReview();
+  } else if (act === "routine-plan") routineToPlan();
+  else if (act === "to-chat") {
+    // Same goal and experience, now through the plan chat.
+    coachChat.answers.route = "chat";
+    coachChat.review = null;
+    coachChat.shown = Infinity;
+    drawCoach();
+  }
 });
 
 document.addEventListener("submit", (ev) => {
@@ -858,7 +892,7 @@ function drawDiy() {
   const folderOptions = folders.filter((f) => exercises.some((x) => x.folderId === f.id))
     .map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join("");
   app.innerHTML = `
-    ${topbar("", { back: coachPlan ? "#/coach" : "#/" })}
+    ${topbar("", { back: coachPlan ? "#/coach/plan" : "#/coach" })}
     <div class="diy">
       <header class="page-head"><h1>${diy.edit ? "Edit your plan" : "Build your own plan"}</h1><p>Pick your days, then what you'll do on each. Guided workouts use your sets and rest.</p></header>
       <div class="diy-goals" role="group" aria-label="Goal">${Object.entries(PLAN_GOALS).map(([id, g]) =>
@@ -972,7 +1006,7 @@ async function saveDiy(btn) {
     diy = null;
     if (!edited) squadBig({ moment: "blaze/plan", title: "Plan started!", value: "\u{1F525}" });
     else toast("Plan saved");
-    location.hash = "#/coach";
+    location.hash = "#/coach/plan";
   } catch (e) {
     diy.error = e.message;
     drawDiy();
@@ -1012,4 +1046,69 @@ function cardioWeekHtml() {
       <span class="sw-bar"><i style="width:${m == null ? 0 : Math.min(100, (m / goal) * 100)}%"></i></span></span>
     <span class="sw-v">${m == null ? "" : `<b>${m}</b> / ${goal} min`}</span>
   </button>`;
+}
+
+
+/* ---------- rate my routine ---------- */
+
+async function coachReview() {
+  const c = coachChat.answers;
+  coachChat.reviewing = true;
+  coachChat.error = "";
+  drawCoach();
+  try {
+    const { review } = await api("coach/review", {
+      body: { goal: c.goal, experience: c.experience, cardioGoalMin: coachProfile?.cardioGoalMin || 0 },
+    });
+    coachChat.review = review;
+    // Keep the goal and experience for next time, without touching the rest of the profile.
+    api("coach/profile", { method: "PUT", body: { ...coachProfile, goal: c.goal, experience: c.experience } })
+      .then((r) => (coachProfile = r.profile)).catch(() => {});
+  } catch (e) {
+    coachChat.error = e.message || "Blaze couldn't look at your routine just now.";
+  }
+  coachChat.reviewing = false;
+  if (current?.view === "coach") drawCoach();
+}
+
+function coachReviewHtml(r, fresh) {
+  return `<section class="coach-review${fresh ? " fresh" : ""}">
+    <header>
+      <span class="rv-score" style="--p:${r.score / 10}"><b>${r.score}</b><small>/10</small></span>
+      <div><span class="duo-kicker">Blaze's rating</span><h3>${esc(r.headline)}</h3></div>
+    </header>
+    <h4>What's working</h4>
+    <ul class="rv-good">${r.strengths.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+    <h4>Blaze's recommendations</h4>
+    <ol class="rv-fix">${r.fixes.map((f) => `<li><b>${esc(f.title)}</b><span>${esc(f.detail)}</span></li>`).join("")}</ol>
+    <div class="rv-cardio"><img src="${SQUAD_FACE.spark}" width="36" height="36" alt=""><p><b>Spark on cardio</b>${esc(r.cardio)}</p></div>
+    ${r.source === "rules" ? `<p class="muted coach-note">From Blaze's checklist. The AI coach wasn't available just now.</p>` : ""}
+  </section>`;
+}
+
+// "Turn my routine into a plan": the builder, filled in from their folders on the days they
+// usually train them (or Blaze's suggested days when there's no pattern yet).
+function routineToPlan() {
+  const c = coachChat.answers;
+  diy = { edit: false, goal: c.goal || "maintain", days: {}, error: "" };
+  const filled = folders.map((f) => ({ f, list: exercises.filter((x) => x.folderId === f.id) })).filter((o) => o.list.length);
+  const tally = {}; // weekday -> folder id -> times trained
+  for (const { f, list } of filled) {
+    const days = new Set(list.flatMap((x) => (x.recentDays || "").split(",").filter(Boolean)));
+    for (const d of days) {
+      const wd = keyToDate(d).getDay();
+      tally[wd] = tally[wd] || {};
+      tally[wd][f.id] = (tally[wd][f.id] || 0) + 1;
+    }
+  }
+  const usual = Object.entries(tally).map(([wd, byF]) => [Number(wd), Number(Object.entries(byF).sort((a, b) => b[1] - a[1])[0][0])]);
+  const plan = usual.length >= 2 ? usual
+    : coachSuggest({ goal: diy.goal, experience: c.experience || "some" }).weekdays.map((wd, i) => [wd, filled[i % Math.max(1, filled.length)]?.f.id]);
+  for (const [wd, fid] of plan) {
+    const f = folders.find((y) => y.id === fid);
+    if (!f) continue;
+    diy.days[wd] = { name: f.name, exercises: exercises.filter((x) => x.folderId === fid).map((x) => diyItem(x.id)) };
+  }
+  coachChat = null;
+  location.hash = "#/coach/diy";
 }

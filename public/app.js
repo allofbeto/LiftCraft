@@ -423,7 +423,7 @@ function renderHome() {
       ${tile("open-sudoku", "ember", "Brain break")}
     </div>
     ${coachPromoVisible() ? "" : `<div class="duo-tiles">
-      ${tile("open-plan", "blaze", activePlan() ? "My plan" : "Get a plan")}
+      ${tile("open-coach", "blaze", activePlan() ? "My plan" : "Get a plan")}
       ${tile("home-cardio", "spark", "Log cardio")}
       <button class="duo-tile share" data-go="#/share"><span class="duo-tile-art duo-tile-icon">${CAMERA_ICON}</span><span>Share</span></button>
     </div>`}
@@ -880,7 +880,7 @@ function renderProfile() {
         <span>Appearance</span>
         <div class="tabs theme-picker" role="radiogroup" aria-label="Appearance">${["auto", "light", "dark"].map(seg).join("")}</div>
       </div>
-      <button class="pf-setting pf-link" data-go="${coachPlan ? "#/coach" : "#/coach/new"}"><span>${activePlan() ? "Training plan" : "Build a training plan"}</span><span class="item-chev">${CHEVRON}</span></button>
+      <button class="pf-setting pf-link" data-go="#/coach"><span>${activePlan() ? "Training plan" : "Build a training plan"}</span><span class="item-chev">${CHEVRON}</span></button>
       <button class="pf-setting pf-link" data-go="#/progress/nutrition"><span>Nutrition plan and targets</span><span class="item-chev">${CHEVRON}</span></button>
     </section>
     <h2 class="section">Torch Squad</h2>
@@ -3105,8 +3105,9 @@ Object.assign(actions, {
   "home-food"() {
     openFood(); // logs to today, into the meal that fits the time
   },
-  "open-plan"() {
-    location.hash = coachPlan ? "#/coach" : "#/coach/new";
+  // Blaze's tile: the squad chat, which offers the plan, a routine review, or building one.
+  "open-coach"() {
+    location.hash = "#/coach";
   },
   // Spark: back to the latest cardio exercise, or find one to add.
   "home-cardio"() {
