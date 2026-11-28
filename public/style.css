@@ -581,11 +581,73 @@ dialog[open]::backdrop { opacity:1; }
 .exl-thumb { flex:none; width:40px; height:40px; border-radius:8px; object-fit:cover; background:var(--line); }
 .exl-thumb.none { display:grid; place-items:center; font-size:20px; }
 .exl-create { flex:none; margin-top:12px; }
-.exl-where { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin-top:10px; font-size:14px; font-weight:700; color:var(--muted); }
-.exl-where select { width:auto; flex:0 1 auto; min-width:0; max-width:100%; min-height:36px; padding:4px 10px; font-size:14px; color:var(--text); }
-.exl-where small { flex-basis:100%; font-weight:600; color:var(--text); }
-.exl-where small:empty { display:none; }
-.exl-h { margin:8px 2px 0; font-size:13px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); }
+/* The add sheet's picker: a Mon–Sun strip for day-based routines and folder badges for everything else.
+   The lit badge is where new exercises go. Chunky 3D buttons like the Home tiles. */
+.exl-pick { flex:none; display:grid; gap:8px; margin-top:12px; }
+.exl-pick:empty { display:none; }
+.exl-week { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:6px; }
+.exl-week .wk { position:relative; display:grid; place-items:center; height:46px; padding:0; border:2px solid var(--line); border-radius:14px;
+  background:var(--card); box-shadow:0 3px 0 var(--line); color:var(--muted); font-size:15px; font-weight:800; cursor:pointer;
+  transition:transform 80ms ease, box-shadow 80ms ease, background 150ms, border-color 150ms, color 150ms; }
+.exl-week .wk:active { transform:translateY(3px); box-shadow:0 0 0 var(--line); }
+.exl-week .wk.has { color:var(--text); }
+.exl-week .wk i { position:absolute; bottom:5px; width:5px; height:5px; border-radius:50%; background:transparent; }
+.exl-week .wk.has i { background:var(--torch); }
+.exl-week .wk.today { border-color:color-mix(in srgb, var(--torch) 55%, var(--line)); }
+.exl-week .wk.today::after { content:""; position:absolute; top:-5px; right:-3px; width:10px; height:10px; border-radius:50%; background:var(--go); border:2px solid var(--card); }
+.exl-week .wk.on { background:var(--torch); border-color:var(--torch-edge); box-shadow:0 3px 0 var(--torch-edge); color:#fff; animation:exl-pop 220ms var(--ease); }
+.exl-week .wk.on i { background:#fff; }
+.exl-badges-head { display:flex; align-items:baseline; gap:8px; font-size:12px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
+.exl-badges-head em { font-style:normal; text-transform:none; letter-spacing:0; font-size:13px; color:var(--torch); font-weight:700; }
+.exl-badges-head em::before { content:"\2728 "; }
+.exl-badges { display:flex; gap:8px; overflow-x:auto; padding:2px 2px 6px; margin:0 -2px; scrollbar-width:none; scroll-snap-type:x proximity; }
+.exl-badges::-webkit-scrollbar { display:none; }
+.exl-badge { --fc:var(--torch); flex:none; display:inline-flex; align-items:center; gap:7px; min-height:38px; padding:6px 12px; border-radius:999px;
+  border:2px solid var(--line); background:var(--card); box-shadow:0 3px 0 var(--line); color:var(--text); font-size:14px; font-weight:800;
+  scroll-snap-align:center; cursor:pointer; transition:transform 80ms ease, box-shadow 80ms ease, background 150ms, border-color 150ms; }
+.exl-badge:active { transform:translateY(3px); box-shadow:0 0 0 var(--line); }
+.exl-badge .dot { width:10px; height:10px; border-radius:50%; background:var(--fc); }
+.exl-badge small { min-width:20px; padding:1px 6px; border-radius:999px; background:var(--line); color:var(--muted); font-size:11px; text-align:center; }
+.exl-badge.on { border-color:var(--fc); background:color-mix(in srgb, var(--fc) 16%, var(--card)); box-shadow:0 3px 0 color-mix(in srgb, var(--fc) 70%, #000); animation:exl-pop 220ms var(--ease); }
+.exl-badge.on small { background:var(--fc); color:#fff; }
+@keyframes exl-pop { 0% { transform:scale(.92); } 60% { transform:scale(1.05); } 100% { transform:none; } }
+.exl-sec { display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin:6px 2px 0; }
+.exl-sec b { font-size:18px; font-weight:800; }
+.exl-sec span { font-size:13px; font-weight:700; color:var(--muted); }
+.exl-card { --fc:var(--torch); display:flex; align-items:center; gap:12px; width:100%; min-height:60px; padding:10px 12px; text-align:left; color:var(--text);
+  border:2px solid var(--line); border-left:6px solid var(--fc); border-radius:16px; background:var(--card); box-shadow:0 3px 0 var(--line); cursor:pointer;
+  transition:transform 80ms ease, box-shadow 80ms ease; }
+.exl-card:active { transform:translateY(3px); box-shadow:0 0 0 var(--line); }
+.exl-card .food-main { flex:1; min-width:0; display:grid; }
+.exl-card .name { font-weight:800; }
+.exl-card .meta { font-size:13px; color:var(--muted); }
+.exl-card-icon { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:12px; background:color-mix(in srgb, var(--fc) 16%, var(--card)); color:var(--fc); font-weight:900; }
+.exl-card.done .exl-card-icon { background:var(--sizzle); color:#fff; }
+.exl-card-go { flex:none; padding:6px 12px; border-radius:999px; background:var(--torch); color:#fff; font-size:13px; font-weight:800; box-shadow:0 2px 0 var(--torch-edge); }
+.exl-card.done .exl-card-go { background:var(--line); color:var(--muted); box-shadow:none; }
+.exl-empty { display:flex; align-items:center; gap:12px; padding:14px; border:2px dashed var(--line); border-radius:16px; }
+.exl-empty p { margin:0; font-size:14px; color:var(--muted); }
+.exl-empty b { color:var(--text); }
+.exl-empty-art { flex:none; width:64px; }
+/* Log cardio: the cardio you do as big tiles, the catalog's as chips to add with one tap */
+.cardio-grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px; }
+.cardio-tile { display:grid; justify-items:start; gap:2px; padding:12px; min-height:108px; text-align:left; color:var(--text);
+  border:2px solid var(--spark); border-radius:18px; background:color-mix(in srgb, var(--spark) 12%, var(--card)); box-shadow:0 4px 0 #cca000; cursor:pointer;
+  transition:transform 80ms ease, box-shadow 80ms ease; }
+.cardio-tile:active { transform:translateY(4px); box-shadow:0 0 0 #cca000; }
+.cardio-tile .ct-icon { font-size:30px; line-height:1.1; margin-bottom:4px; }
+.cardio-tile b { font-size:15px; font-weight:800; overflow-wrap:anywhere; }
+.cardio-tile small { font-size:12px; color:var(--muted); font-weight:600; }
+.cardio-tile.done { border-color:var(--sizzle); background:color-mix(in srgb, var(--sizzle) 12%, var(--card)); box-shadow:0 4px 0 var(--sizzle-edge); }
+.cardio-ideas { display:flex; flex-wrap:wrap; gap:8px; }
+.cardio-chip { display:inline-flex; align-items:center; gap:6px; min-height:40px; padding:6px 8px 6px 12px; border-radius:999px; border:2px solid var(--line);
+  background:var(--card); box-shadow:0 3px 0 var(--line); color:var(--text); font-size:14px; font-weight:700; cursor:pointer; transition:transform 80ms ease, box-shadow 80ms ease; }
+.cardio-chip:active { transform:translateY(3px); box-shadow:0 0 0 var(--line); }
+.cardio-chip .plus { display:grid; place-items:center; width:24px; height:24px; border-radius:50%; background:var(--spark); color:#3c3c3c; font-weight:900; }
+.cardio-chip.done { border-color:var(--sizzle); }
+.cardio-chip.done .plus { background:var(--sizzle); color:#fff; }
+.exl-create .plus { font-weight:900; margin-right:2px; }
+#exlookup .food-results { gap:8px; }
 #exl-q.nudge, .exn .nudge { animation:nudge 360ms var(--ease); }
 /* New custom exercise: name, body group chips and intensity cards, with the add button kept in reach */
 .exn:not([hidden]) { flex:1; min-height:0; display:flex; flex-direction:column; gap:0; }

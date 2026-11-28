@@ -3089,7 +3089,8 @@ async function quickAddFood(f, btn) {
   btn.disabled = true;
   try {
     const saved = await storeMealItem(item, null);
-    btn.textContent = "✓";
+    if (btn.querySelector(".plus")) btn.querySelector(".plus").textContent = "✓"; // a cardio idea chip
+    else btn.textContent = "✓";
     btn.classList.add("done");
     btn.closest(".food-result")?.classList.add("added");
     toast(`Added ${f.name} to ${MEAL_NAMES[saved.meal].toLowerCase()}`);
@@ -3574,14 +3575,18 @@ let exlTimer = null;
 let exlSeq = 0;
 let exlAddedHere = false; // quick adds stay on this page, so the screen behind needs a redraw on close
 let exlHash = "";
-let exlMode = "lift"; // or "cardio": only cardio, and every cardio exercise you do is listed up front
-let exlSuggest = null; // what the empty search shows: { title, ids, plan } from likelyWorkout()
+let exlMode = "lift"; // or "cardio": only cardio, and every cardio exercise you do is shown up front
+let exlHome = false; // opened from Home: the Mon–Sun strip shows, to pick the day's workout
+let exlDay = null; // the weekday picked in that strip (0 = Sunday), or null when a folder was picked instead
+let exlWhy = ""; // why the starting pick was made ("Your usual Saturday workout")
 let cardioIdeas = null; // the catalog's cardio, fetched once
 
-function openExerciseLookup(folderId, { mode = "lift", why = "", suggest = null } = {}) {
+function openExerciseLookup(folderId, { mode = "lift", home = false, day = null, why = "" } = {}) {
   exlFolderId = folderId;
   exlMode = mode;
-  exlSuggest = suggest;
+  exlHome = home;
+  exlDay = day;
+  exlWhy = why;
   exlAddedHere = false;
   exlHash = location.hash;
   showExerciseForm(false);
@@ -3589,11 +3594,11 @@ function openExerciseLookup(folderId, { mode = "lift", why = "", suggest = null 
   $("#exl-q").value = "";
   $("#exl-title").textContent = mode === "cardio" ? "Log cardio" : "Add exercise";
   $("#exl-q").placeholder = mode === "cardio" ? "Search cardio, like rowing" : "Search exercises, like bench press";
-  drawFolderPick(why);
   drawExerciseLookup();
   $("#exlookup").showModal();
-  // On Home there's a list to pick from, so keep the keyboard down; elsewhere it's straight to typing.
-  if (!suggest && mode !== "cardio") $("#exl-q").focus();
+  $("#exl-pick .exl-badge.on")?.scrollIntoView({ block: "nearest", inline: "center" });
+  // From Home there's something to pick, so keep the keyboard down; elsewhere it's straight to typing.
+  if (!home && mode !== "cardio") $("#exl-q").focus();
   if (mode === "cardio" && !cardioIdeas) {
     api("catalog?kind=cardio").then(({ results }) => {
       cardioIdeas = results;
@@ -3612,20 +3617,65 @@ function folderPaths() {
     for (let at = f, hops = 0; at && hops < 10; at = folders.find((x) => x.id === at.parentId), hops++) names.unshift(at.name);
     return names.join(" / ");
   };
-  return folders.map((f) => ({ id: f.id, path: path(f) })).sort((a, b) => a.path.localeCompare(b.path));
+  return folders.map((f) => ({ ...f, path: path(f) })).sort((a, b) => a.path.localeCompare(b.path));
 }
 
-function drawFolderPick(why) {
+const DAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const forMode = (x) => (exlMode === "cardio") === (x.kind === "cardio");
+
+// What someone does on a weekday: that day of their AI Coach plan first, then what they've logged on
+// that weekday in the last 9 weeks (most often first). Works for any routine, planned or not.
+function dayExercises(wd) {
+  const today = localKey(new Date());
+  const plan = activePlan()?.days.find((d) => d.weekday === wd) || null;
+  const planIds = plan ? plan.exercises.map((e) => e.exerciseId).filter((id) => exercises.some((x) => x.id === id)) : [];
+  const times = [];
+  for (const x of exercises.filter(forMode)) {
+    const days = new Set((x.recentDays || "").split(",").filter(Boolean));
+    if (x.lastDay === today) days.add(today);
+    const n = [...days].filter((d) => keyToDate(d).getDay() === wd).length;
+    if (n && !planIds.includes(x.id)) times.push([x.id, n]);
+  }
+  return { plan, ids: [...planIds, ...times.sort((a, b) => b[1] - a[1]).map(([id]) => id)] };
+}
+
+// The day strip and the folder badges above the list. The badge that's lit is where new exercises go.
+function pickerHtml(q) {
   const list = folderPaths();
-  $("#exl-where").hidden = !list.length; // nothing to pick without folders
-  $("#exl-folder").innerHTML = `<option value="">No folder</option>` +
-    list.map((f) => `<option value="${f.id}"${f.id === exlFolderId ? " selected" : ""}>${esc(f.path)}</option>`).join("");
-  $("#exl-why").textContent = why;
+  const todayWd = new Date().getDay();
+  const week = exlHome && exlMode === "lift" && !q
+    ? `<div class="exl-week" role="group" aria-label="Pick a day">${WEEK_ORDER.map((wd) => {
+        const has = dayExercises(wd).ids.length > 0;
+        return `<button type="button" class="wk${wd === exlDay ? " on" : ""}${wd === todayWd ? " today" : ""}${has ? " has" : ""}" data-pick-day="${wd}"
+          aria-pressed="${wd === exlDay}" aria-label="${DAY_LONG[wd]}${wd === todayWd ? ", today" : ""}"><b>${DAY_LONG[wd][0]}</b><i aria-hidden="true"></i></button>`;
+      }).join("")}</div>`
+    : "";
+  const count = (id) => exercises.filter((x) => x.folderId === id).length;
+  const badge = (id, name, color, title = name) => `<button type="button" class="exl-badge${id === exlFolderId ? " on" : ""}" data-pick-folder="${id ?? ""}"
+      style="--fc:${color || "var(--torch)"}" aria-pressed="${id === exlFolderId}" title="${esc(title)}"><span class="dot" aria-hidden="true"></span>${esc(name)}${id != null ? `<small>${count(id)}</small>` : ""}</button>`;
+  const badges = list.length
+    ? `<div class="exl-badges-head"><span>Add to</span>${exlWhy && !q ? `<em>${esc(exlWhy)}</em>` : ""}</div>
+      <div class="exl-badges" role="group" aria-label="Folder to add to">${list.map((f) => badge(f.id, f.name, f.color, f.path)).join("")}${badge(null, "No folder", "var(--muted)")}</div>`
+    : exlWhy && !q ? `<div class="exl-badges-head"><em>${esc(exlWhy)}</em></div>` : "";
+  return week + badges;
 }
 
-$("#exl-folder").addEventListener("change", (e) => {
-  exlFolderId = e.target.value ? Number(e.target.value) : null;
-  $("#exl-why").textContent = "";
+$("#exl-pick").addEventListener("click", (e) => {
+  const day = e.target.closest("[data-pick-day]");
+  const folder = e.target.closest("[data-pick-folder]");
+  if (day) {
+    exlDay = Number(day.dataset.pickDay);
+    const { plan, ids } = dayExercises(exlDay);
+    const home = mostCommon(ids.map((id) => exercises.find((x) => x.id === id)).filter(filedIn).map((x) => x.folderId));
+    if (home != null) exlFolderId = home;
+    exlWhy = plan ? `${plan.name} from your plan` : ids.length ? `Your usual ${DAY_LONG[exlDay]}` : "";
+  } else if (folder) {
+    exlFolderId = folder.dataset.pickFolder ? Number(folder.dataset.pickFolder) : null;
+    if (exlFolderId != null && exlHome) exlDay = null; // show that folder's exercises
+    exlWhy = "";
+  } else return;
+  drawExerciseLookup();
+  $("#exl-pick .exl-badge.on")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
 });
 
 /* Smart picks for Home. */
@@ -3689,46 +3739,84 @@ function likelyWorkout() {
   return null;
 }
 
-// Home's Add exercise: into the workout that's likely today, with its exercises listed to pick from.
+// Home's Add exercise: today picked in the day strip (or the folder that's next in a rotation),
+// with the likely folder lit so new exercises land where they belong.
 function openHomeAdd() {
   const w = likelyWorkout();
-  openExerciseLookup(w?.folderId ?? null, { why: w?.why || "", suggest: w });
+  const wd = new Date().getDay();
+  const rotation = w && !dayExercises(wd).ids.length;
+  openExerciseLookup(w?.folderId ?? null, { home: true, day: rotation ? null : wd, why: w?.why || "" });
 }
 
-// Home's Log cardio: every cardio exercise you do, plus the catalog's, and search or create.
+// Home's Log cardio: every cardio exercise you do as tiles, the catalog's as ideas, and search or create.
 function openHomeCardio() {
   const cardio = exercises.filter((x) => x.kind === "cardio");
   const folderId = mostCommon(cardio.filter(filedIn).map((x) => x.folderId)) ?? null;
-  openExerciseLookup(folderId, { mode: "cardio", why: folderId != null ? "Where your cardio is" : "" });
+  openExerciseLookup(folderId, { mode: "cardio", home: true });
 }
+
+const CARDIO_ICONS = [[/swim/i, "🏊"], [/\brow/i, "🚣"], [/bik|cycl|spin/i, "🚴"], [/rope|jump/i, "🪢"], [/stair|step/i, "🪜"],
+  [/skat/i, "⛸️"], [/box|punch|kick/i, "🥊"], [/danc|zumba/i, "💃"], [/hik|walk/i, "🚶"], [/run|jog|sprint|trail/i, "🏃"], [/ellip/i, "⚡"]];
+const cardioIcon = (name) => CARDIO_ICONS.find(([re]) => re.test(name))?.[1] || "🔥";
 
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-// With nothing typed: the likely workout's exercises (Add exercise on Home) or all your cardio (Log cardio).
-function suggestedRows(row, catalogRows) {
+const lastDoneText = (x, today = localKey(new Date())) =>
+  x.lastDay === today ? "Done today" : x.lastDay ? `Last done ${daysAgo(x.lastDay, today, true)}` : "Not logged yet";
+
+// An exercise as a card: tap it to open and log.
+function exerciseCard(x, extra = "") {
   const today = localKey(new Date());
-  const metaFor = (x) => (x.lastDay === today ? "Done today" : x.lastDay ? `Last done ${daysAgo(x.lastDay, today, true)}` : "Not logged yet");
+  const done = x.lastDay === today;
+  const color = folders.find((f) => f.id === x.folderId)?.color;
+  return `<button type="button" class="exl-card${done ? " done" : ""}" data-exl="open" data-id="${x.id}"${color ? ` style="--fc:${color}"` : ""}>
+    <span class="exl-card-icon" aria-hidden="true">${done ? "✓" : DUMBBELL_ICON}</span>
+    <span class="food-main"><span class="name">${esc(x.name)}</span><span class="meta">${esc([extra, lastDoneText(x, today)].filter(Boolean).join(" · "))}</span></span>
+    <span class="exl-card-go">Log<span aria-hidden="true"> ›</span></span>
+  </button>`;
+}
+
+// With nothing typed: the picked day's or folder's exercises (Home), or all your cardio as tiles (Log cardio).
+function suggestedRows(catalogRows) {
   if (exlMode === "cardio") {
+    const today = localKey(new Date());
     const mine = exercises.filter((x) => x.kind === "cardio").sort((a, b) => (b.lastDay || "").localeCompare(a.lastDay || "") || a.name.localeCompare(b.name));
+    const ideas = exlCatalog.filter((c) => !mine.some((x) => sameName(x.name, c.name)));
     return [
-      mine.length ? `<h4 class="exl-h">Your cardio</h4>` : `<p class="muted food-msg">No cardio yet. Pick one below, search, or create your own.</p>`,
-      ...mine.map((x) => row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none">🏃</span>`, x.name, metaFor(x))),
-      catalogRows.length ? `<h4 class="exl-h">More cardio</h4>` : "",
-      ...catalogRows,
+      mine.length
+        ? `<div class="exl-sec"><b>Your cardio</b><span>${mine.length}</span></div>
+          <div class="cardio-grid">${mine.map((x) => `<button type="button" class="cardio-tile${x.lastDay === today ? " done" : ""}" data-exl="open" data-id="${x.id}">
+            <span class="ct-icon" aria-hidden="true">${cardioIcon(x.name)}</span><b>${esc(x.name)}</b><small>${esc(lastDoneText(x, today))}</small></button>`).join("")}</div>`
+        : `<div class="exl-empty">${idleSprite("spark", { small: true, cls: "exl-empty-art" })}<p><b>No cardio yet.</b> Tap one below to add it, or search for anything.</p></div>`,
+      ideas.length
+        ? `<div class="exl-sec"><b>${mine.length ? "Try something new" : "Pick one to start"}</b></div>
+          <div class="cardio-ideas">${ideas.map((c) => `<button type="button" class="cardio-chip" data-exl="quick" data-i="${exlCatalog.indexOf(c)}" aria-label="Add ${esc(c.name)}">
+            <span aria-hidden="true">${cardioIcon(c.name)}</span>${esc(c.name)}<span class="plus" aria-hidden="true">+</span></button>`).join("")}</div>`
+        : "",
     ];
   }
-  const s = exlSuggest;
-  if (!s?.ids.length) return [];
-  const plan = (id) => s.plan?.exercises.find((e) => e.exerciseId === id);
-  return [
-    `<h4 class="exl-h">${s.plan ? "Today's plan" : "Today"} · ${esc(s.title)}</h4>`,
-    ...s.ids.map((id) => exercises.find((x) => x.id === id)).filter(Boolean).map((x) => {
-      const p = plan(x.id);
-      return row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none">${x.lastDay === today ? "✓" : "🏋️"}</span>`, x.name,
-        [p ? `${p.sets} × ${fmtReps(p)}` : "", metaFor(x)].filter(Boolean).join(" · "));
-    }),
-    `<p class="muted food-msg">Doing something else? Search for it above.</p>`,
-  ];
+  if (!exlHome) return [];
+  if (exlDay != null) {
+    const { plan, ids } = dayExercises(exlDay);
+    const isToday = exlDay === new Date().getDay();
+    const head = `<div class="exl-sec"><b>${isToday ? "Today" : DAY_LONG[exlDay]}</b><span>${plan ? `Plan · ${esc(plan.name)}` : ids.length ? "What you usually do" : ""}</span></div>`;
+    if (!ids.length) {
+      return [head, `<div class="exl-empty">${idleSprite("torch", { small: true, cls: "exl-empty-art" })}<p><b>Nothing on ${DAY_LONG[exlDay]}s yet.</b> Pick a folder above, or search for an exercise.</p></div>`];
+    }
+    const planned = (id) => plan?.exercises.find((e) => e.exerciseId === id);
+    return [head, ...ids.map((id) => {
+      const x = exercises.find((y) => y.id === id);
+      const p = planned(id);
+      return exerciseCard(x, p ? `${p.sets} × ${fmtReps(p)}` : "");
+    })];
+  }
+  if (exlFolderId != null) {
+    const f = folders.find((y) => y.id === exlFolderId);
+    const inside = exercises.filter((x) => x.folderId === exlFolderId && forMode(x));
+    return [`<div class="exl-sec"><b>${esc(f?.name || "")}</b><span>${inside.length} exercise${inside.length === 1 ? "" : "s"}</span></div>`,
+      ...(inside.length ? inside.map((x) => exerciseCard(x)) : [`<p class="muted food-msg">Nothing in here yet. Search above to add the first one.</p>`])];
+  }
+  return [];
 }
 
 // Your own matching exercises come first, so you don't make the same one twice; then the catalog.
@@ -3750,7 +3838,7 @@ function drawExerciseLookup(message = "") {
         c.name, [exlMode === "cardio" ? "" : c.muscle, c.equipment, c.level].filter(Boolean).join(" · "),
         `<button type="button" class="icon-btn food-quick" data-exl="quick" data-i="${i}" aria-label="Add ${esc(c.name)}">+</button>`);
   });
-  const suggested = q ? [] : suggestedRows(row, catalogRows);
+  const suggested = q ? [] : suggestedRows(catalogRows);
   const rows = q
     ? [...mine.map((x) => row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none">${x.kind === "cardio" ? "🏃" : "🏋️"}</span>`, x.name, "Already in your list")), ...catalogRows]
     : suggested;
@@ -3762,8 +3850,11 @@ function drawExerciseLookup(message = "") {
     : !rows.length ? `<p class="muted food-msg">No matches. Create it below.</p>`
     : "";
   const credit = shown.length ? `<p class="muted exl-credit">Exercises from <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener">free-exercise-db</a></p>` : "";
-  $("#exl-results").innerHTML = rows.join("") + tail + credit;
-  $("#exl-create").textContent = q ? `Create “${q}”` : exlMode === "cardio" ? "Create a cardio workout" : "Create a new exercise";
+  $("#exl-pick").innerHTML = pickerHtml(q);
+  $("#exl-results").innerHTML = rows.join("") + tail + (q ? credit : "");
+  const into = folders.find((f) => f.id === exlFolderId);
+  $("#exl-create").innerHTML = q ? `Create “${esc(q)}”`
+    : `<span class="plus" aria-hidden="true">+</span> ${exlMode === "cardio" ? "New cardio workout" : "New exercise"}${into ? ` in ${esc(into.name)}` : ""}`;
 }
 
 function onExerciseQuery() {
@@ -3813,7 +3904,8 @@ async function quickAddExercise(c, btn) {
   try {
     const exercise = await postExercise(catalogFields(c));
     exlAddedHere = true;
-    btn.textContent = "✓";
+    if (btn.querySelector(".plus")) btn.querySelector(".plus").textContent = "✓"; // a cardio idea chip
+    else btn.textContent = "✓";
     btn.classList.add("done");
     btn.closest(".food-result")?.classList.add("added");
     toast(`Added ${c.name}`, { action: "Open", onAction: () => {
