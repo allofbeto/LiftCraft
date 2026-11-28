@@ -21,11 +21,11 @@
 
     <section id="auth">
       <div class="tabs" role="tablist">
-        <button id="tab-signup" class="active" role="tab">Sign up</button>
-        <button id="tab-login" role="tab">Log in</button>
+        <button id="tab-login" class="active" role="tab">Log in</button>
+        <button id="tab-signup" role="tab">Sign up</button>
       </div>
 
-      <form id="signup-form" novalidate>
+      <form id="signup-form" novalidate hidden>
         <div class="row">
           <label>First name <input name="firstName" autocomplete="given-name" required></label>
           <label>Last name <input name="lastName" autocomplete="family-name" required></label>
@@ -37,7 +37,7 @@
         <button class="primary" type="submit">Create account</button>
       </form>
 
-      <form id="login-form" novalidate hidden>
+      <form id="login-form" novalidate>
         <label>Email <input name="email" type="email" autocomplete="email" required></label>
         <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
         <p class="error" role="alert"></p>
