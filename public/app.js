@@ -1869,6 +1869,7 @@ const actions = {
     location.hash = parent != null ? `#/folder/${parent}` : "#/workouts";
   },
   "new-exercise"() {
+    if (!current?.view) return openHomeAdd(); // Home: into the workout that's likely today
     openExerciseLookup(addContext().folderId); // into the current folder, else unfiled
   },
   "exercise-guide"() {
@@ -2879,11 +2880,7 @@ Object.assign(actions, {
   },
   // Spark: back to the latest cardio exercise, or find one to add.
   "home-cardio"() {
-    const cardio = exercises.filter((x) => x.kind === "cardio").sort((a, b) => (b.lastDay || "").localeCompare(a.lastDay || ""))[0];
-    if (cardio) return (location.hash = `#/exercise/${cardio.id}`);
-    openExerciseLookup(null);
-    $("#exl-q").value = "run";
-    $("#exl-q").dispatchEvent(new Event("input"));
+    openHomeCardio();
   },
   "add-food"(d) {
     openFood(d.meal);
@@ -3577,64 +3574,210 @@ let exlTimer = null;
 let exlSeq = 0;
 let exlAddedHere = false; // quick adds stay on this page, so the screen behind needs a redraw on close
 let exlHash = "";
+let exlMode = "lift"; // or "cardio": only cardio, and every cardio exercise you do is listed up front
+let exlSuggest = null; // what the empty search shows: { title, ids, plan } from likelyWorkout()
+let cardioIdeas = null; // the catalog's cardio, fetched once
 
-function openExerciseLookup(folderId) {
+function openExerciseLookup(folderId, { mode = "lift", why = "", suggest = null } = {}) {
   exlFolderId = folderId;
+  exlMode = mode;
+  exlSuggest = suggest;
   exlAddedHere = false;
   exlHash = location.hash;
   showExerciseForm(false);
-  exlCatalog = [];
+  exlCatalog = mode === "cardio" ? cardioIdeas || [] : [];
   $("#exl-q").value = "";
+  $("#exl-title").textContent = mode === "cardio" ? "Log cardio" : "Add exercise";
+  $("#exl-q").placeholder = mode === "cardio" ? "Search cardio, like rowing" : "Search exercises, like bench press";
+  drawFolderPick(why);
   drawExerciseLookup();
   $("#exlookup").showModal();
-  $("#exl-q").focus();
+  // On Home there's a list to pick from, so keep the keyboard down; elsewhere it's straight to typing.
+  if (!suggest && mode !== "cardio") $("#exl-q").focus();
+  if (mode === "cardio" && !cardioIdeas) {
+    api("catalog?kind=cardio").then(({ results }) => {
+      cardioIdeas = results;
+      if ($("#exlookup").open && exlMode === "cardio" && !$("#exl-q").value.trim()) {
+        exlCatalog = results;
+        drawExerciseLookup();
+      }
+    }).catch(() => {});
+  }
+}
+
+// Folder names with their parents, A to Z by path: "Gym / Push".
+function folderPaths() {
+  const path = (f) => {
+    const names = [];
+    for (let at = f, hops = 0; at && hops < 10; at = folders.find((x) => x.id === at.parentId), hops++) names.unshift(at.name);
+    return names.join(" / ");
+  };
+  return folders.map((f) => ({ id: f.id, path: path(f) })).sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function drawFolderPick(why) {
+  const list = folderPaths();
+  $("#exl-where").hidden = !list.length; // nothing to pick without folders
+  $("#exl-folder").innerHTML = `<option value="">No folder</option>` +
+    list.map((f) => `<option value="${f.id}"${f.id === exlFolderId ? " selected" : ""}>${esc(f.path)}</option>`).join("");
+  $("#exl-why").textContent = why;
+}
+
+$("#exl-folder").addEventListener("change", (e) => {
+  exlFolderId = e.target.value ? Number(e.target.value) : null;
+  $("#exl-why").textContent = "";
+});
+
+/* Smart picks for Home. */
+
+const mostCommon = (list) => {
+  const n = new Map();
+  for (const v of list) n.set(v, (n.get(v) || 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0];
+};
+const filedIn = (x) => x.folderId != null && folders.some((f) => f.id === x.folderId);
+
+// The workout someone is likely doing today, so a new exercise lands where it belongs:
+// 1. today's session in their AI Coach plan; 2. the folder they've already trained today;
+// 3. the folder they usually train on this weekday (2+ of the last 9); 4. the next one in a
+// rotation of folders (the one trained longest ago, of those trained twice in the last 4 weeks).
+function likelyWorkout() {
+  const now = new Date();
+  const today = localKey(now);
+  const wd = now.getDay();
+  const lifts = exercises.filter((x) => x.kind !== "cardio");
+  const inFolder = (id) => lifts.filter((x) => x.folderId === id).map((x) => x.id);
+
+  const planDay = activePlan()?.days.find((d) => d.weekday === wd);
+  if (planDay) {
+    const mine = planDay.exercises.map((e) => exercises.find((x) => x.id === e.exerciseId)).filter(Boolean);
+    return { folderId: mostCommon(mine.filter(filedIn).map((x) => x.folderId)) ?? null, why: `Today's plan: ${planDay.name}`,
+      title: planDay.name, ids: mine.map((x) => x.id), plan: planDay };
+  }
+
+  const todays = lifts.filter((x) => x.lastDay === today && filedIn(x));
+  if (todays.length) {
+    const id = mostCommon(todays.map((x) => x.folderId));
+    return { folderId: id, why: "You're training this today", title: folders.find((f) => f.id === id).name, ids: inFolder(id) };
+  }
+
+  // Which days each folder was trained, from the last 9 weeks.
+  const trained = new Map();
+  for (const x of lifts.filter(filedIn)) {
+    for (const day of (x.recentDays || "").split(",").filter(Boolean)) {
+      if (!trained.has(x.folderId)) trained.set(x.folderId, new Set());
+      trained.get(x.folderId).add(day);
+    }
+  }
+  const sameWeekday = [...trained].map(([id, days]) => [id, [...days].filter((d) => d < today && keyToDate(d).getDay() === wd).length])
+    .filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]);
+  if (sameWeekday.length) {
+    const id = sameWeekday[0][0];
+    return { folderId: id, why: `Your usual ${now.toLocaleDateString("en-US", { weekday: "long" })} workout`,
+      title: folders.find((f) => f.id === id).name, ids: inFolder(id) };
+  }
+
+  const monthAgo = new Date(now);
+  monthAgo.setDate(monthAgo.getDate() - 28);
+  const cut = localKey(monthAgo);
+  const rotation = [...trained].map(([id, days]) => [id, [...days].filter((d) => d >= cut && d < today).sort()])
+    .filter(([, days]) => days.length >= 2);
+  if (rotation.length >= 2) {
+    const [id] = rotation.sort((a, b) => a[1].at(-1).localeCompare(b[1].at(-1)))[0];
+    return { folderId: id, why: "Next up in your rotation", title: folders.find((f) => f.id === id).name, ids: inFolder(id) };
+  }
+  return null;
+}
+
+// Home's Add exercise: into the workout that's likely today, with its exercises listed to pick from.
+function openHomeAdd() {
+  const w = likelyWorkout();
+  openExerciseLookup(w?.folderId ?? null, { why: w?.why || "", suggest: w });
+}
+
+// Home's Log cardio: every cardio exercise you do, plus the catalog's, and search or create.
+function openHomeCardio() {
+  const cardio = exercises.filter((x) => x.kind === "cardio");
+  const folderId = mostCommon(cardio.filter(filedIn).map((x) => x.folderId)) ?? null;
+  openExerciseLookup(folderId, { mode: "cardio", why: folderId != null ? "Where your cardio is" : "" });
 }
 
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+// With nothing typed: the likely workout's exercises (Add exercise on Home) or all your cardio (Log cardio).
+function suggestedRows(row, catalogRows) {
+  const today = localKey(new Date());
+  const metaFor = (x) => (x.lastDay === today ? "Done today" : x.lastDay ? `Last done ${daysAgo(x.lastDay, today, true)}` : "Not logged yet");
+  if (exlMode === "cardio") {
+    const mine = exercises.filter((x) => x.kind === "cardio").sort((a, b) => (b.lastDay || "").localeCompare(a.lastDay || "") || a.name.localeCompare(b.name));
+    return [
+      mine.length ? `<h4 class="exl-h">Your cardio</h4>` : `<p class="muted food-msg">No cardio yet. Pick one below, search, or create your own.</p>`,
+      ...mine.map((x) => row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none">🏃</span>`, x.name, metaFor(x))),
+      catalogRows.length ? `<h4 class="exl-h">More cardio</h4>` : "",
+      ...catalogRows,
+    ];
+  }
+  const s = exlSuggest;
+  if (!s?.ids.length) return [];
+  const plan = (id) => s.plan?.exercises.find((e) => e.exerciseId === id);
+  return [
+    `<h4 class="exl-h">${s.plan ? "Today's plan" : "Today"} · ${esc(s.title)}</h4>`,
+    ...s.ids.map((id) => exercises.find((x) => x.id === id)).filter(Boolean).map((x) => {
+      const p = plan(x.id);
+      return row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none">${x.lastDay === today ? "✓" : "🏋️"}</span>`, x.name,
+        [p ? `${p.sets} × ${fmtReps(p)}` : "", metaFor(x)].filter(Boolean).join(" · "));
+    }),
+    `<p class="muted food-msg">Doing something else? Search for it above.</p>`,
+  ];
+}
 
 // Your own matching exercises come first, so you don't make the same one twice; then the catalog.
 function drawExerciseLookup(message = "") {
   const q = $("#exl-q").value.trim();
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const mine = words.length ? exercises.filter((x) => words.every((w) => x.name.toLowerCase().includes(w))).slice(0, 5) : [];
-  const shown = exlCatalog.filter((c) => !mine.some((x) => sameName(x.name, c.name)));
+  const pool = exlMode === "cardio" ? exercises.filter((x) => x.kind === "cardio") : exercises;
+  const mine = words.length ? pool.filter((x) => words.every((w) => x.name.toLowerCase().includes(w))).slice(0, 5) : [];
+  const shown = exlCatalog.filter((c) => !(q ? mine : pool).some((x) => sameName(x.name, c.name)));
   const row = (attrs, thumb, name, meta, quick = "") => `<div class="food-result">
       <button type="button" class="food-pick" ${attrs}>${thumb}
         <span class="food-main"><span class="name">${esc(name)}</span><span class="meta">${esc(meta)}</span></span>
       </button>${quick}
     </div>`;
-  const rows = [
-    ...mine.map((x) => row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none">🏋️</span>`, x.name, "Already in your list")),
-    ...shown.map((c) => {
+  const catalogRows = shown.map((c) => {
       const i = exlCatalog.indexOf(c);
       return row(`data-exl="preview" data-i="${i}" aria-label="About ${esc(c.name)}"`,
         c.image ? `<img class="exl-thumb" src="${esc(c.image)}" alt="" loading="lazy">` : `<span class="exl-thumb none">🏋️</span>`,
-        c.name, [c.muscle, c.equipment, c.level].filter(Boolean).join(" · "),
+        c.name, [exlMode === "cardio" ? "" : c.muscle, c.equipment, c.level].filter(Boolean).join(" · "),
         `<button type="button" class="icon-btn food-quick" data-exl="quick" data-i="${i}" aria-label="Add ${esc(c.name)}">+</button>`);
-    }),
-  ];
+  });
+  const suggested = q ? [] : suggestedRows(row, catalogRows);
+  const rows = q
+    ? [...mine.map((x) => row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none">${x.kind === "cardio" ? "🏃" : "🏋️"}</span>`, x.name, "Already in your list")), ...catalogRows]
+    : suggested;
   const tail =
     message === "searching" ? `<span class="skel skel-result"></span>`.repeat(rows.length ? 2 : 4)
     : message ? `<p class="muted food-msg">${esc(message)}</p>`
-    : !q ? `<p class="muted food-msg">Search the exercise catalog, or create your own below.</p>`
+    : !q ? (suggested.length ? "" : `<p class="muted food-msg">Search the exercise catalog, or create your own below.</p>`)
     : q.length < 2 ? `<p class="muted food-msg">Keep typing to search the catalog.</p>`
     : !rows.length ? `<p class="muted food-msg">No matches. Create it below.</p>`
     : "";
   const credit = shown.length ? `<p class="muted exl-credit">Exercises from <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener">free-exercise-db</a></p>` : "";
   $("#exl-results").innerHTML = rows.join("") + tail + credit;
-  $("#exl-create").textContent = q ? `Create “${q}”` : "Create a new exercise";
+  $("#exl-create").textContent = q ? `Create “${q}”` : exlMode === "cardio" ? "Create a cardio workout" : "Create a new exercise";
 }
 
 function onExerciseQuery() {
   const q = $("#exl-q").value.trim();
   const seq = ++exlSeq;
   clearTimeout(exlTimer);
-  exlCatalog = exlCatalog.filter((c) => q && c.name.toLowerCase().includes(q.toLowerCase())); // narrow at once while the catalog answers
+  const cardio = exlMode === "cardio";
+  if (cardio && !q) exlCatalog = cardioIdeas || [];
+  else exlCatalog = exlCatalog.filter((c) => q && c.name.toLowerCase().includes(q.toLowerCase())); // narrow at once while the catalog answers
   if (q.length < 2) return drawExerciseLookup();
   drawExerciseLookup(exlCatalog.length ? "" : "searching");
   exlTimer = setTimeout(async () => {
     try {
-      const { results } = await api(`catalog?q=${encodeURIComponent(q)}`);
+      const { results } = await api(`catalog?q=${encodeURIComponent(q)}${cardio ? "&kind=cardio" : ""}`);
       if (seq !== exlSeq) return; // a newer search is on its way
       exlCatalog = results;
       drawExerciseLookup();
@@ -3688,7 +3831,7 @@ async function quickAddExercise(c, btn) {
 const levelBars = (i) => `<span class="exn-bars" aria-hidden="true">${[0, 1, 2].map((k) => `<i${k <= i ? ` class="on"` : ""}></i>`).join("")}</span>`;
 
 function showExerciseForm(on) {
-  $("#exl-title").textContent = on ? "New exercise" : "Add exercise";
+  $("#exl-title").textContent = on ? "New exercise" : exlMode === "cardio" ? "Log cardio" : "Add exercise";
   for (const id of ["#exl-form", "#exl-results", "#exl-create"]) $(id).hidden = on;
   $("#exl-new").hidden = !on;
 }
@@ -3697,15 +3840,19 @@ function showExerciseForm(on) {
 function createTypedExercise() {
   const name = $("#exl-q").value.trim();
   const like = name && exlCatalog[0];
+  const cardio = exlMode === "cardio";
+  // From Log cardio it's cardio (full body, moderate) unless a close match says otherwise.
+  const group = like?.bodyGroup || (cardio ? "Full body" : "");
+  const intensity = like?.intensity || (cardio ? "Moderate" : "");
   $("#exn-name").value = name;
-  for (const r of document.querySelectorAll('#exl-new input[name="kind"]')) r.checked = r.value === (like?.kind || "strength");
+  for (const r of document.querySelectorAll('#exl-new input[name="kind"]')) r.checked = r.value === (cardio ? "cardio" : like?.kind || "strength");
   $("#exn-groups").innerHTML = BODY_GROUPS.map((g) =>
-    `<label class="exn-chip"><input type="radio" name="bodyGroup" value="${g}"${like?.bodyGroup === g ? " checked" : ""}><span>${g}</span></label>`).join("");
+    `<label class="exn-chip"><input type="radio" name="bodyGroup" value="${g}"${group === g ? " checked" : ""}><span>${g}</span></label>`).join("");
   $("#exn-levels").innerHTML = INTENSITIES.map(([v, about], i) =>
-    `<label class="exn-level"><input type="radio" name="intensity" value="${v}"${like?.intensity === v ? " checked" : ""}>
+    `<label class="exn-level"><input type="radio" name="intensity" value="${v}"${intensity === v ? " checked" : ""}>
       <span class="exn-level-name">${v}</span><span class="exn-level-about">${about}</span>${levelBars(i)}</label>`).join("");
   $("#exn-muscles").innerHTML = ""; // a fresh form starts from the close match's muscles, or none
-  drawNewMuscles(like?.bodyGroup, like?.targets || []);
+  drawNewMuscles(group, like?.targets || []);
   $("#exn-hint").textContent = like?.bodyGroup ? `Suggested from ${like.name}. Change them if they don't fit.` : "";
   $("#exn-hint").classList.remove("bad");
   showExerciseForm(true);

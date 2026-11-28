@@ -795,8 +795,11 @@ function rankCatalog(rawQ) {
     .sort(([a, x], [b, y]) => b - a || x.name.length - y.name.length);
 }
 
-const searchExerciseCatalog = (q) =>
-  rankCatalog(q).slice(0, 25).map(([, x]) => ({
+// kind "cardio" keeps only cardio, and lists all of it (A to Z) for a short query.
+const searchExerciseCatalog = (q, kind = "") =>
+  (kind === "cardio"
+    ? q.length < 2 ? CATALOG.filter((x) => catalogKind(x) === "cardio").map((x) => [0, x]) : rankCatalog(q).filter(([, x]) => catalogKind(x) === "cardio")
+    : rankCatalog(q)).slice(0, 25).map(([, x]) => ({
     slug: x.id,
     name: x.name,
     kind: catalogKind(x),
@@ -1123,6 +1126,7 @@ async function handleData(request, env, url, user) {
       return entry ? json({ guide: catalogGuide(entry, "linked") }) : json({ error: "Not found." }, 404);
     }
     const q = (url.searchParams.get("q") || "").trim().slice(0, 80);
+    if (url.searchParams.get("kind") === "cardio") return json({ results: searchExerciseCatalog(q, "cardio") }); // all of it when q is empty
     return json({ results: q.length < 2 ? [] : searchExerciseCatalog(q) });
   }
 
@@ -1133,9 +1137,10 @@ async function handleData(request, env, url, user) {
       env.DB.prepare(
         `SELECT x.id, x.name, x.folder_id AS folderId, x.color, x.body_group AS bodyGroup, x.intensity, x.kind,
                 (SELECT COUNT(*) FROM exercise_days d WHERE d.exercise_id = x.id) AS dayCount,
-                (SELECT MAX(day) FROM exercise_days d WHERE d.exercise_id = x.id) AS lastDay
+                (SELECT MAX(day) FROM exercise_days d WHERE d.exercise_id = x.id) AS lastDay,
+                (SELECT group_concat(day) FROM exercise_days d WHERE d.exercise_id = x.id AND d.day >= ?) AS recentDays
          FROM exercises x WHERE x.user_id = ? ORDER BY x.position, x.name COLLATE NOCASE`,
-      ).bind(user.id).all(),
+      ).bind(new Date(Date.now() - 63 * 864e5).toISOString().slice(0, 10), user.id).all(), // 9 weeks: which workout is usual on which weekday
     ]);
     return json({ folders: f.results, exercises: x.results });
   }
