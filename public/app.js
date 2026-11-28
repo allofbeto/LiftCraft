@@ -911,30 +911,33 @@ function fmtTimeDigits(d) {
   const hh = p.slice(0, -4);
   return hh ? `${Number(hh)}:${mm.padStart(2, "0")}:${ss}` : `${mm.padStart(2, "0")}:${ss}`; // mm:ss, so the shape shows
 }
-/* Two ways to type time, switched on the Time label (like mi / m / km). Both are XX:XX and fill
-   from the right; the switch picks the smallest unit:
-   "min": hours:minutes, for longer sessions (4-5 is 00:45, 1-3-0 is 01:30),
-   "sec": minutes:seconds, for short efforts (4-5 is 00:45, 3-2-1-5 is 32:15).
-   It follows the distance unit (m means sec; mi and km mean min) until switched by hand. */
+/* Two ways to type time, switched on the Time label (like mi / m / km). Both read mm:ss; the
+   switch picks which end the digits fill from:
+   "min": minutes first, for longer sessions (3-0 is 30:00, 3-0-1-5 is 30:15),
+   "sec": seconds first, timer-style, for short efforts (4-5 is 00:45, 3-2-1-5 is 32:15).
+   A typed colon works in both. It follows the distance unit (m means sec; mi and km mean min)
+   until switched by hand. */
 let timeMode = "min";
 let timeModeManual = false; // switched by hand while this exercise is open
 const autoTimeMode = (last) => (last && last.durationSec % 60 ? "sec" : distUnit === "m" ? "sec" : "min");
-const timeHint = (mode) => (mode === "min" ? "Hours:minutes. Type 45 for 00:45, or 130 for 01:30." : "Minutes:seconds. Type 45 for 00:45, or 3215 for 32:15.");
-// hh:mm from up to four digits, for min mode.
-const fmtHourDigits = (d) => (d ? `${d.slice(-4).padStart(4, "0").slice(0, 2)}:${d.slice(-4).padStart(4, "0").slice(2)}` : "");
+const timeHint = (mode) => (mode === "min" ? "Minutes first: type 30 for 30:00, or 3015 for 30:15." : "Seconds first: type 45 for 00:45, or 3215 for 32:15.");
+// Min mode, as typed: digits with a colon after the minutes ("30", "30:1", "30:15", "120:00").
+function fmtMinutesFirst(raw) {
+  const v = String(raw).replace(/[^\d:]/g, "");
+  const [m = "", ...rest] = v.split(":");
+  if (rest.length) return `${m.slice(0, 3)}:${rest.join("").slice(0, 2)}`; // their own colon
+  return m.length > 2 ? `${m.slice(0, 2)}:${m.slice(2, 4)}` : m;
+}
 const timeValue = (sec, mode) => {
-  if (mode === "min") {
-    const m = Math.round(sec / 60);
-    return `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
-  }
-  return fmtTimeDigits(timeDigits(fmtCardioTime(sec)));
+  const mm = `${pad(Math.floor(sec / 60))}:${pad(Math.round(sec % 60))}`;
+  return mode === "min" ? mm : fmtTimeDigits(timeDigits(fmtCardioTime(sec)));
 };
 
 // Seconds from the field, or null when empty. Generous: 90:00 is 90 minutes, 0:75 is 1:15.
 function parseDuration(text, mode = "sec") {
   if (mode === "min") {
-    const p = timeDigits(text).slice(-4).padStart(4, "0");
-    return Number(p.slice(0, 2)) * 3600 + Number(p.slice(2)) * 60 || null;
+    const [m = "", s = ""] = fmtMinutesFirst(text).split(":");
+    return Number(m || 0) * 60 + Number(s.padEnd(2, "0")) || null; // "30:1" is 30:10
   }
   const p = timeDigits(text).padStart(6, "0");
   const sec = Number(p.slice(0, 2)) * 3600 + Number(p.slice(2, 4)) * 60 + Number(p.slice(4));
@@ -942,7 +945,7 @@ function parseDuration(text, mode = "sec") {
 }
 // Keeps the time field formatted as digits are typed or deleted, with the cursor at the end.
 function formatTimeInput(el) {
-  el.value = el.dataset.mode === "min" ? fmtHourDigits(timeDigits(el.value)) : fmtTimeDigits(timeDigits(el.value));
+  el.value = el.dataset.mode === "min" ? fmtMinutesFirst(el.value) : fmtTimeDigits(timeDigits(el.value));
   el.setSelectionRange?.(el.value.length, el.value.length);
 }
 let distUnit = "mi"; // the distance unit in the log form
@@ -1005,11 +1008,11 @@ function cardioFormHtml() {
   const last = lastCardio(detail.sets);
   if (last?.distanceUnit && !timeModeManual) distUnit = last.distanceUnit;
   if (!timeModeManual) timeMode = autoTimeMode(last);
-  const ghost = last ? timeValue(last.durationSec, timeMode) : timeMode === "min" ? "hh:mm" : "mm:ss";
+  const ghost = last ? timeValue(last.durationSec, timeMode) : "mm:ss";
   return `<div class="log-row">
       <div class="fld"><div class="lbl">Time (<button type="button" class="unit-btn" data-act="toggle-time-mode">${timeMode}</button>)</div>
         <input class="big" name="duration" data-mode="${timeMode}" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="done"
-          aria-label="Time, ${timeMode === "min" ? "hours and minutes, hh:mm" : "minutes and seconds, mm:ss"}" placeholder="${ghost}"></div>
+          aria-label="Time, mm:ss, ${timeMode === "min" ? "minutes first" : "seconds first"}" placeholder="${ghost}"></div>
       <div class="fld"><div class="lbl">Distance (<button type="button" class="unit-btn" data-act="toggle-dist-unit">${distUnit}</button>)</div>
         <input class="big" name="distance" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done" aria-label="Distance (optional)"
           placeholder="${last?.distance ? fmtWeightNum(last.distance) : "0.0"}"></div>
@@ -1027,8 +1030,7 @@ function setTimeMode(mode) {
   timeMode = mode;
   input.dataset.mode = mode;
   input.value = sec ? timeValue(sec, mode) : "";
-  input.placeholder = mode === "min" ? "hh:mm" : "mm:ss";
-  input.setAttribute("aria-label", `Time, ${mode === "min" ? "hours and minutes, hh:mm" : "minutes and seconds, mm:ss"}`);
+  input.setAttribute("aria-label", `Time, mm:ss, ${mode === "min" ? "minutes first" : "seconds first"}`);
   form.querySelector('[data-act="toggle-time-mode"]').textContent = mode;
   $("#time-hint").textContent = timeHint(mode);
 }
