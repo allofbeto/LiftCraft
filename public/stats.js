@@ -389,7 +389,8 @@ function drawExerciseStats() {
     </header>
     ${
       summary.sets.length
-        ? `<h2 class="section">All time</h2>
+        ? `${emberStatHtml()}
+           <h2 class="section">All time</h2>
            <div class="stats">${exerciseRecordsHtml(summary)}</div>
            <h2 class="section">Over time</h2>
            <div class="tabs range-picker" role="radiogroup" aria-label="Group by">

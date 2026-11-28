@@ -108,6 +108,7 @@ async function start(u) {
   $("#tabbar").hidden = false;
   await loadLibrary();
   route();
+  blazeWelcomeBack();
 }
 
 function signedOut() {
@@ -721,6 +722,47 @@ async function renderProgress() {
   animateIn($("#pf-activity"));
 }
 
+// The Torch Squad's settings: how chatty the characters are, Sizzle's meal reminder, Blaze's weekly goal.
+function squadSettingsHtml() {
+  const s = squadSettings();
+  const seg = (act, value, label, on) =>
+    `<button role="radio" data-act="${act}" data-choice="${value}" aria-checked="${on}" class="${on ? "active" : ""}">${label}</button>`;
+  return `
+    <section class="pf-card pf-settings">
+      <div class="pf-setting">
+        <span>Reactions<small class="pf-hint">How often the squad pops up</small></span>
+        <div class="tabs theme-picker" role="radiogroup" aria-label="Squad reactions">
+          ${[["full", "Full"], ["big", "Big only"], ["off", "Off"]].map(([v, l]) => seg("squad-reactions", v, l, s.reactions === v)).join("")}
+        </div>
+      </div>
+      <div class="pf-setting">
+        <span>Meal reminder<small class="pf-hint">Sizzle checks in if nothing's logged by 3 PM</small></span>
+        <div class="tabs theme-picker" role="radiogroup" aria-label="Meal reminder">
+          ${seg("squad-meal-nudge", "off", "Off", !s.mealNudge)}${seg("squad-meal-nudge", "on", "On", s.mealNudge)}
+        </div>
+      </div>
+      <label class="pf-setting">
+        <span>Training days a week<small class="pf-hint">Blaze cheers when you hit it</small></span>
+        <select data-f="training-days" aria-label="Training days a week">
+          ${[1, 2, 3, 4, 5, 6, 7].map((n) => `<option value="${n}"${n === s.trainingDays ? " selected" : ""}>${n}</option>`).join("")}
+        </select>
+      </label>
+    </section>`;
+}
+
+async function saveSquadSettings(changes) {
+  const next = { ...squadSettings(), ...changes };
+  const before = user.squad;
+  user.squad = next; // show the change right away
+  try {
+    ({ squad: user.squad } = await api("account/settings", { method: "PUT", body: next }));
+  } catch (ex) {
+    user.squad = before;
+    toast(ex.message, { error: true });
+  }
+  if (current?.view === "profile") renderProfile();
+}
+
 // Profile: who's signed in, appearance and logging out.
 function renderProfile() {
   const initials = ((user.firstName[0] || "") + (user.lastName[0] || "")).toUpperCase();
@@ -744,6 +786,8 @@ function renderProfile() {
       </div>
       <button class="pf-setting pf-link" data-go="#/progress/nutrition"><span>Nutrition plan and targets</span><span class="item-chev">${CHEVRON}</span></button>
     </section>
+    <h2 class="section">Torch Squad</h2>
+    ${squadSettingsHtml()}
     <h2 class="section">Your data</h2>
     <section class="pf-card pf-settings">
       <a class="pf-setting pf-link" href="/api/account/export" download><span>Download my data</span><span class="item-chev">${CHEVRON}</span></a>
@@ -768,7 +812,7 @@ async function renderExercise(id) {
   } catch {
     return (location.hash = "#/workouts");
   }
-  preloadCheer(); // the PR celebration's art, so it's ready before the first set
+  preloadSquad("torch/pr", "torch/typo"); // Torch's art, so it's ready before the first set
   if (current?.view !== "exercise" || current.id !== id) return; // navigated away while loading
   const now = new Date();
   selDay = localKey(now);
@@ -1276,6 +1320,7 @@ app.addEventListener("input", (e) => {
 });
 
 app.addEventListener("change", (e) => {
+  if (e.target.dataset.f === "training-days") return saveSquadSettings({ trainingDays: Number(e.target.value) });
   // `change` on an input only fires when its value was modified since focus,
   // so this is exactly "reps box touched, then clicked/tabbed out" → log it.
   if (e.target.name === "reps" || e.target.name === "repsR") return commitSet(false);
@@ -1305,8 +1350,10 @@ app.addEventListener("change", (e) => {
 // after being touched. One guarded path serves all three so nothing double-logs.
 let committing = false;
 
-async function commitSet(explicit) {
-  if (committing) return;
+let typoAsking = false; // Torch's "did you mean" is waiting for an answer
+
+async function commitSet(explicit, { skipTypo = false } = {}) {
+  if (committing || typoAsking) return;
   const form = $("#log-form");
   if (!form) return;
   const err = form.querySelector(".error");
@@ -1342,14 +1389,35 @@ async function commitSet(explicit) {
     }
     repsPart = { reps: Number(reps) };
   }
+  // Heaviest set before this one, to spot a likely typo now and a new personal best once it's saved.
+  const previousBest = weight !== "" ? heaviestLogged(detail) : null;
+  const fix = skipTypo ? null : likelyTypo(previousBest, weight, unit);
+  if (fix !== null) {
+    // Torch asks before saving, once: leaving the reps box and tapping Save both try to save.
+    // The reps stay in the form either way.
+    typoAsking = true;
+    squadSmall({
+      moment: "torch/typo",
+      vars: { fix: fmtW(fix, unit) },
+      essential: true,
+      onClose: () => (typoAsking = false),
+      actions: [
+        { label: `Use ${fmtW(fix, unit)}`, primary: true, run: () => { form.weight.value = fix; commitSet(true, { skipTypo: true }); } },
+        { label: `Keep ${fmtW(weight, unit)}`, run: () => { form.weight.value = weight; commitSet(true, { skipTypo: true }); } },
+      ],
+    });
+    return;
+  }
+
   committing = true;
   lastWeight = weight; // carry the weight into the next set
 
   const body = { day: selDay, loggedAt: nowStamp(selDay), weight, unit, ...repsPart };
-  // Heaviest set before this one, to spot a new personal best once it's saved.
-  const previousBest = weight !== "" ? heaviestLogged(detail) : null;
   const exerciseName = detail.exercise.name;
   const exerciseId = detail.exercise.id;
+  // The first set anywhere today, for Blaze's streak and weekly goal.
+  const today = localKey(new Date());
+  const firstToday = selDay === today && !exercises.some((x) => x.lastDay === today);
 
   try {
     const { set } = await api(`exercises/${exerciseId}/sets`, { body });
@@ -1361,10 +1429,11 @@ async function commitSet(explicit) {
     $(".sets-list .set-row")?.classList.add("just-logged");
     $(".save-btn")?.classList.add("logged");
     if (isWeightPR(previousBest, weight, unit)) {
-      celebrateWeightPR({ weight, unit, previous: previousBest, exerciseName });
+      if (!celebrateWeightPR({ weight, unit, previous: previousBest, exerciseName })) burstFrom($(".save-btn"));
     } else {
       burstFrom($(".save-btn"));
     }
+    if (firstToday) blazeAfterFirstSetToday();
   } catch (ex) {
     err.textContent = ex.message;
   } finally {
@@ -1472,6 +1541,15 @@ const actions = {
         drawExercise();
       },
     });
+  },
+  "squad-reactions"(d) {
+    return saveSquadSettings({ reactions: d.choice });
+  },
+  "squad-meal-nudge"(d) {
+    return saveSquadSettings({ mealNudge: d.choice === "on" });
+  },
+  "ember-stats-seen"(d, btn) {
+    emberStatsSeen(btn);
   },
   "delete-account"() {
     const dlg = $("#delete-account");
@@ -2154,6 +2232,7 @@ function sudokuSolved() {
     sudokuSaveStats();
   }
   sudokuStatus(`Solved in ${fmtClock(sudoku.timeMs || 0)}! +${points} points${newBest ? " · New top score!" : ""} 🎉`);
+  squadSmall({ moment: "ember/puzzle" });
   drawSudokuScores();
   drawSudokuTimer();
   for (const id of ["#sudoku-score", "#sudoku-solved", ...(newBest ? ["#sudoku-best"] : [])]) {
@@ -2387,7 +2466,7 @@ function drawMeals(motion = "flip", dir = 0) {
   ensureMealShell();
   showMealDay();
   const sections = $("#meal-sections");
-  const update = () => (sections.innerHTML = mealSectionsHtml());
+  const update = () => (sections.innerHTML = sizzleNudgeHtml(mealDay, mealItems) + mealSectionsHtml());
   if (motion === "flip") flip(sections, "[data-flip]", update);
   else {
     update();
@@ -3187,7 +3266,9 @@ async function storeMealItem(item, editing) {
   const onStats = current?.view === "meals" && current.stats;
   const day = mealLogShown() ? mealDay : localKey(new Date()); // Stats and Recipes have no day of their own, so food added there is today's
   const body = { ...item, day, meal: foodMeal };
+  const shownBefore = mealLogShown() && mealDay === day ? [...mealItems] : null;
   const { item: saved } = await (editing ? api(`meals/${editing.id}`, { method: "PUT", body }) : api("meals", { body }));
+  if (!editing && shownBefore) sizzleAfterFood(shownBefore, { ...saved, day });
   if (mealLogShown() && mealDay === day) {
     setMealItems(editing ? mealItems.map((it) => (it.id === editing.id ? saved : it)) : [...mealItems, saved], day);
     drawMeals();

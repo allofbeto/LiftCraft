@@ -1093,33 +1093,54 @@ body.viewing-as { padding-top:calc(max(16px, env(safe-area-inset-top)) + 44px); 
 .mp-set h5 { margin:0 0 6px; font-size:11px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
 .exd-muscles .exd-auto { margin:0 0 10px; }
 
-/* Weight-PR celebration (public/cheer.js): a card rises from the bottom and the mascot slides in,
-   winks, gives a thumbs up and settles back to arms crossed, standing on the card's top edge.
-   The sprite is a 64-frame strip (194 x 128 per frame, from scripts/build-cheer-sprite.py),
-   stepped through with background-position at 24 fps. It's shown at its own size: the art is
-   small, and blowing it up only makes it blurrier. */
+/* Torch Squad (public/squad.js).
+   Big moments: a card rises from the bottom with the character standing on its top edge, bouncing in.
+   The character comes first in the stage, so the card (drawn after) covers the tips of its feet. */
 #cheer { width:100%; max-width:none; height:100%; max-height:none; margin:0; padding:0 16px; border:0; border-radius:0;
   background:transparent; display:flex; align-items:flex-end; justify-content:center; overflow:visible; }
 #cheer:not([open]) { display:none; }
 #cheer::backdrop { background:rgb(8 2 12 / .62); }
-/* The stage rises as one piece. The mascot comes first in it, so the card (drawn after) covers
-   the tip of his torch, which the art cuts off flat. */
-.cheer-stage { position:relative; width:min(100%, 420px); margin:118px 0 max(20px, env(safe-area-inset-bottom));
-  animation:cheer-rise .5s cubic-bezier(.2,1.35,.4,1) both; }
-.cheer-card { position:relative; padding:24px 22px 20px; border:1px solid var(--line); border-radius:24px;
+.cheer-stage { position:relative; width:min(100%, 420px); margin:170px 0 max(20px, env(safe-area-inset-bottom)); }
+.cheer-stage.in { animation:cheer-rise .5s cubic-bezier(.2,1.35,.4,1) both; }
+.cheer-card { position:relative; padding:22px 22px 20px; border:1px solid var(--line); border-radius:24px;
   background:var(--card); text-align:center; display:grid; gap:6px; }
-.cheer-sprite { position:absolute; left:50%; bottom:calc(100% - 12px); width:194px; aspect-ratio:194 / 128; translate:-50% 0;
-  background:url(/brand/mascot-cheer.webp) 0 0 / 6400% 100% no-repeat; }
-.cheer-sprite.play { animation:cheer-frames 2.67s steps(64, jump-none) 1 both; }
+.cheer-art { position:absolute; left:50%; bottom:calc(100% - 14px); width:190px; height:190px; translate:-50% 0; transform-origin:50% 100%; }
+.cheer-art.in { animation:squad-bounce .7s cubic-bezier(.3,1.6,.5,1) .12s both; }
 #cheer h2 { margin:0; font-size:26px; font-weight:800; letter-spacing:-.4px; color:var(--accent); }
 .cheer-weight { margin:0; font-size:40px; font-weight:800; line-height:1.1; font-variant-numeric:tabular-nums; }
-.cheer-sub { margin:0 0 12px; color:var(--muted); font-size:15px; }
+.cheer-sub { margin:0; color:var(--muted); font-size:15px; }
+.cheer-line { margin:6px 0 12px; font-size:15px; font-weight:600; font-style:italic; }
 .cheer-btn { width:100%; min-height:52px; font-size:17px; border-radius:14px; }
-@keyframes cheer-frames { from { background-position:0% 0; } to { background-position:100% 0; } }
 @keyframes cheer-rise { from { transform:translateY(110%); } }
+@keyframes squad-bounce { 0% { transform:translateY(40px) scale(.6); opacity:0; } 60% { transform:translateY(-10px) scale(1.06); opacity:1; } 100% { transform:none; } }
+
+/* Small moments: a chip with the character's face and one line, above the tab bar (and above dialogs). */
+#squad-chip { position:fixed; inset:auto 16px calc(84px + env(safe-area-inset-bottom)) 16px; z-index:95; display:none; width:auto; max-width:460px;
+  margin:0 auto; padding:8px 14px 8px 8px; align-items:center; gap:10px; color:var(--text); background:var(--card);
+  border:1px solid var(--line); border-radius:18px; box-shadow:0 12px 32px rgba(0,0,0,.4); cursor:pointer; }
+#squad-chip.open { display:flex; animation:chip-in .35s cubic-bezier(.3,1.4,.5,1); }
+#squad-chip > img { flex:none; width:60px; height:60px; margin-top:-22px; filter:drop-shadow(0 4px 6px rgba(0,0,0,.25)); }
+.squad-chip-text { min-width:0; flex:1; }
+.squad-chip-text strong { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--accent); }
+.squad-chip-text p { margin:1px 0 0; font-size:15px; font-weight:600; }
+.squad-chip-actions { display:flex; gap:8px; margin-top:8px; }
+.squad-chip-actions button { flex:1; min-height:40px; padding:6px 10px; border-radius:10px; font-size:14px; }
+@keyframes chip-in { from { opacity:0; transform:translateY(16px) scale(.96); } }
+
+/* Ambient: a character inside a page (Sizzle on Meals, Ember on the stats). */
+.squad-ambient { display:flex; align-items:center; gap:12px; margin:0 0 14px; padding:10px 14px 10px 8px; border:1px solid var(--line);
+  border-radius:16px; background:var(--card); }
+.squad-ambient img { flex:none; width:64px; height:64px; }
+.squad-ambient strong { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--accent); }
+.squad-ambient p { margin:2px 0 0; font-size:14px; }
+.squad-ambient .link { padding:4px 0 0; min-height:0; }
+.pf-hint { display:block; font-size:12px; font-weight:400; color:var(--muted); }
+.pf-setting select { width:auto; min-height:40px; padding:6px 10px; }
+label.pf-setting { display:flex; color:var(--text); font-size:inherit; }
+.pf-setting .theme-picker button { white-space:nowrap; }
+
 @media (prefers-reduced-motion: reduce) {
-  .cheer-stage { animation:none; }
-  .cheer-sprite.play { animation:none; background-position:calc(43 / 63 * 100%) 0; } /* frame 44: the thumbs up */
+  .cheer-stage.in, .cheer-art.in, #squad-chip.open { animation:none; }
 }
 
 /* Logged sets: newest first under the log form. Tap a set to change its weight or reps. */

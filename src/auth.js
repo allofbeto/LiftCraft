@@ -63,7 +63,8 @@ export async function currentUser(request, env, ctx, token = getCookie(request, 
   const tokenHash = await sha256(token);
   const now = Date.now();
   const row = await env.DB.prepare(
-    `SELECT u.id, u.public_id, u.email, u.first_name, u.last_name, u.role, u.status, s.impersonator_id, s.last_seen_at
+    `SELECT u.id, u.public_id, u.email, u.first_name, u.last_name, u.role, u.status,
+            u.squad_reactions, u.squad_meal_nudge, u.training_days, s.impersonator_id, s.last_seen_at
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`,
   )
@@ -87,9 +88,17 @@ export async function currentUser(request, env, ctx, token = getCookie(request, 
     firstName: row.first_name,
     lastName: row.last_name,
     role: row.role,
+    squad: squadSettings(row),
     impersonatorId: row.impersonator_id,
   };
 }
+
+// The Torch Squad settings stored on the users row.
+export const squadSettings = (row) => ({
+  reactions: row.squad_reactions || "full",
+  mealNudge: !!row.squad_meal_nudge,
+  trainingDays: row.training_days || 3,
+});
 
 // What the browser gets to know about an account.
 export const publicUser = (u) => ({
@@ -98,6 +107,7 @@ export const publicUser = (u) => ({
   firstName: u.firstName ?? u.first_name,
   lastName: u.lastName ?? u.last_name,
   role: u.role,
+  squad: u.squad ?? squadSettings(u),
 });
 
 /* ---------- validation ---------- */
@@ -176,7 +186,7 @@ async function signup(request, env, url, ctx) {
   const { cookie: c } = await createSession(env, request, result.meta.last_row_id);
   await queueEmail(env, ctx, { to: email, template: "welcome", data: { firstName, appUrl: appUrl(env, url) } })
     .catch((e) => console.error("welcome email:", e)); // the account exists either way
-  return json({ user: { id: publicId, email, firstName, lastName, role: "user" } }, 201, { "set-cookie": c });
+  return json({ user: { id: publicId, email, firstName, lastName, role: "user", squad: squadSettings({}) } }, 201, { "set-cookie": c });
 }
 
 const LOGIN_WINDOW = 15 * MINUTE;

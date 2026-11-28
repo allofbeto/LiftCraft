@@ -125,5 +125,19 @@ export async function handleAccount(request, env, url, ctx, user) {
     return jsonWithCookies({ ok: true }, ["session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"]);
   }
 
+  // Torch Squad settings: how chatty the characters are, Sizzle's meal reminder, Blaze's weekly goal.
+  if (route === "PUT /api/account/settings") {
+    const body = await request.json().catch(() => ({}));
+    const reactions = ["full", "big", "off"].includes(body.reactions) ? body.reactions : null;
+    const days = Number(body.trainingDays);
+    if (!reactions || typeof body.mealNudge !== "boolean" || !Number.isInteger(days) || days < 1 || days > 7) {
+      return json({ error: "Those settings aren't valid." }, 400);
+    }
+    await env.DB.prepare("UPDATE users SET squad_reactions = ?, squad_meal_nudge = ?, training_days = ? WHERE id = ?")
+      .bind(reactions, body.mealNudge ? 1 : 0, days, user.id)
+      .run();
+    return json({ squad: { reactions, mealNudge: body.mealNudge, trainingDays: days } });
+  }
+
   return json({ error: "Not found." }, 404);
 }

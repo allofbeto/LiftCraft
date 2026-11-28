@@ -190,16 +190,21 @@
   </dialog>
   <dialog id="cheer" aria-labelledby="cheer-title">
     <div class="cheer-stage">
-      <div class="cheer-sprite" aria-hidden="true"></div>
+      <img class="cheer-art" width="512" height="512" alt="">
       <div class="cheer-card">
-        <h2 id="cheer-title">New personal best!</h2>
+        <h2 id="cheer-title"></h2>
         <p class="cheer-weight"></p>
         <p class="cheer-sub"></p>
+        <p class="cheer-line"></p>
         <button type="button" class="primary cheer-btn">Keep going</button>
       </div>
     </div>
   </dialog>
   <div id="viewas-banner" role="status" hidden><span></span><button type="button" id="viewas-exit">Exit</button></div>
+  <div id="squad-chip" popover="manual" role="status" aria-live="polite">
+    <img width="96" height="96" alt="">
+    <div class="squad-chip-text"><strong></strong><p></p><div class="squad-chip-actions" hidden></div></div>
+  </div>
   <div id="toast" popover="manual" role="status" aria-live="polite"></div>
   <script src="/motion.js"></script>
   <script src="/charts.js"></script>
@@ -208,7 +213,7 @@
   <script src="/body.js"></script>
   <script src="/plan-math.js"></script>
   <script src="/planner.js"></script>
-  <script src="/cheer.js"></script>
+  <script src="/squad.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
