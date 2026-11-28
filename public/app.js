@@ -909,7 +909,7 @@ function fmtTimeDigits(d) {
   const ss = p.slice(-2);
   const mm = p.slice(-4, -2);
   const hh = p.slice(0, -4);
-  return hh ? `${Number(hh)}:${mm.padStart(2, "0")}:${ss}` : `${Number(mm)}:${ss}`;
+  return hh ? `${Number(hh)}:${mm.padStart(2, "0")}:${ss}` : `${mm.padStart(2, "0")}:${ss}`; // mm:ss, so the shape shows
 }
 /* Two ways to type time, switched on the Time label (like mi / m / km):
    "min": whole minutes, for longer sessions (3-0 is 30 minutes),
@@ -918,8 +918,8 @@ function fmtTimeDigits(d) {
 let timeMode = "min";
 let timeModeManual = false; // switched by hand while this exercise is open
 const autoTimeMode = (last) => (last && last.durationSec % 60 ? "sec" : distUnit === "m" ? "sec" : "min");
-const timeHint = (mode) => (mode === "min" ? "Whole minutes, like 30. Switch to sec for minutes and seconds." : "Type digits, like 315 for 3:15.");
-const timeValue = (sec, mode) => (mode === "min" ? String(Math.round(sec / 60)) : fmtCardioTime(sec));
+const timeHint = (mode) => (mode === "min" ? "Whole minutes, like 30. Type a colon or switch to sec for minutes and seconds." : "Type 3215 for 32:15, or 45 for 00:45.");
+const timeValue = (sec, mode) => (mode === "min" ? String(Math.round(sec / 60)) : fmtTimeDigits(timeDigits(fmtCardioTime(sec))));
 
 // Seconds from the field, or null when empty. Generous: 90:00 is 90 minutes, 0:75 is 1:15.
 function parseDuration(text, mode = "sec") {
@@ -930,6 +930,14 @@ function parseDuration(text, mode = "sec") {
 }
 // Keeps the time field formatted as digits are typed or deleted, with the cursor at the end.
 function formatTimeInput(el) {
+  // A colon typed in min mode means minutes and seconds: switch to sec and carry on typing.
+  if (el.dataset.mode === "min" && el.value.includes(":") && el.form?.id === "log-form") {
+    timeModeManual = true;
+    const digits = timeDigits(el.value);
+    setTimeMode("sec");
+    el.value = fmtTimeDigits(digits);
+    return el.setSelectionRange?.(el.value.length, el.value.length);
+  }
   el.value = el.dataset.mode === "min" ? timeDigits(el.value).slice(-4) : fmtTimeDigits(timeDigits(el.value));
   el.setSelectionRange?.(el.value.length, el.value.length);
 }
@@ -994,11 +1002,11 @@ function cardioFormHtml() {
   const last = lastCardio(detail.sets);
   if (last?.distanceUnit && !timeModeManual) distUnit = last.distanceUnit;
   if (!timeModeManual) timeMode = autoTimeMode(last);
-  const ghost = last ? (timeMode === "min" && last.durationSec % 60 ? fmtCardioTime(last.durationSec) : timeValue(last.durationSec, timeMode)) : timeMode === "min" ? "0" : "0:00";
+  const ghost = last ? (timeMode === "min" && last.durationSec % 60 ? fmtCardioTime(last.durationSec) : timeValue(last.durationSec, timeMode)) : timeMode === "min" ? "0" : "00:00";
   return `<div class="log-row">
       <div class="fld"><div class="lbl">Time (<button type="button" class="unit-btn" data-act="toggle-time-mode">${timeMode}</button>)</div>
         <input class="big" name="duration" data-mode="${timeMode}" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="done"
-          aria-label="Time, in ${timeMode === "min" ? "whole minutes" : "minutes and seconds"}" placeholder="${ghost}"></div>
+          aria-label="Time, in ${timeMode === "min" ? "whole minutes" : "minutes and seconds, mm:ss"}" placeholder="${ghost}"></div>
       <div class="fld"><div class="lbl">Distance (<button type="button" class="unit-btn" data-act="toggle-dist-unit">${distUnit}</button>)</div>
         <input class="big" name="distance" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done" aria-label="Distance (optional)"
           placeholder="${last?.distance ? fmtWeightNum(last.distance) : "0.0"}"></div>
@@ -1019,7 +1027,7 @@ function setTimeMode(mode) {
   timeMode = mode;
   input.dataset.mode = mode;
   input.value = sec ? timeValue(sec, mode) : "";
-  input.placeholder = mode === "min" ? "0" : "0:00";
+  input.placeholder = mode === "min" ? "0" : "00:00";
   input.setAttribute("aria-label", `Time, in ${mode === "min" ? "whole minutes" : "minutes and seconds"}`);
   form.querySelector('[data-act="toggle-time-mode"]').textContent = mode;
   $("#time-hint").textContent = timeHint(mode);
