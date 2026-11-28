@@ -245,11 +245,16 @@ function drawRest() {
         <button type="button" class="link" data-sess="list">Pick another</button>
       </div>`;
   }
+  // Ember's brain break, for people who said yes in the squad chat: a puzzle while the clock runs.
+  const ember = coachProfile?.brainBreaks && !r.up
+    ? `<button type="button" class="rest-ember" data-sess="puzzle"><img src="/squad/ember-curious.webp" width="32" height="32" alt=""><span>Brain break while you rest</span></button>`
+    : "";
   restDialog().innerHTML = `
     <div class="rest-card${r.up ? " up" : ""}">
       <button type="button" class="rest-hide" data-sess="hide" aria-label="Hide, keep the timer going">Hide</button>
       <div class="rest-head">${idleSprite("blaze", { small: true, cls: "rest-art" })}${ring}</div>
       ${body}
+      ${ember}
     </div>`;
 }
 
@@ -372,6 +377,8 @@ document.addEventListener("click", async (ev) => {
     const item = sessItem(id);
     if (item && item.state !== "done") item.state = "todo"; // brought back from later or skipped
     goToItem(id);
+  } else if (act === "puzzle") {
+    openSudoku(); // opens above the rest screen; the countdown keeps going
   } else if (act === "hide") {
     closeRest(false); // the countdown keeps going in the bar
   } else if (act === "back-rest") {

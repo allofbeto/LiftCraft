@@ -386,19 +386,103 @@ async function buildPlan(env, a, catalog, own) {
   };
 }
 
+/* ---------- the chat's profile, and plans made by hand ---------- */
+
+const CARDIO_KINDS = ["run", "walk", "bike", "row", "swim", "yoga", "climb", "skate", "box", "dance", "hike", "flame"];
+function cleanProfile(b) {
+  const minutes = Math.round(Number(b?.cardioGoalMin) || 0);
+  return {
+    goal: GOALS.includes(b?.goal) ? b.goal : "",
+    experience: EXPERIENCE.includes(b?.experience) ? b.experience : "",
+    cardioGoalMin: minutes > 0 && minutes <= 1200 ? minutes : 0,
+    cardioKinds: Array.isArray(b?.cardioKinds) ? [...new Set(b.cardioKinds)].filter((k) => CARDIO_KINDS.includes(k)) : [],
+    brainBreaks: b?.brainBreaks === true,
+    planLater: b?.planLater === true, // chatted, but wants the training plan built another time
+    updatedAt: Date.now(),
+  };
+}
+
+// Checks a hand-made plan: 1 to 7 days on different weekdays, each with 1 to 15 of their own exercises.
+async function manualPlan(env, userId, m) {
+  const goal = GOALS.includes(m?.goal) ? m.goal : "maintain";
+  const days = Array.isArray(m?.days) ? m.days : [];
+  if (!days.length || days.length > 7) return { error: "Pick at least one day." };
+  const { results } = await env.DB.prepare("SELECT id, name FROM exercises WHERE user_id = ?").bind(userId).all();
+  const mine = new Map(results.map((x) => [x.id, x.name]));
+  const seen = new Set();
+  const int = (v, lo, hi, d) => {
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
+  };
+  const out = [];
+  for (const d of days) {
+    const weekday = Number(d.weekday);
+    if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6 || seen.has(weekday)) return { error: "Each day can only be used once." };
+    seen.add(weekday);
+    const list = (Array.isArray(d.exercises) ? d.exercises : []).filter((e) => mine.has(Number(e.exerciseId))).slice(0, 15);
+    if (!list.length) return { error: "Add at least one exercise to every day." };
+    out.push({
+      weekday,
+      name: String(d.name || "").replace(/\s+/g, " ").trim().slice(0, 40) || "Workout",
+      exercises: list.map((e) => {
+        const low = int(e.repsLow, 1, 50, 8);
+        return { ref: `own:${Number(e.exerciseId)}`, exerciseId: Number(e.exerciseId), name: mine.get(Number(e.exerciseId)),
+          sets: int(e.sets, 1, 10, 3), repsLow: low, repsHigh: Math.max(low, int(e.repsHigh, 1, 50, low)), restSec: int(e.restSec, 0, 600, 90), tip: "" };
+      }),
+    });
+  }
+  out.sort((a, b) => ((a.weekday + 6) % 7) - ((b.weekday + 6) % 7));
+  return {
+    answers: { goal, manual: true, weekdays: out.map((d) => d.weekday) },
+    plan: { split: "manual", splitName: "Your own plan", summary: String(m.summary || "").slice(0, 200) || "Built by you.", days: out },
+  };
+}
+
 /* ---------- routes ---------- */
 
 const planRow = (r) => r && { id: r.id, status: r.status, source: r.source, answers: JSON.parse(r.answers), ...JSON.parse(r.plan), createdAt: r.created_at, startedAt: r.started_at };
 
 // /api/coach and /api/coach/plans[/:id[/start]]. deps.createFromCatalog(env, userId, folderId, entry)
 // adds a catalog exercise to the lifter's library and returns its id.
-export async function handleCoach(request, env, user, { method, id, sub, body, catalog, createFromCatalog }) {
-  // The plan the app follows, or the newest one built but not started.
+export async function handleCoach(request, env, user, { method, id, sub, section, url, body, catalog, createFromCatalog }) {
+  // The squad chat's answers, kept even when the plan is built later (or never).
+  if (section === "profile" && method === "PUT") {
+    const profile = cleanProfile(body);
+    await env.DB.prepare("UPDATE users SET coach_profile = ? WHERE id = ?").bind(JSON.stringify(profile), user.id).run();
+    return json({ profile });
+  }
+  // Cardio minutes from the given Monday on, for Spark's weekly target.
+  if (section === "cardio" && method === "GET") {
+    const week = url.searchParams.get("week") || "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(week)) return json({ error: "Bad week." }, 400);
+    const r = await env.DB.prepare("SELECT COALESCE(SUM(duration_sec), 0) AS sec FROM sets WHERE user_id = ? AND day >= ? AND duration_sec IS NOT NULL")
+      .bind(user.id, week).first();
+    return json({ minutes: Math.round(r.sec / 60) });
+  }
+  if (section) return json({ error: "Not found." }, 404);
+
+  // The plan the app follows, or the newest one built but not started, and the chat's answers.
   if (method === "GET" && !id) {
+    const [r, u] = await Promise.all([
+      env.DB.prepare(
+        "SELECT * FROM coach_plans WHERE user_id = ? AND status IN ('draft', 'active') ORDER BY status = 'active' DESC, created_at DESC LIMIT 1",
+      ).bind(user.id).first(),
+      env.DB.prepare("SELECT coach_profile FROM users WHERE id = ?").bind(user.id).first(),
+    ]);
+    let profile = {};
+    try { profile = JSON.parse(u?.coach_profile || "{}"); } catch { /* start over */ }
+    return json({ plan: planRow(r) || null, profile });
+  }
+
+  // A plan someone put together themselves: their days, their exercises, their sets, reps and rest.
+  if (method === "POST" && !id && body?.manual) {
+    const { plan, answers, error } = await manualPlan(env, user.id, body.manual);
+    if (error) return json({ error }, 400);
+    await env.DB.prepare("DELETE FROM coach_plans WHERE user_id = ? AND status = 'draft'").bind(user.id).run();
     const r = await env.DB.prepare(
-      "SELECT * FROM coach_plans WHERE user_id = ? AND status IN ('draft', 'active') ORDER BY status = 'active' DESC, created_at DESC LIMIT 1",
-    ).bind(user.id).first();
-    return json({ plan: planRow(r) || null });
+      "INSERT INTO coach_plans (user_id, status, answers, plan, source, created_at) VALUES (?, 'draft', ?, ?, 'manual', ?) RETURNING *",
+    ).bind(user.id, JSON.stringify(answers), JSON.stringify(plan), Date.now()).first();
+    return json({ plan: planRow(r) }, 201);
   }
 
   if (method === "POST" && !id) {

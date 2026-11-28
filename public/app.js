@@ -124,6 +124,9 @@ function signedOut() {
   resetPlan();
   coachPlan = undefined;
   coachChat = null;
+  coachProfile = {};
+  cardioWeek = null;
+  diy = null;
   game = null;
   session = null;
   waterDay = null;
@@ -413,6 +416,7 @@ function renderHome() {
       ? `<button class="duo-btn duo-btn-go duo-continue" data-go="#/exercise/${last.id}"><span class="k">Continue</span><span class="v">${esc(last.name)}</span></button>`
       : `<button class="duo-btn duo-btn-go duo-continue" data-act="new-exercise"><span class="v">Start your first workout</span></button>`}
     ${homeTodayHtml()}
+    ${cardioWeekHtml()}
     <div class="duo-tiles">
       ${tile("new-exercise", "torch", "Add exercise")}
       ${tile("home-food", "sizzle", "Log food")}
@@ -430,6 +434,7 @@ function renderHome() {
     ${recent.length
       ? `<div class="duo-list">${recent.slice(0, 4).map(duoRow).join("")}</div>`
       : `<div class="duo-empty"><img src="/squad/torch-confused.webp" width="120" height="120" alt=""><p>No workouts yet. Add an exercise and log a set, and it shows up here.</p></div>`}`;
+  loadCardioWeek(); // Spark's weekly cardio card
   loadProgress().then((p) => {
     if (current?.view || !$("#home-kpis")) return; // left Home meanwhile
     const stat = (cls, n, label) => `<div class="duo-stat ${cls}"><span class="n">${n}</span><span class="l">${label}</span></div>`;

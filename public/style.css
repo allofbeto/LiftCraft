@@ -1749,3 +1749,54 @@ body > .card .logo { margin-bottom:22px; }
 .finish-stats div { display:grid; padding:10px 4px; border-radius:14px; background:color-mix(in srgb, var(--torch) 12%, var(--card)); }
 .finish-stats b { font-size:26px; font-weight:900; }
 .finish-stats small { font-size:12px; font-weight:700; color:var(--muted); }
+
+/* Squad chat additions, the do-it-yourself builder, Spark's weekly card and Ember on the rest screen */
+.coach-title img + img { margin-left:-8px; }
+.coach-chips.kinds { display:grid; grid-template-columns:repeat(auto-fill, minmax(92px, 1fr)); gap:8px; }
+.coach-chip.art { display:grid; justify-items:center; gap:2px; padding:8px 6px; }
+.coach-chip.art img { width:40px; height:40px; }
+.coach-promo { position:relative; }
+.coach-promo-x { position:absolute; top:6px; right:8px; border:0; background:none; color:var(--muted); font-size:14px; cursor:pointer; padding:6px; }
+.coach-promo-art .idle-sprite + .idle-sprite { margin-left:-16px; }
+.diy-goals { display:flex; flex-wrap:wrap; gap:8px; margin:4px 0 12px; }
+.diy-goal { padding:8px 14px; border-radius:999px; border:2px solid var(--line); background:var(--card); box-shadow:0 3px 0 var(--line); color:var(--text); font-weight:800; font-size:14px; cursor:pointer; }
+.diy-goal.on { background:var(--blaze); border-color:var(--blaze-edge); box-shadow:0 3px 0 var(--blaze-edge); color:#fff; }
+.diy-tip { display:flex; gap:12px; padding:12px; border-radius:16px; border:2px solid var(--blaze); background:color-mix(in srgb, var(--blaze) 10%, var(--card)); }
+.diy-tip img { flex:none; }
+.diy-tip p { margin:4px 0 0; font-size:14px; }
+.diy-tip .diy-sug { font-weight:700; }
+.diy-week { margin-bottom:12px; }
+.diy-empty { text-align:center; }
+.diy-day { display:grid; gap:8px; margin:12px 0; padding:12px; border-radius:18px; border:2px solid var(--line); background:var(--card); box-shadow:0 4px 0 var(--line); }
+.diy-day header { display:grid; gap:6px; }
+.diy-wd { font-size:12px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
+.diy-name { font-size:17px; font-weight:800; }
+.diy-ex { display:grid; grid-template-columns:1fr auto; gap:6px 8px; align-items:center; padding:10px; border-radius:14px; background:var(--raised); }
+.diy-ex-name { font-weight:800; grid-column:1 / 2; }
+.diy-ex .icon-btn { grid-column:2; grid-row:1; }
+.diy-ex label { display:grid; gap:2px; font-size:11px; font-weight:800; color:var(--muted); text-transform:uppercase; }
+.diy-ex label input, .diy-ex label select { min-height:38px; padding:6px 8px; font-size:15px; }
+.diy-ex:has(label) { grid-template-columns:repeat(3, minmax(0,1fr)) auto; }
+.diy-ex:has(label) .diy-ex-name { grid-column:1 / 4; }
+.diy-ex:has(label) .icon-btn { grid-column:4; grid-row:1; }
+.diy-ex-cardio { font-size:12px; font-weight:800; color:var(--muted); }
+.diy-add { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; }
+.spark-week { display:flex; align-items:center; gap:12px; width:100%; margin-top:12px; padding:10px 14px; border-radius:18px; border:2px solid var(--spark);
+  background:color-mix(in srgb, var(--spark) 12%, var(--card)); box-shadow:0 4px 0 #cca000; color:var(--text); text-align:left; cursor:pointer; }
+.spark-week.done { border-color:var(--sizzle); box-shadow:0 4px 0 var(--sizzle-edge); }
+.spark-week img { flex:none; }
+.sw-main { flex:1; min-width:0; display:grid; gap:6px; }
+.sw-k { font-size:14px; font-weight:800; }
+.sw-bar { height:8px; border-radius:999px; background:color-mix(in srgb, var(--line) 80%, transparent); overflow:hidden; }
+.sw-bar i { display:block; height:100%; border-radius:inherit; background:var(--spark); transition:width 300ms var(--ease); }
+.spark-week.done .sw-bar i { background:var(--sizzle); }
+.sw-v { flex:none; font-size:13px; color:var(--muted); font-weight:700; }
+.sw-v b { color:var(--text); font-size:16px; }
+.rest-ember { display:flex; align-items:center; gap:10px; width:100%; padding:10px 12px; border-radius:14px; border:2px solid var(--ember); background:color-mix(in srgb, var(--ember) 10%, var(--card));
+  color:var(--text); font-weight:800; font-size:14px; cursor:pointer; }
+@media (max-width:400px) {
+  .coach-promo-art .idle-sprite:nth-child(3) { display:none; }
+  .coach-title img + img { margin-left:-12px; }
+  .coach-title img { width:24px; height:24px; }
+}
+.coach-title span { white-space:nowrap; }

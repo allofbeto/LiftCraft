@@ -11,10 +11,11 @@
 
 let coachPlan; // the active plan, the newest draft, or null; undefined until loaded
 let coachChat = null; // the chat in progress
+let coachProfile = {}; // what the squad chat learned: goal, Spark's cardio target and kinds, Ember's brain breaks
 
 async function loadCoach() {
   try {
-    ({ plan: coachPlan } = await api("coach"));
+    ({ plan: coachPlan, profile: coachProfile = {} } = await api("coach"));
   } catch {
     coachPlan = null;
   }
@@ -23,7 +24,9 @@ const activePlan = () => (coachPlan?.status === "active" ? coachPlan : null);
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Monday first
-const SQUAD_FACE = { blaze: "/squad/blaze-confident.webp", sizzle: "/squad/sizzle-delighted.webp" };
+const SQUAD_FACE = { blaze: "/squad/blaze-confident.webp", sizzle: "/squad/sizzle-delighted.webp", torch: "/squad/torch-excited.webp",
+  spark: "/squad/spark-excited.webp", ember: "/squad/ember-curious.webp" };
+const SQUAD_NAME = { blaze: "Blaze", sizzle: "Sizzle", torch: "Torch", spark: "Spark", ember: "Ember" };
 
 // Mirrors splitOptions in src/coach.js: which splits fit a number of days, recommended first.
 const COACH_SPLITS = {
@@ -45,6 +48,37 @@ function coachSplitOptions(count, experience) {
   return order[count] || [];
 }
 
+/* ---------- what Blaze and Spark know ---------- */
+
+// What each goal means in the gym, in plain words.
+const COACH_SCIENCE = {
+  gain: "Building muscle is called hypertrophy. It means 3–4 hard sets of 6–12 reps, stopping a rep or two short of failure, 1–2 minutes of rest, and working each muscle about twice a week. Add a little weight or a rep whenever you can.",
+  strength: "Getting stronger means lifting heavy: big lifts like squats, presses and deadlifts for 3–6 reps, with 2–3 minutes of rest so every set is a strong one. Lighter accessory work fills in around them.",
+  lose: "To lose fat, food sets the pace and lifting protects your muscle while the fat comes off. Think 3–4 sets of 8–12 reps with 60–90 seconds of rest, plus some cardio from Spark.",
+  tone: "Toning up is building a little muscle while losing a little fat. Moderate weights for 8–15 reps, 60–90 seconds of rest, and steady cardio.",
+  maintain: "Staying where you are takes less than getting there: 2–3 sessions a week of 6–12 reps keeps your strength and muscle.",
+};
+// Days a week that suit each goal and level, and the weekdays that spread them out best.
+const COACH_DAYS = {
+  gain: { new: 3, some: 4, seasoned: 5 }, strength: { new: 3, some: 4, seasoned: 4 }, lose: { new: 3, some: 3, seasoned: 4 },
+  tone: { new: 3, some: 3, seasoned: 4 }, maintain: { new: 2, some: 3, seasoned: 3 },
+};
+const COACH_PATTERNS = { 2: [1, 4], 3: [1, 3, 5], 4: [1, 2, 4, 5], 5: [1, 2, 3, 5, 6], 6: [1, 2, 3, 4, 5, 6] };
+function coachSuggest(c) {
+  const n = COACH_DAYS[c.goal]?.[c.experience] || 3;
+  return { n, weekdays: COACH_PATTERNS[n], split: coachSplitOptions(n, c.experience)[0] };
+}
+const dayList = (days) => days.map((d) => WEEKDAYS[d].slice(0, 3)).join(", ");
+// Spark's weekly cardio minutes for each goal, and why.
+const COACH_CARDIO = {
+  lose: [150, "Cardio burns extra energy and keeps your heart strong. 150 minutes a week is a great base for losing fat, and more speeds it up."],
+  tone: [120, "A couple of hours of cardio a week helps the fat come off while your lifting builds the shape."],
+  gain: [60, "Keep cardio light while you build: about an hour a week of easy cardio keeps your heart healthy without eating into your gains."],
+  strength: [60, "An hour a week of easy cardio helps you recover between heavy days and keeps your heart in shape."],
+  maintain: [150, "150 minutes a week of moderate cardio is the health guideline, and brisk walks count!"],
+};
+const round10 = (n) => Math.max(10, Math.round(n / 10) * 10);
+
 /* ---------- the script ---------- */
 
 // Sizzle works out targets unless they're keeping theirs, told her something that means a
@@ -52,7 +86,14 @@ function coachSplitOptions(count, experience) {
 const coachNeedsFood = (c) => c.keepGoals !== "keep" && !c.care?.length && !(c.age > 0 && c.age < 18);
 
 const COACH_STEPS = [
-  { who: "blaze", say: () => `Hey ${user.firstName}! I'm Blaze. Sizzle and I are building your plan: training and food. Just tap your answers. It takes about two minutes.` },
+  {
+    who: "torch",
+    say: () => `Hey ${user.firstName}! The whole squad's here to set you up: Blaze for training, Spark for cardio, Ember for your head and Sizzle for food. About two minutes of tapping.`,
+    ask: { type: "one", key: "route", options: () => [
+      { id: "chat", label: "Let's chat", detail: "Answer a few questions and we'll build it for you" },
+      { id: "diy", label: "I'll set it up myself", detail: "Pick your own days, exercises, sets and rest" },
+    ] },
+  },
   {
     who: "blaze", say: () => "First up: what are we chasing?",
     ask: { type: "one", key: "goal", options: () => Object.entries(PLAN_GOALS).map(([id, g]) => ({ id, label: g.name, detail: g.detail })) },
@@ -65,26 +106,39 @@ const COACH_STEPS = [
       { id: "seasoned", label: "Years", detail: "More than 2 years" },
     ] },
   },
+  { who: "blaze", say: (c) => COACH_SCIENCE[c.goal] },
   {
-    who: "blaze", say: () => "Which days can you train? Pick 2 to 6.",
+    who: "blaze",
+    say: (c) => {
+      const s = coachSuggest(c);
+      return `For you I'd train ${s.n} days a week, ${COACH_SPLITS[s.split]}: ${dayList(s.weekdays)}. ${COACH_SPLIT_DETAIL[s.split]}.`;
+    },
+    ask: { type: "one", key: "schedule", options: () => [
+      { id: "suggested", label: "Sounds good", detail: "Use that schedule" },
+      { id: "own", label: "Pick my own days" },
+      { id: "later", label: "Build my plan later", detail: "Set my goals now, the training plan another time" },
+    ] },
+  },
+  {
+    who: "blaze", when: (c) => c.schedule === "own", say: () => "Which days can you train? Pick 2 to 6.",
     ask: { type: "many", key: "weekdays", min: 2, max: 6, options: () => WEEK_ORDER.map((d) => ({ id: d, label: WEEKDAYS[d].slice(0, 3) })) },
   },
   {
     who: "blaze",
-    when: (c) => coachSplitOptions(c.weekdays.length, c.experience).length > 1,
+    when: (c) => c.schedule === "own" && coachSplitOptions(c.weekdays.length, c.experience).length > 1,
     say: (c) => `${c.weekdays.length} days. Nice! How do you want to split them up?`,
     ask: { type: "one", key: "split", options: (c) => coachSplitOptions(c.weekdays.length, c.experience).map((id, i) => ({
       id, label: COACH_SPLITS[id] + (i === 0 ? " (my pick)" : ""), detail: COACH_SPLIT_DETAIL[id],
     })) },
   },
   {
-    who: "blaze", say: () => "How long can each session be?",
+    who: "blaze", when: (c) => c.schedule !== "later", say: () => "How long can each session be?",
     ask: { type: "one", key: "minutes", options: () => [
       { id: 30, label: "30 min" }, { id: 45, label: "45 min" }, { id: 60, label: "1 hour" }, { id: 75, label: "75 min or more" },
     ] },
   },
   {
-    who: "blaze", say: () => "Where are you training?",
+    who: "blaze", when: (c) => c.schedule !== "later", say: () => "Where are you training?",
     ask: { type: "one", key: "equipment", options: () => [
       { id: "gym", label: "A full gym", detail: "Machines, cables, barbells, the works" },
       { id: "home", label: "Home gym", detail: "Barbell, dumbbells and a bench" },
@@ -93,17 +147,38 @@ const COACH_STEPS = [
     ] },
   },
   {
-    who: "blaze", say: () => "Anything that hurts, or that I should go easy on?",
+    who: "blaze", when: (c) => c.schedule !== "later", say: () => "Anything that hurts, or that I should go easy on?",
     ask: { type: "many", key: "limits", min: 0, none: "Nothing, I'm good", options: () => [
       { id: "back", label: "Lower back" }, { id: "knees", label: "Knees" }, { id: "shoulders", label: "Shoulders" },
       { id: "wrists", label: "Wrists or elbows" }, { id: "hips", label: "Hips" },
     ] },
   },
   {
-    who: "blaze", say: () => "Anything else I should know? Like “bigger arms” or “training for a 5K”.",
+    who: "blaze", when: (c) => c.schedule !== "later", say: () => "Anything else I should know? Like “bigger arms” or “training for a 5K”.",
     ask: { type: "text", key: "note", skip: "Nope, that's it", placeholder: "Optional" },
   },
-  { who: "blaze", say: () => "Got it. Sizzle, you're up!" },
+  { who: "blaze", say: (c) => (c.schedule === "later" ? "No problem, I'll keep your answers for when you're ready. Spark, you're up!" : "Got it. Spark, you're up!") },
+  {
+    who: "spark", say: (c) => `Spark here! ${COACH_CARDIO[c.goal][1]}`,
+    ask: { type: "one", key: "cardioGoalMin", options: (c) => {
+      const r = COACH_CARDIO[c.goal][0];
+      return [
+        { id: r, label: `${r} min a week`, detail: "My pick" },
+        { id: round10(r / 2), label: `${round10(r / 2)} min a week`, detail: "Start smaller" },
+        { id: round10(r * 1.6), label: `${round10(r * 1.6)} min a week`, detail: "Go big" },
+        { id: 0, label: "No cardio for me" },
+      ];
+    } },
+  },
+  {
+    who: "spark", when: (c) => c.cardioGoalMin > 0, say: () => "What do you like doing? Pick a few, and I'll keep them handy in Log cardio.",
+    ask: { type: "many", key: "cardioKinds", min: 1, max: 12, options: () => CARDIO_ICON_CHOICES.filter((k) => k !== "flame").map((k) => ({ id: k, label: CARDIO_ICON_NAMES[k], art: cardioArt(k, 40) })) },
+  },
+  {
+    who: "ember", say: () => "Ember here. Rest between sets is perfect for a quick puzzle: it keeps your head busy and the time flies. Want me to offer a brain break while you rest?",
+    ask: { type: "one", key: "brainBreaks", options: () => [{ id: true, label: "Yes, offer one", detail: "A 4×4 sudoku takes about a minute" }, { id: false, label: "No thanks" }] },
+  },
+  { who: "ember", say: (c) => (c.brainBreaks ? "Deal! Look for me on the rest screen. Sizzle, you're up!" : "No worries. Sizzle, you're up!") },
   { who: "sizzle", say: () => "Hi! I'm Sizzle. Training is only half of it, so let's sort out your food." },
   {
     who: "sizzle",
@@ -176,7 +251,11 @@ const COACH_STEPS = [
       return `Here's your fuel: ${fmtNumber(m.kcal)} calories a day, with ${m.protein} g protein, ${m.carbs} g carbs and ${m.fat} g fat. You'll see them on Meals.`;
     },
   },
-  { who: "blaze", say: () => "Perfect. Give me a few seconds to build your week…", build: true },
+  { who: "blaze", when: (c) => c.schedule !== "later", say: () => "Perfect. Give me a few seconds to build your week…", build: true },
+  {
+    who: "torch", when: (c) => c.schedule === "later",
+    say: () => "You're all set! Your goals are saved. Whenever you want your training plan, tap Blaze on Home and it's ready in a few seconds.", done: true,
+  },
 ];
 
 /* ---------- nutrition, with the goal planner's math ---------- */
@@ -191,12 +270,19 @@ const coachMacros = (c) => planMacros(planCalories(coachPerson(c)).target, coach
 
 /* ---------- the chat ---------- */
 
+// A chat picks up what the squad already knows (from a chat that left the plan for later), so
+// it starts at Blaze's schedule.
 function newCoachChat() {
   const g = userGoals || {};
+  const p = coachProfile || {};
+  const known = p.goal && p.experience
+    ? { route: "chat", goal: p.goal, experience: p.experience, cardioGoalMin: p.cardioGoalMin || 0, cardioKinds: p.cardioKinds || [], brainBreaks: !!p.brainBreaks }
+    : {};
+  const knownKeys = Object.keys(known).filter((k) => k !== "cardioKinds" || known.cardioGoalMin > 0);
   const latest = (bodyLogs || []).find((l) => l.weight != null);
   coachChat = {
-    answers: {},
-    trail: [], // answered step indexes, in order
+    answers: known,
+    trail: knownKeys.map((k) => COACH_STEPS.findIndex((st) => st.ask?.key === k)).filter((i) => i >= 0).sort((a, b) => a - b), // answered step indexes, in order
     shown: 0, // messages already on screen, so only new ones animate in
     // Prefilled from the goal planner and body log, so returning people only confirm.
     defaults: {
@@ -229,6 +315,7 @@ function coachTranscript() {
       log.push({ me: true, text: coachAnswerText(s, c) });
     }
     if (s.build) pending = "build";
+    if (s.done) pending = "done";
   }
   return { log, pending };
 }
@@ -246,16 +333,24 @@ function coachAnswerText(s, c) {
 
 const bubble = (m, fresh) => m.me
   ? `<div class="cb me${fresh ? " fresh" : ""}"><div class="cb-text">${esc(m.text)}</div></div>`
-  : `<div class="cb${fresh ? " fresh" : ""}"><img class="cb-face" src="${SQUAD_FACE[m.who]}" width="40" height="40" alt=""><div class="cb-text"><b>${m.who === "blaze" ? "Blaze" : "Sizzle"}</b>${esc(m.text)}</div></div>`;
+  : `<div class="cb ${m.who}${fresh ? " fresh" : ""}"><img class="cb-face" src="${SQUAD_FACE[m.who]}" width="40" height="40" alt=""><div class="cb-text"><b>${SQUAD_NAME[m.who]}</b>${esc(m.text)}</div></div>`;
 
 async function renderCoach() {
   if (userGoals == null) await loadGoals();
   if (!bodyLogs) await loadBody();
   if (coachPlan === undefined) await loadCoach();
   if (current?.view !== "coach") return;
-  const fresh = location.hash === "#/coach/new";
+  const hash = location.hash;
+  if (hash.startsWith("#/coach/diy")) return renderDiy(hash === "#/coach/diy/edit");
+  const fresh = hash === "#/coach/new" || hash === "#/coach/later";
   if (!fresh && !coachChat && coachPlan) return drawCoachPlanScreen();
   if (!coachChat || coachChat.started) newCoachChat(); // a finished chat never reopens
+  // "Plan later" from Home: the chat still happens (goals, cardio, brain breaks, food), and the
+  // training plan waits.
+  if (hash === "#/coach/later" && !coachChat.answers.schedule) {
+    coachChat.answers.schedule = "later";
+    coachChat.trail = [...coachChat.trail, COACH_STEPS.findIndex((st) => st.ask?.key === "schedule")].sort((a, b) => a - b);
+  }
   drawCoach();
 }
 
@@ -266,7 +361,7 @@ function drawCoach() {
     <div class="wiz coach">
       <div class="wiz-top coach-top">
         <button class="icon-btn" type="button" data-coach="close" aria-label="Close">✕</button>
-        <div class="coach-title"><img src="${SQUAD_FACE.blaze}" width="28" height="28" alt=""><img src="${SQUAD_FACE.sizzle}" width="28" height="28" alt=""><span>Blaze &amp; Sizzle</span></div>
+        <div class="coach-title">${["torch", "blaze", "spark", "ember", "sizzle"].map((w) => `<img src="${SQUAD_FACE[w]}" width="28" height="28" alt="">`).join("")}<span>The squad</span></div>
         <button class="icon-btn" type="button" data-coach="undo" aria-label="Change my last answer" title="Change my last answer" ${coachChat.trail.length && !coachChat.building && !coachChat.started ? "" : "disabled"}>↶</button>
       </div>
       <div class="wiz-scroll coach-scroll"><div class="coach-log" aria-live="polite">
@@ -301,6 +396,7 @@ function coachFoot(pending) {
       <button class="ghost" type="button" data-coach="restart">Change my answers</button>`;
   }
   if (coachChat.error) return `<p class="error" role="alert">${esc(coachChat.error)}</p><button class="primary wiz-next" type="button" data-coach="retry">Try again</button>`;
+  if (pending === "done") return `<p class="error" role="alert">${esc(coachChat.error)}</p><button class="primary wiz-next" type="button" data-coach="save-later">Finish</button>`;
   if (pending === "build" || pending == null) return "";
   const s = COACH_STEPS[pending];
   const a = s.ask;
@@ -312,8 +408,8 @@ function coachFoot(pending) {
   if (a.type === "many") {
     const picked = coachChat.picking || [];
     const ok = picked.length >= a.min && (!a.max || picked.length <= a.max);
-    return `<div class="coach-chips many${a.key === "weekdays" ? " days" : ""}">${a.options(c).map((o) =>
-      `<button type="button" class="coach-chip${picked.includes(o.id) ? " on" : ""}" aria-pressed="${picked.includes(o.id)}" data-coach="toggle" data-v="${esc(JSON.stringify(o.id))}"><strong>${esc(o.label)}</strong></button>`).join("")}</div>
+    return `<div class="coach-chips many${a.key === "weekdays" ? " days" : ""}${a.key === "cardioKinds" ? " kinds" : ""}">${a.options(c).map((o) =>
+      `<button type="button" class="coach-chip${o.art ? " art" : ""}${picked.includes(o.id) ? " on" : ""}" aria-pressed="${picked.includes(o.id)}" data-coach="toggle" data-v="${esc(JSON.stringify(o.id))}">${o.art || ""}<strong>${esc(o.label)}</strong></button>`).join("")}</div>
       <div class="coach-row">
         ${a.none ? `<button type="button" class="ghost" data-coach="none">${esc(a.none)}</button>` : ""}
         <button type="button" class="primary" data-coach="many" ${ok && picked.length ? "" : "disabled"}>${a.key === "weekdays" && picked.length ? `Done: ${picked.length} day${picked.length === 1 ? "" : "s"}` : "Done"}</button>
@@ -345,11 +441,21 @@ function coachFoot(pending) {
 function coachAnswer(value) {
   const { pending } = coachTranscript();
   const s = COACH_STEPS[pending];
+  if (s.ask.key === "route" && value === "diy") {
+    coachChat = null;
+    location.hash = "#/coach/diy"; // build it by hand instead
+    return;
+  }
   coachChat.answers[s.ask.key] = value;
   coachChat.trail.push(pending);
   coachChat.picking = null;
   // A different number of days needs a fresh split choice.
   if (s.ask.key === "weekdays") coachForget("split");
+  // Blaze's suggested schedule fills in the days and split.
+  if (s.ask.key === "schedule" && value === "suggested") {
+    const sug = coachSuggest(coachChat.answers);
+    Object.assign(coachChat.answers, { weekdays: sug.weekdays, split: sug.split });
+  }
   drawCoach();
 }
 
@@ -365,6 +471,10 @@ function coachUndo() {
   const key = COACH_STEPS[i].ask.key;
   coachChat.picking = COACH_STEPS[i].ask.type === "many" ? coachChat.answers[key] : null;
   delete coachChat.answers[key];
+  if (key === "schedule") {
+    delete coachChat.answers.weekdays;
+    delete coachChat.answers.split;
+  }
   coachChat.shown = Infinity; // redraw without replaying
   coachChat.error = "";
   coachChat.built = null; // a changed answer means a new plan
@@ -419,12 +529,46 @@ async function coachBuild() {
   if (current?.view === "coach") drawCoach();
 }
 
+// Keeps what the chat learned, plan or no plan, and adds Spark's favorite cardio to the library.
+async function coachSaveProfile(c, later) {
+  ({ profile: coachProfile } = await api("coach/profile", {
+    method: "PUT",
+    body: { goal: c.goal, experience: c.experience, cardioGoalMin: c.cardioGoalMin || 0, cardioKinds: c.cardioKinds || [], brainBreaks: !!c.brainBreaks, planLater: later },
+  }));
+  const have = new Set(exercises.filter((x) => x.kind === "cardio").map((x) => cardioIcon(x.name, x.icon)));
+  const NAMES = { run: "Running", walk: "Walking", bike: "Cycling", row: "Rowing", swim: "Swimming", yoga: "Yoga", climb: "Climbing", skate: "Skating", box: "Boxing", dance: "Dancing", hike: "Hiking" };
+  for (const k of c.cardioGoalMin > 0 ? c.cardioKinds || [] : []) {
+    if (have.has(k)) continue;
+    const { exercise } = await api("exercises", { body: { name: NAMES[k], kind: "cardio", icon: k, bodyGroup: "Full body", intensity: k === "walk" || k === "yoga" ? "Light" : "Moderate",
+      tracks: ["yoga", "box", "dance", "climb"].includes(k) ? "time" : "distance", distUnit: k === "swim" ? "m" : "mi" } });
+    exercises.push(exercise);
+  }
+}
+
+// "Build my plan later": the goals, food and squad settings are saved now.
+async function coachSaveLater(btn) {
+  const c = coachChat.answers;
+  btn.disabled = true;
+  try {
+    await coachSaveProfile(c, true);
+    if (coachNeedsFood(c)) await coachSaveGoals(c);
+    coachChat = null;
+    toast("Saved! Blaze will build your plan whenever you're ready.");
+    location.hash = "#/";
+  } catch (e) {
+    coachChat.error = e.message;
+    btn.disabled = false;
+    drawCoach();
+  }
+}
+
 async function coachStart(btn) {
   const c = coachChat.answers;
   btn.disabled = true;
   try {
     const { plan } = await api(`coach/plans/${coachChat.built.id}/start`, { body: {} });
     if (coachNeedsFood(c)) await coachSaveGoals(c);
+    await coachSaveProfile(c, false);
     coachPlan = plan;
     coachChat.built = plan;
     coachChat.started = true;
@@ -479,6 +623,12 @@ function coachNextDay(plan) {
 }
 
 const fmtReps = (e) => (e.repsLow === e.repsHigh ? `${e.repsLow}` : `${e.repsLow}–${e.repsHigh}`);
+// "3 × 8–12 · 1:30 rest", or "Cardio" (with its target) for a cardio exercise in the plan.
+function planDose(e, { rest = " rest" } = {}) {
+  const x = exercises.find((y) => y.id === e.exerciseId);
+  if (x?.kind === "cardio") return targetText(x) ? `Cardio · ${targetText(x)}` : "Cardio";
+  return `${e.sets} × ${fmtReps(e)}${e.restSec ? ` · ${fmtRest(e.restSec)}${rest}` : ""}`;
+}
 
 function coachPlanCard(plan, { fresh = false } = {}) {
   return `<section class="coach-plan${fresh ? " fresh" : ""}">
@@ -486,7 +636,7 @@ function coachPlanCard(plan, { fresh = false } = {}) {
     ${plan.days.map((d) => `
       <div class="coach-day">
         <h3><span>${WEEKDAYS[d.weekday]}</span>${esc(d.name)}</h3>
-        <ol>${d.exercises.map((e) => `<li><span>${esc(e.name)}</span><em>${e.sets} × ${fmtReps(e)}${e.restSec ? ` · ${fmtRest(e.restSec)} rest` : ""}</em></li>`).join("")}</ol>
+        <ol>${d.exercises.map((e) => `<li><span>${esc(e.name)}</span><em>${esc(planDose(e))}</em></li>`).join("")}</ol>
       </div>`).join("")}
     ${plan.source === "template" ? `<p class="muted coach-note">Built from Blaze's standard templates. The AI coach wasn't available just now.</p>` : ""}
   </section>`;
@@ -504,6 +654,7 @@ function drawCoachPlanScreen() {
     <p class="error" id="coach-error" role="alert"></p>
     <div class="actions coach-actions">
       ${draft ? `<button class="primary" data-coach="start-draft">Start this plan</button>` : ""}
+      <button class="ghost" data-go="#/coach/diy/edit">Edit it myself</button>
       <button class="ghost" data-go="#/coach/new">Build a new plan</button>
       ${draft ? "" : `<button class="ghost danger-text" data-coach="end">End this plan</button>`}
     </div>
@@ -527,14 +678,18 @@ function coachHomeHtml() {
   if (!plan) {
     if (!coachPromoVisible()) return "";
     const draft = coachPlan?.status === "draft";
+    const later = coachProfile?.planLater;
     return `<section class="coach-promo">
-      <div class="coach-promo-art">${idleSprite("blaze", { small: true })}${idleSprite("sizzle", { small: true })}</div>
+      <button type="button" class="coach-promo-x" data-coach="dismiss" aria-label="Hide this">✕</button>
+      <div class="coach-promo-art">${idleSprite("blaze", { small: true })}${idleSprite("spark", { small: true })}${idleSprite("sizzle", { small: true })}</div>
       <div class="coach-promo-text">
-        <h2>${draft ? "Your plan is ready" : "Want a plan?"}</h2>
-        <p>${draft ? "Blaze built your week. Take a look and start it." : "Blaze and Sizzle will build your training week and food targets in about two minutes."}</p>
+        <h2>${draft ? "Your plan is ready" : later ? "Ready for your plan?" : "Want a plan?"}</h2>
+        <p>${draft ? "Blaze built your week. Take a look and start it."
+          : later ? "Blaze has your answers. Pick your days and it's built in seconds."
+          : "Chat with the squad: training, cardio, brain breaks and food targets in about two minutes. Or build it yourself."}</p>
         <div class="coach-promo-actions">
           <button class="primary" data-go="#/coach${draft ? "" : "/new"}">${draft ? "See my plan" : "Build my plan"}</button>
-          ${draft ? "" : `<button class="ghost" data-coach="dismiss">Not now</button>`}
+          ${draft || later ? "" : `<button class="ghost" data-go="#/coach/later">Plan later</button>`}
         </div>
       </div>
     </section>`;
@@ -545,7 +700,7 @@ function coachHomeHtml() {
     const done = today && doneToday(e.exerciseId);
     return `<button class="coach-ex${done ? " done" : ""}" data-go="#/exercise/${e.exerciseId}">
       <span class="coach-check" aria-hidden="true">${done ? "✓" : ""}</span>
-      <span class="coach-ex-name">${esc(e.name)}</span><em>${e.sets} × ${fmtReps(e)}${e.restSec ? ` · ${fmtRest(e.restSec)}` : ""}</em>${done ? `<span class="sr-only">Done</span>` : ""}
+      <span class="coach-ex-name">${esc(e.name)}</span><em>${esc(planDose(e, { rest: "" }))}</em>${done ? `<span class="sr-only">Done</span>` : ""}
     </button>`;
   }).join("");
   const left = today ? day.exercises.filter((e) => !doneToday(e.exerciseId)).length : 0;
@@ -659,6 +814,7 @@ document.addEventListener("click", async (ev) => {
     newCoachChat();
     drawCoach();
   } else if (act === "start") coachStart(btn);
+  else if (act === "save-later") coachSaveLater(btn);
 });
 
 document.addEventListener("submit", (ev) => {
@@ -666,3 +822,194 @@ document.addEventListener("submit", (ev) => {
   ev.preventDefault();
   readCoachForm(ev.target);
 });
+
+/* ---------- building a plan yourself (#/coach/diy, or #/coach/diy/edit for the current plan) ---------- */
+
+// Sets, reps and rest to start each exercise from, by goal (src/coach.js DOSE, the compound row).
+const DIY_DOSE = { strength: [4, 3, 6, 180], gain: [3, 6, 10, 120], tone: [3, 8, 12, 90], lose: [3, 8, 12, 90], maintain: [3, 6, 10, 120] };
+const DIY_RESTS = [0, 30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
+let diy = null; // { goal, days: { [weekday]: { name, exercises: [{ exerciseId, sets, repsLow, repsHigh, restSec }] } }, error }
+
+function renderDiy(edit) {
+  const plan = edit ? coachPlan : null;
+  if (!diy || edit !== diy.edit) {
+    const goal = plan?.answers?.goal || coachProfile?.goal || (PLAN_GOALS[userGoals?.plan] ? userGoals.plan : "gain");
+    diy = { edit, goal, days: {}, error: "" };
+    for (const d of plan?.days || []) {
+      diy.days[d.weekday] = { name: d.name, exercises: d.exercises.filter((e) => exercises.some((x) => x.id === e.exerciseId))
+        .map((e) => ({ exerciseId: e.exerciseId, sets: e.sets, repsLow: e.repsLow, repsHigh: e.repsHigh, restSec: e.restSec ?? 90 })) };
+    }
+  }
+  drawDiy();
+}
+
+const diyDose = () => DIY_DOSE[diy.goal] || DIY_DOSE.maintain;
+const diyItem = (exerciseId) => {
+  const x = exercises.find((y) => y.id === exerciseId);
+  const [sets, repsLow, repsHigh, restSec] = diyDose();
+  return x?.kind === "cardio" ? { exerciseId, sets: 1, repsLow: 1, repsHigh: 1, restSec: 0 } : { exerciseId, sets, repsLow, repsHigh, restSec };
+};
+
+function drawDiy() {
+  const picked = WEEK_ORDER.filter((d) => diy.days[d]);
+  const sug = coachSuggest({ goal: diy.goal, experience: coachProfile?.experience || "some" });
+  const lib = exercises.slice().sort((a, b) => a.name.localeCompare(b.name));
+  const exOptions = lib.map((x) => `<option value="${x.id}">${esc(x.name)}${x.kind === "cardio" ? " (cardio)" : ""}</option>`).join("");
+  const folderOptions = folders.filter((f) => exercises.some((x) => x.folderId === f.id))
+    .map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join("");
+  app.innerHTML = `
+    ${topbar("", { back: coachPlan ? "#/coach" : "#/" })}
+    <div class="diy">
+      <header class="page-head"><h1>${diy.edit ? "Edit your plan" : "Build your own plan"}</h1><p>Pick your days, then what you'll do on each. Guided workouts use your sets and rest.</p></header>
+      <div class="diy-goals" role="group" aria-label="Goal">${Object.entries(PLAN_GOALS).map(([id, g]) =>
+        `<button type="button" class="diy-goal${id === diy.goal ? " on" : ""}" data-diy="goal" data-v="${id}" aria-pressed="${id === diy.goal}">${esc(g.name)}</button>`).join("")}</div>
+      <div class="diy-tip">
+        <img src="${SQUAD_FACE.blaze}" width="40" height="40" alt="">
+        <div><b>Blaze's tip</b><p>${esc(COACH_SCIENCE[diy.goal])}</p>
+          <p class="diy-sug">Suggested: ${sug.n} days, ${esc(COACH_SPLITS[sug.split])} (${dayList(sug.weekdays)}).
+            <button type="button" class="link" data-diy="use-days">Use these days</button></p></div>
+      </div>
+      <h2 class="duo-h2">Your days</h2>
+      <div class="exl-week diy-week" role="group" aria-label="Training days">${WEEK_ORDER.map((d) =>
+        `<button type="button" class="wk${diy.days[d] ? " on" : ""}" data-diy="day" data-v="${d}" aria-pressed="${!!diy.days[d]}" aria-label="${WEEKDAYS[d]}"><b>${WEEKDAYS[d][0]}</b><i aria-hidden="true"></i></button>`).join("")}</div>
+      ${picked.length ? "" : `<p class="muted diy-empty">Tap the days you'll train.</p>`}
+      ${picked.map((d) => {
+        const day = diy.days[d];
+        return `<section class="diy-day" data-wd="${d}">
+          <header><span class="diy-wd">${WEEKDAYS[d]}</span>
+            <input class="diy-name" data-diy-f="name" value="${esc(day.name)}" maxlength="40" placeholder="Name it, like Push or Legs" aria-label="${WEEKDAYS[d]}'s name"></header>
+          ${day.exercises.map((e, i) => {
+            const x = exercises.find((y) => y.id === e.exerciseId);
+            const cardio = x?.kind === "cardio";
+            return `<div class="diy-ex" data-i="${i}">
+              <span class="diy-ex-name">${esc(x?.name || "")}</span>
+              ${cardio ? `<span class="diy-ex-cardio">Cardio</span>` : `
+              <label>Sets<input data-diy-f="sets" type="number" inputmode="numeric" min="1" max="10" value="${e.sets}"></label>
+              <label>Reps<input data-diy-f="reps" inputmode="numeric" value="${e.repsLow === e.repsHigh ? e.repsLow : `${e.repsLow}-${e.repsHigh}`}" maxlength="5"></label>
+              <label>Rest<select data-diy-f="rest">${DIY_RESTS.map((r) => `<option value="${r}"${r === e.restSec ? " selected" : ""}>${r ? fmtRest(r) : "None"}</option>`).join("")}</select></label>`}
+              <button type="button" class="icon-btn" data-diy="remove" aria-label="Remove ${esc(x?.name || "")}">✕</button>
+            </div>`;
+          }).join("")}
+          <div class="diy-add">
+            <select data-diy-f="add" aria-label="Add an exercise"><option value="">+ Add an exercise…</option>${exOptions}</select>
+            ${folderOptions ? `<select data-diy-f="folder" aria-label="Add a whole folder"><option value="">+ Add a folder…</option>${folderOptions}</select>` : ""}
+          </div>
+        </section>`;
+      }).join("")}
+      ${lib.length ? "" : `<p class="muted">You don't have any exercises yet. Add some from Workouts first, then come back.</p>`}
+      <p class="error" role="alert">${esc(diy.error)}</p>
+      <div class="actions"><button type="button" class="primary" data-diy="save" ${picked.length ? "" : "disabled"}>${diy.edit ? "Save my plan" : "Start my plan"}</button></div>
+    </div>`;
+}
+
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-diy]");
+  if (!btn || !diy) return;
+  const act = btn.dataset.diy;
+  if (act === "goal") {
+    diy.goal = btn.dataset.v;
+  } else if (act === "day") {
+    const d = Number(btn.dataset.v);
+    if (diy.days[d]) delete diy.days[d];
+    else diy.days[d] = { name: "", exercises: [] };
+  } else if (act === "use-days") {
+    const sug = coachSuggest({ goal: diy.goal, experience: coachProfile?.experience || "some" });
+    const kept = {};
+    for (const d of sug.weekdays) kept[d] = diy.days[d] || { name: "", exercises: [] };
+    diy.days = kept;
+  } else if (act === "remove") {
+    const d = Number(btn.closest(".diy-day").dataset.wd);
+    diy.days[d].exercises.splice(Number(btn.closest(".diy-ex").dataset.i), 1);
+  } else if (act === "save") {
+    return saveDiy(btn);
+  }
+  drawDiy();
+});
+
+document.addEventListener("change", (ev) => {
+  const el = ev.target.closest("[data-diy-f]");
+  if (!el || !diy) return;
+  const d = Number(el.closest(".diy-day")?.dataset.wd);
+  const day = diy.days[d];
+  if (!day) return;
+  const f = el.dataset.diyF;
+  const e = day.exercises[Number(el.closest(".diy-ex")?.dataset.i)];
+  if (f === "name") return void (day.name = el.value.trim());
+  if (f === "add" && el.value) {
+    const id = Number(el.value);
+    if (!day.exercises.some((x) => x.exerciseId === id)) day.exercises.push(diyItem(id));
+    if (!day.name) day.name = exercises.find((x) => x.id === id)?.folderId != null ? folders.find((fo) => fo.id === exercises.find((x) => x.id === id).folderId)?.name || "" : "";
+  } else if (f === "folder" && el.value) {
+    const fid = Number(el.value);
+    for (const x of exercises.filter((y) => y.folderId === fid)) if (!day.exercises.some((y) => y.exerciseId === x.id)) day.exercises.push(diyItem(x.id));
+    if (!day.name) day.name = folders.find((fo) => fo.id === fid)?.name || "";
+  } else if (e && f === "sets") {
+    e.sets = Math.min(10, Math.max(1, Math.round(Number(el.value)) || 1));
+  } else if (e && f === "reps") {
+    const [lo, hi] = el.value.split(/[^\d]+/).filter(Boolean).map(Number);
+    e.repsLow = Math.min(50, Math.max(1, lo || e.repsLow));
+    e.repsHigh = Math.min(50, Math.max(e.repsLow, hi || lo || e.repsHigh));
+  } else if (e && f === "rest") {
+    e.restSec = Number(el.value);
+    return;
+  } else return;
+  drawDiy();
+});
+
+async function saveDiy(btn) {
+  btn.disabled = true;
+  diy.error = "";
+  const days = WEEK_ORDER.filter((d) => diy.days[d]).map((d, n) => ({
+    weekday: d, name: diy.days[d].name || `Workout ${String.fromCharCode(65 + n)}`, exercises: diy.days[d].exercises,
+  }));
+  try {
+    const { plan: draft } = await api("coach/plans", { body: { manual: { goal: diy.goal, days } } });
+    const { plan } = await api(`coach/plans/${draft.id}/start`, { body: {} });
+    coachPlan = plan;
+    if (user.squad) user.squad.trainingDays = plan.days.length;
+    ({ profile: coachProfile } = await api("coach/profile", { method: "PUT", body: { ...coachProfile, goal: diy.goal, planLater: false } }));
+    const edited = diy.edit;
+    diy = null;
+    if (!edited) squadBig({ moment: "blaze/plan", title: "Plan started!", value: "\u{1F525}" });
+    else toast("Plan saved");
+    location.hash = "#/coach";
+  } catch (e) {
+    diy.error = e.message;
+    drawDiy();
+  }
+}
+
+/* ---------- Spark's weekly cardio on Home ---------- */
+
+let cardioWeek = null; // { week, minutes }
+const mondayKey = () => {
+  const d = new Date();
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return localKey(d);
+};
+
+async function loadCardioWeek() {
+  if (!(coachProfile?.cardioGoalMin > 0)) return;
+  try {
+    const week = mondayKey();
+    const { minutes } = await api(`coach/cardio?week=${week}`);
+    cardioWeek = { week, minutes };
+    const el = $("#spark-week");
+    if (el) el.outerHTML = cardioWeekHtml();
+  } catch {
+    /* the card just waits */
+  }
+}
+
+function cardioWeekHtml() {
+  const goal = coachProfile?.cardioGoalMin;
+  if (!(goal > 0)) return "";
+  const m = cardioWeek?.week === mondayKey() ? cardioWeek.minutes : null;
+  const done = m != null && m >= goal;
+  return `<button type="button" class="spark-week${done ? " done" : ""}" id="spark-week" data-act="home-cardio">
+    <img src="${SQUAD_FACE.spark}" width="40" height="40" alt="">
+    <span class="sw-main"><span class="sw-k">${done ? "Cardio goal hit this week!" : "Cardio this week"}</span>
+      <span class="sw-bar"><i style="width:${m == null ? 0 : Math.min(100, (m / goal) * 100)}%"></i></span></span>
+    <span class="sw-v">${m == null ? "" : `<b>${m}</b> / ${goal} min`}</span>
+  </button>`;
+}

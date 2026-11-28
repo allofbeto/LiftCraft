@@ -14,7 +14,7 @@ export async function collectUserData(env, user) {
   const id = user.id;
   const [account, goals, folders, exercises, sets, notes, meals, recipes, ingredients, body, coach, water, puzzles, scans, foods, reports, sessions, activity] =
     (await env.DB.batch([
-      q(`SELECT public_id, email, first_name, last_name, created_at, last_active_at, password_changed_at FROM users WHERE id = ?`, id),
+      q(`SELECT public_id, email, first_name, last_name, created_at, last_active_at, password_changed_at, coach_profile FROM users WHERE id = ?`, id),
       q("SELECT * FROM user_goals WHERE user_id = ?", id),
       q("SELECT id, parent_id, name, color, position, created_at FROM folders WHERE user_id = ?", id),
       q("SELECT * FROM exercises WHERE user_id = ?", id),
@@ -49,6 +49,7 @@ export async function collectUserData(env, user) {
       createdAt: sqlTimeToIso(a.created_at),
       lastActiveAt: msToIso(a.last_active_at),
       passwordChangedAt: msToIso(a.password_changed_at),
+      coachProfile: JSON.parse(a.coach_profile || "{}"), // what the squad chat learned
     },
     goalsAndProfile: dropUserId(goals)[0] ?? null,
     workouts: { folders, exercises: dropUserId(exercises), sets: dropUserId(sets), notes: dropUserId(notes) },
