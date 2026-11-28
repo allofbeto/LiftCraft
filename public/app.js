@@ -129,6 +129,7 @@ function signedOut() {
   diy = null;
   game = null;
   session = null;
+  squadData = trophyData = null;
   waterDay = null;
   $("body > .card").hidden = false;
   $("#app").hidden = true;
@@ -144,7 +145,7 @@ $("#tabbar").addEventListener("click", (e) => {
 });
 
 function setActiveTab(view) {
-  const map = { workouts: "workouts", folder: "workouts", exercise: "workouts", quests: "quests", meals: "meals", progress: "progress", plan: "progress" };
+  const map = { workouts: "workouts", folder: "workouts", exercise: "workouts", quests: "quests", meals: "meals", progress: "progress", plan: "progress", squad: "progress" };
   const active = map[view] || "home";
   for (const b of document.querySelectorAll("#tabbar [data-tab]")) {
     const on = b.dataset.tab === active;
@@ -241,6 +242,7 @@ const FOLDER_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none"
 const DUMBBELL_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>`;
 const EDIT_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>`;
 const ARCHIVE_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></svg>`;
+const SQUAD_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14a6.5 6.5 0 0 1 3.5 6"/></svg>`;
 const TRASH_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l1 12.5h9l1-12.5"/><path d="M10 11v5M14 11v5"/></svg>`;
 const FOOD_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 2v20"/><path d="M4 2v6a3 3 0 0 0 6 0V2"/><path d="M18 22V2c-2.5 1-4 3.5-4 7v4h4"/></svg>`;
 const LOGOUT_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H4"/></svg>`;
@@ -401,7 +403,8 @@ function renderHome() {
       <span class="brand-bar"><img class="on-light" src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep"><img class="on-dark" src="/brand/logo-on-dark.webp" width="960" height="287" alt="TorchRep"></span>
       <span class="duo-top-right">
         <span class="duo-streak" id="duo-streak" aria-label="Day streak"><span aria-hidden="true">\u{1F525}</span><b>\u2013</b></span>
-        <button class="duo-avatar" data-go="#/profile" aria-label="Profile">${esc(((user.firstName[0] || "") + (user.lastName[0] || "")).toUpperCase())}</button>
+        <button class="duo-squad" data-go="#/squad" aria-label="Your squad">${SQUAD_ICON}</button>
+        <button class="duo-avatar" data-go="#/profile" aria-label="Profile">${avatarHtml({ id: user.id, firstName: user.firstName, lastName: user.lastName, avatarAt: user.avatarAt })}</button>
       </span>
     </header>
     <section class="duo-hero">
@@ -412,9 +415,7 @@ function renderHome() {
       </div>
       ${idleSprite(host, { cls: "duo-hero-art" })}
     </section>
-    ${session ? sessionHomeHtml() : last
-      ? `<button class="duo-btn duo-btn-go duo-continue" data-go="#/exercise/${last.id}"><span class="k">Continue</span><span class="v">${esc(last.name)}</span></button>`
-      : `<button class="duo-btn duo-btn-go duo-continue" data-act="new-exercise"><span class="v">Start your first workout</span></button>`}
+    ${homeFirstButtonHtml(last)}
     ${homeTodayHtml()}
     ${cardioWeekHtml()}
     <div class="duo-tiles">
@@ -806,10 +807,16 @@ async function renderProgress() {
     ${progressTabs(section)}
     ${section === "nutrition" ? bodyBox("nutrition", `<span class="skel skel-panel"></span><span class="skel skel-stat"></span>`)
       : section === "body" ? bodyBox("body", `<div class="stats">${`<span class="skel skel-stat"></span>`.repeat(2)}</div><span class="skel skel-panel"></span>`)
-      : `<div class="pf-kpis pf-kpis-card" id="pf-kpis">${`<span class="skel pf-kpi-skel"></span>`.repeat(4)}</div>
+      : `${trophyCaseHtml()}
+         <button class="sq-card" data-go="#/squad"><span class="sq-card-art">${idleSprite("spark", { small: true })}${idleSprite("torch", { small: true })}</span>
+           <span><b>Your squad</b><small>Add friends with a code, see their workouts and medals</small></span><span class="item-chev">${CHEVRON}</span></button>
+         <div class="pf-kpis pf-kpis-card" id="pf-kpis">${`<span class="skel pf-kpi-skel"></span>`.repeat(4)}</div>
          <section class="pf-card" id="pf-focus">${focusShellHtml()}</section>
          <div id="pf-activity"></div>`}`;
   if (section !== "exercise") return loadBody();
+  loadTrophies().then(() => {
+    if (current?.view === "progress" && $("#trophy-case")) $("#trophy-case").outerHTML = trophyCaseHtml();
+  });
   const [progress] = await Promise.all([loadProgress(), loadFocus()]);
   if (current?.view !== "progress" || current.section !== "exercise" || !$("#pf-kpis")) return; // navigated away while loading
   $("#pf-kpis").innerHTML = progress.kpis;
@@ -867,10 +874,15 @@ function renderProfile() {
     <header class="page-head"><h1>Profile</h1></header>
     <section class="pf-hero">
       <div class="pf-id">
-        <div class="pf-avatar" aria-hidden="true">${esc(initials)}</div>
+        <label class="pf-avatar-pick" title="Change your picture">
+          ${avatarHtml({ id: user.id, firstName: user.firstName, lastName: user.lastName, avatarAt: user.avatarAt }, "pf-avatar")}
+          <span class="pf-avatar-cam" aria-hidden="true">${CAMERA_ICON}</span>
+          <input id="avatar-file" type="file" accept="image/*" hidden aria-label="Choose a profile picture">
+        </label>
         <div class="pf-who">
           <h2 class="pf-name">${esc(user.firstName)} ${esc(user.lastName)}</h2>
           <div class="pf-email">${esc(user.email)}</div>
+          ${user.avatarAt ? `<button type="button" class="link pf-avatar-remove" data-social="remove-avatar">Remove picture</button>` : ""}
         </div>
       </div>
     </section>
@@ -1554,6 +1566,7 @@ function renderView({ view, id }) {
   if (view === "workouts") return renderWorkouts();
   if (view === "progress") return renderProgress();
   if (view === "profile") return renderProfile();
+  if (view === "squad") return renderSquad();
   return renderHome();
 }
 
@@ -1569,7 +1582,7 @@ function route() {
   keepExercise = from?.view === "exercise" && view === "exercise" && from.id === id;
   const to = current;
   setActiveTab(view);
-  $("#tabbar").hidden = view === "plan" || (view === "coach" && (rawId === "new" || !!coachChat || !coachPlan)); // the planner and the chat have the whole screen
+  $("#tabbar").hidden = view === "plan" || (view === "coach" && !["plan", "diy"].includes(rawId)); // the planner and the chat have the whole screen
   const paint = () => {
     const rendered = renderView(to);
     window.scrollTo(0, 0);

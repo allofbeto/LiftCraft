@@ -45,7 +45,7 @@ const sessCurrent = () => sessItem(session?.at) || sessNext();
 
 /* ---------- starting ---------- */
 
-async function startSession(title, items) {
+async function startSession(title, items, { challenge = false } = {}) {
   if (!items.length) return toast("Nothing to do in this workout yet.", { error: true });
   const today = sessToday();
   const done = {};
@@ -56,7 +56,7 @@ async function startSession(title, items) {
     /* start fresh */
   }
   session = {
-    userId: user.id, day: today, title, startedAt: Date.now(), rest: null, at: null,
+    userId: user.id, day: today, title, challenge, startedAt: Date.now(), rest: null, at: null,
     items: items.map((i) => ({ ...i, state: (done[i.id] || 0) >= i.sets ? "done" : "todo" })),
   };
   const first = sessNext();
@@ -317,6 +317,11 @@ async function finishSession() {
   letScreenSleep();
   const mins = Math.max(1, Math.round((Date.now() - s.startedAt) / 60000));
   const did = new Set(sets.map((x) => x.exerciseId)).size;
+  if (sets.length) {
+    // Friends see it in the squad zone; then any trophy it earned gets its moment.
+    api("feed", { body: { kind: "workout", day: s.day, title: s.title, sets: sets.length, exercises: did, minutes: mins, challenge: !!s.challenge } })
+      .then(() => loadTrophies()).catch(() => {});
+  }
   const dlg = restDialog();
   dlg.innerHTML = `
     <div class="rest-card finish">

@@ -1,0 +1,298 @@
+// The squad zone (friends by 6-character friend code, and a feed of what they're up to), profile
+// pictures, trophies, and the Home challenge workout.
+//
+// GET  /api/squad?day=            your code, friends, and the feed (yours and theirs)
+// POST /api/squad/friends         { code } adds a friend (both ways); DELETE /api/squad/friends/:id
+// POST /api/squad/cheer           { item } cheers a feed item, or takes the cheer back
+// POST /api/feed                  { kind: "workout", ... } a finished guided workout or challenge
+// GET  /api/avatar/:id            a profile picture (yours or a friend's); PUT|DELETE /api/avatar
+// GET  /api/trophies?day=         every trophy with its medal, recording any newly earned
+// POST /api/challenge             { where: "home" | "gym", day } today's challenge workout
+
+import { json } from "./util.js";
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+import { tooMany, hit } from "./security.js";
+import { gameStats } from "./game.js";
+
+const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L: easy to read out loud
+const MAX_FRIENDS = 100;
+const FEED_DAYS = 21;
+const AVATAR_MAX = 200_000; // bytes, after the app shrinks it
+
+const shortName = (u) => `${u.first_name}${u.last_name ? ` ${u.last_name[0]}.` : ""}`;
+const person = (u, me) => ({ id: u.public_id, name: shortName(u), avatarAt: u.avatar_at || 0, me: u.id === me });
+const marks = (n) => Array(n).fill("?").join(", ");
+
+async function friendCode(env, user) {
+  const row = await env.DB.prepare("SELECT friend_code FROM users WHERE id = ?").bind(user.id).first();
+  if (row?.friend_code) return row.friend_code;
+  for (let i = 0; i < 8; i++) {
+    const bytes = crypto.getRandomValues(new Uint8Array(6));
+    const code = [...bytes].map((b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
+    try {
+      await env.DB.prepare("UPDATE users SET friend_code = ? WHERE id = ? AND friend_code IS NULL").bind(code, user.id).run();
+      const again = await env.DB.prepare("SELECT friend_code FROM users WHERE id = ?").bind(user.id).first();
+      if (again?.friend_code) return again.friend_code;
+    } catch {
+      /* taken: try another */
+    }
+  }
+  throw new Error("Couldn't make a friend code. Try again.");
+}
+
+const friendIds = async (env, userId) =>
+  (await env.DB.prepare("SELECT friend_id FROM friendships WHERE user_id = ?").bind(userId).all()).results.map((r) => r.friend_id);
+
+/* ---------- the feed ---------- */
+
+async function squadFeed(env, user, ids) {
+  const since = Date.now() - FEED_DAYS * 864e5;
+  const sinceDay = new Date(since).toISOString().slice(0, 10);
+  const [people, events, days] = await env.DB.batch([
+    env.DB.prepare(`SELECT id, public_id, first_name, last_name, avatar_at FROM users WHERE id IN (${marks(ids.length)})`).bind(...ids),
+    env.DB.prepare(`SELECT * FROM feed WHERE user_id IN (${marks(ids.length)}) AND created_at > ? ORDER BY created_at DESC LIMIT 80`).bind(...ids, since),
+    env.DB.prepare(
+      `SELECT user_id, day, COUNT(*) AS sets, COUNT(DISTINCT exercise_id) AS exercises, SUM(COALESCE(duration_sec, 0)) AS sec, MAX(created_at) AS at
+       FROM sets WHERE user_id IN (${marks(ids.length)}) AND day >= ? GROUP BY user_id, day ORDER BY day DESC LIMIT 120`,
+    ).bind(...ids, sinceDay),
+  ]);
+  const who = new Map(people.results.map((u) => [u.id, person(u, user.id)]));
+  const items = [];
+  const workoutDays = new Set();
+  for (const e of events.results) {
+    const data = JSON.parse(e.data || "{}");
+    if (e.kind === "workout" && data.day) workoutDays.add(`${e.user_id}:${data.day}`);
+    items.push({ key: `e:${e.id}`, who: who.get(e.user_id), kind: e.kind, data, at: e.created_at });
+  }
+  // Days of training without a finished guided workout show as "trained".
+  for (const d of days.results) {
+    if (workoutDays.has(`${d.user_id}:${d.day}`)) continue;
+    items.push({ key: `d:${who.get(d.user_id)?.id}:${d.day}`, who: who.get(d.user_id), kind: "trained",
+      data: { day: d.day, sets: d.sets, exercises: d.exercises, minutes: Math.round(d.sec / 60) }, at: d.at });
+  }
+  items.sort((a, b) => b.at - a.at);
+  const top = items.filter((i) => i.who).slice(0, 60);
+  if (top.length) {
+    const keys = top.map((i) => i.key);
+    const { results } = await env.DB.prepare(
+      `SELECT item, COUNT(*) AS n, MAX(user_id = ?) AS mine FROM cheers WHERE item IN (${marks(keys.length)}) GROUP BY item`,
+    ).bind(user.id, ...keys).all();
+    const byKey = new Map(results.map((r) => [r.item, r]));
+    for (const i of top) {
+      i.cheers = byKey.get(i.key)?.n || 0;
+      i.cheered = !!byKey.get(i.key)?.mine;
+    }
+  }
+  return top;
+}
+
+/* ---------- trophies ---------- */
+
+const TROPHIES = [
+  { id: "workouts", stat: "workoutDays", tiers: [1, 10, 50, 100, 250], name: "Workouts", label: (n) => (n === 1 ? "First workout" : `${n} workouts`) },
+  { id: "streak", stat: "bestStreak", tiers: [3, 7, 30, 100], name: "Streaks", label: (n) => `${n}-day streak` },
+  { id: "prs", stat: "prs", tiers: [1, 10, 50, 100], name: "Personal records", label: (n) => (n === 1 ? "First PR" : `${n} PRs`) },
+  { id: "level", stat: "level", tiers: [5, 10, 25, 50], name: "Levels", label: (n) => `Level ${n}` },
+  { id: "cardio", stat: "cardioMin", tiers: [60, 600, 3000, 6000], name: "Cardio", label: (n) => (n < 120 ? `${n} cardio minutes` : `${n / 60} hours of cardio`) },
+  { id: "quests", stat: "questDays", tiers: [1, 7, 30, 100], name: "Daily quests", label: (n) => (n === 1 ? "Every quest in a day" : `Every quest on ${n} days`) },
+  { id: "guided", stat: "guided", tiers: [1, 10, 50], name: "Guided workouts", label: (n) => (n === 1 ? "First guided workout" : `${n} guided workouts`) },
+  { id: "challenge", stat: "challenges", tiers: [1, 5, 25], name: "Challenges", label: (n) => (n === 1 ? "First challenge" : `${n} challenges`) },
+  { id: "brain", stat: "puzzles", tiers: [1, 10, 50], name: "Brain breaks", label: (n) => (n === 1 ? "First brain break" : `${n} brain breaks`) },
+  { id: "water", stat: "waterDays", tiers: [1, 7, 30], name: "Hydration", label: (n) => (n === 1 ? "Water goal hit" : `Water goal on ${n} days`) },
+  { id: "squad", stat: "friends", tiers: [1, 3, 10], name: "Squad", label: (n) => (n === 1 ? "First friend" : `${n} friends`) },
+];
+
+async function trophies(env, user, today) {
+  const [stats, counts, earned] = await Promise.all([
+    gameStats(env, user.id, today),
+    env.DB.prepare(
+      `SELECT (SELECT COUNT(*) FROM feed WHERE user_id = ?1 AND kind = 'workout') AS guided,
+              (SELECT COUNT(*) FROM feed WHERE user_id = ?1 AND kind = 'workout' AND json_extract(data, '$.challenge') = 1) AS challenges,
+              (SELECT COUNT(*) FROM friendships WHERE user_id = ?1) AS friends`,
+    ).bind(user.id).first(),
+    env.DB.prepare("SELECT trophy, tier, earned_at FROM trophies WHERE user_id = ?").bind(user.id).all(),
+  ]);
+  const all = { ...stats, ...counts };
+  const have = new Map(earned.results.map((r) => [`${r.trophy}:${r.tier}`, r.earned_at]));
+  const now = Date.now();
+  const writes = [];
+  const fresh = [];
+  const list = TROPHIES.map((t) => {
+    const value = all[t.stat] || 0;
+    const tier = t.tiers.filter((n) => value >= n).length;
+    for (let k = 1; k <= tier; k++) {
+      if (have.has(`${t.id}:${k}`)) continue;
+      have.set(`${t.id}:${k}`, now);
+      writes.push(env.DB.prepare("INSERT OR IGNORE INTO trophies (user_id, trophy, tier, earned_at) VALUES (?, ?, ?, ?)").bind(user.id, t.id, k, now));
+      if (k === tier) fresh.push({ id: t.id, tier, label: t.label(t.tiers[k - 1]) });
+    }
+    return {
+      id: t.id, name: t.name, tier, value, tiers: t.tiers,
+      label: tier ? t.label(t.tiers[tier - 1]) : t.label(t.tiers[0]),
+      next: t.tiers[tier] ?? null, nextLabel: t.tiers[tier] != null ? t.label(t.tiers[tier]) : null,
+      earnedAt: tier ? have.get(`${t.id}:${tier}`) : null,
+    };
+  });
+  // Newly earned medals show up for friends (a few at a time, so a backfill doesn't flood the feed).
+  for (const f of fresh.slice(0, 3)) {
+    writes.push(env.DB.prepare("INSERT INTO feed (user_id, kind, data, created_at) VALUES (?, 'trophy', ?, ?)").bind(user.id, JSON.stringify(f), now));
+  }
+  if (writes.length) await env.DB.batch(writes);
+  return { trophies: list, fresh, stats: { streak: all.streak, level: all.level } };
+}
+
+/* ---------- the challenge ---------- */
+
+// Five slots each, one exercise per slot, rotating by day: legs, push, pull, core, a finisher.
+const CHALLENGES = {
+  home: {
+    title: "Home challenge", sets: 3, low: 12, high: 15, rest: 45,
+    slots: [["Bodyweight_Squat", "Bodyweight_Walking_Lunge", "Step-up_with_Knee_Raise", "Single_Leg_Glute_Bridge"], ["Pushups", "Bench_Dips"],
+      ["Superman", "Inverted_Row"], ["Crunches", "Russian_Twist", "Dead_Bug", "Flutter_Kicks"], ["Mountain_Climbers", "Air_Bike"]],
+  },
+  gym: {
+    title: "Gym challenge", sets: 3, low: 10, high: 12, rest: 60,
+    slots: [["Goblet_Squat", "Leg_Press", "Dumbbell_Lunges", "Romanian_Deadlift"], ["Dumbbell_Bench_Press", "Dumbbell_Shoulder_Press", "Cable_Crossover"],
+      ["Wide-Grip_Lat_Pulldown", "Seated_Cable_Rows", "Face_Pull", "Chin-Up"], ["Lying_Leg_Curls", "Leg_Extensions"], ["Hanging_Leg_Raise", "Crunches", "Russian_Twist"]],
+  },
+};
+
+async function challenge(env, user, body, { catalog, createFromCatalog }) {
+  const c = CHALLENGES[body.where];
+  if (!c || !DAY_RE.test(body.day || "")) return { error: "Pick home or the gym." };
+  const n = Math.floor(new Date(`${body.day}T00:00:00Z`) / 864e5);
+  const byId = new Map(catalog.map((x) => [x.id, x]));
+  const picks = c.slots.map((slot, i) => byId.get(slot[(n + i) % slot.length])).filter(Boolean);
+  const { results: mine } = await env.DB.prepare("SELECT id, catalog_id AS catalogId, kind FROM exercises WHERE user_id = ? AND archived = 0").bind(user.id).all();
+  const owned = new Map(mine.filter((x) => x.catalogId).map((x) => [x.catalogId, x]));
+  let folderId = null;
+  const items = [];
+  for (const entry of picks) {
+    let id = owned.get(entry.id)?.id;
+    if (!id) {
+      if (folderId == null) {
+        const f = await env.DB.prepare("SELECT id FROM folders WHERE user_id = ? AND name = 'Challenges' AND parent_id IS NULL").bind(user.id).first();
+        folderId = f?.id ?? (await env.DB.prepare(
+          "INSERT INTO folders (user_id, name, position) SELECT ?, 'Challenges', COALESCE(MAX(position), 0) + 1 FROM folders WHERE user_id = ? RETURNING id",
+        ).bind(user.id, user.id).first()).id;
+      }
+      id = await createFromCatalog(env, user.id, folderId, entry);
+    }
+    items.push({ id, name: entry.name, kind: "strength", sets: c.sets, repsLow: c.low, repsHigh: c.high, restSec: c.rest });
+  }
+  return { challenge: { title: c.title, where: body.where, items } };
+}
+
+/* ---------- routes ---------- */
+
+export async function handleSocial(request, env, user, url, { resource, id, sub, method, body, catalog, createFromCatalog }) {
+  if (resource === "squad" && !id && method === "GET") {
+    const code = await friendCode(env, user);
+    const ids = await friendIds(env, user.id);
+    const friends = ids.length
+      ? (await env.DB.prepare(
+        `SELECT u.id, u.public_id, u.first_name, u.last_name, u.avatar_at, u.level_seen, f.created_at AS since,
+                (SELECT MAX(day) FROM sets s WHERE s.user_id = u.id) AS lastDay
+         FROM users u JOIN friendships f ON f.friend_id = u.id AND f.user_id = ? WHERE u.status = 'active' ORDER BY u.first_name`,
+      ).bind(user.id).all()).results.map((u) => ({ ...person(u, user.id), level: u.level_seen || 1, lastDay: u.lastDay, since: u.since }))
+      : [];
+    const feed = await squadFeed(env, user, [user.id, ...ids]);
+    return json({ code, friends, feed });
+  }
+
+  if (resource === "squad" && id === "friends" && method === "POST") {
+    const code = String(body.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (code.length !== 6) return json({ error: "Friend codes are 6 letters and numbers." }, 400);
+    const key = `friend:${user.id}`;
+    if (await tooMany(env, key, 15, 3600_000)) return json({ error: "Too many tries. Wait a bit, then try again." }, 429);
+    const friend = await env.DB.prepare("SELECT id, public_id, first_name, last_name, avatar_at, status FROM users WHERE friend_code = ?").bind(code).first();
+    if (!friend || friend.status !== "active") {
+      await hit(env, key);
+      return json({ error: "No one has that friend code. Check it and try again." }, 404);
+    }
+    if (friend.id === user.id) return json({ error: "That's your own code. Share it with a friend!" }, 400);
+    const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM friendships WHERE user_id = ?").bind(user.id).first();
+    if (n >= MAX_FRIENDS) return json({ error: `Your squad is full (${MAX_FRIENDS} friends).` }, 400);
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO friendships (user_id, friend_id, created_at) VALUES (?, ?, ?)").bind(user.id, friend.id, now),
+      env.DB.prepare("INSERT OR IGNORE INTO friendships (user_id, friend_id, created_at) VALUES (?, ?, ?)").bind(friend.id, user.id, now),
+    ]);
+    return json({ friend: person(friend, user.id) }, 201);
+  }
+
+  if (resource === "squad" && id === "friends" && method === "DELETE" && sub) {
+    const friend = await env.DB.prepare("SELECT id FROM users WHERE public_id = ?").bind(sub).first();
+    if (friend) {
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM friendships WHERE user_id = ? AND friend_id = ?").bind(user.id, friend.id),
+        env.DB.prepare("DELETE FROM friendships WHERE user_id = ? AND friend_id = ?").bind(friend.id, user.id),
+      ]);
+    }
+    return json({ ok: true });
+  }
+
+  if (resource === "squad" && id === "cheer" && method === "POST") {
+    const item = String(body.item || "");
+    if (!/^(e:\d+|d:[0-9a-f-]{36}:\d{4}-\d{2}-\d{2})$/.test(item)) return json({ error: "Bad item." }, 400);
+    const r = await env.DB.prepare("DELETE FROM cheers WHERE item = ? AND user_id = ?").bind(item, user.id).run();
+    if (!r.meta.changes) await env.DB.prepare("INSERT INTO cheers (item, user_id, created_at) VALUES (?, ?, ?)").bind(item, user.id, Date.now()).run();
+    const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM cheers WHERE item = ?").bind(item).first();
+    return json({ cheers: n, cheered: !r.meta.changes });
+  }
+
+  if (resource === "feed" && method === "POST") {
+    if (body.kind !== "workout" || !DAY_RE.test(body.day || "")) return json({ error: "Bad event." }, 400);
+    const int = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+    const data = {
+      day: body.day, title: String(body.title || "Workout").replace(/\s+/g, " ").trim().slice(0, 60),
+      sets: int(body.sets, 500), exercises: int(body.exercises, 50), minutes: int(body.minutes, 600), challenge: body.challenge ? 1 : 0,
+    };
+    await env.DB.prepare("INSERT INTO feed (user_id, kind, data, created_at) VALUES (?, 'workout', ?, ?)").bind(user.id, JSON.stringify(data), Date.now()).run();
+    return json({ ok: true }, 201);
+  }
+
+  if (resource === "avatar" && method === "PUT") {
+    const m = /^data:(image\/(?:webp|jpeg|png));base64,([A-Za-z0-9+/=]+)$/.exec(String(body.data || ""));
+    if (!m) return json({ error: "That picture couldn't be read. Try another." }, 400);
+    const bytes = Uint8Array.from(atob(m[2]), (ch) => ch.charCodeAt(0));
+    if (bytes.length > AVATAR_MAX) return json({ error: "That picture is too big." }, 400);
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO avatars (user_id, mime, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at",
+      ).bind(user.id, m[1], bytes, now),
+      env.DB.prepare("UPDATE users SET avatar_at = ? WHERE id = ?").bind(now, user.id),
+    ]);
+    return json({ avatarAt: now });
+  }
+  if (resource === "avatar" && method === "DELETE") {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM avatars WHERE user_id = ?").bind(user.id),
+      env.DB.prepare("UPDATE users SET avatar_at = 0 WHERE id = ?").bind(user.id),
+    ]);
+    return json({ avatarAt: 0 });
+  }
+  if (resource === "avatar" && method === "GET" && id) {
+    // Your own picture, or a friend's.
+    const r = await env.DB.prepare(
+      `SELECT a.mime, a.data FROM avatars a JOIN users u ON u.id = a.user_id
+       WHERE u.public_id = ? AND (u.id = ? OR EXISTS (SELECT 1 FROM friendships f WHERE f.user_id = ? AND f.friend_id = u.id))`,
+    ).bind(id, user.id, user.id).first();
+    if (!r) return new Response("Not found", { status: 404 });
+    return new Response(new Uint8Array(r.data), { headers: { "content-type": r.mime, "cache-control": "private, max-age=31536000, immutable" } });
+  }
+
+  if (resource === "trophies" && method === "GET") {
+    const day = url.searchParams.get("day");
+    if (!DAY_RE.test(day || "")) return json({ error: "Enter a valid day." }, 400);
+    return json(await trophies(env, user, day));
+  }
+
+  if (resource === "challenge" && method === "POST") {
+    const r = await challenge(env, user, body, { catalog, createFromCatalog });
+    return r.error ? json(r, 400) : json(r);
+  }
+  return json({ error: "Not found." }, 404);
+}

@@ -372,6 +372,7 @@ async function renderCoach() {
 function drawCoach() {
   const { log, pending } = coachTranscript();
   const old = coachChat.shown;
+  const prevTop = $(".coach-scroll")?.scrollTop; // keep the place on a redraw, so only new messages move
   app.innerHTML = `
     <div class="wiz coach">
       <div class="wiz-top coach-top">
@@ -398,7 +399,8 @@ function drawCoach() {
   items.forEach((el, i) => (el.style.animationDelay = `${i * 380}ms`));
   setTimeout(() => foot.classList.remove("wait"), items.length * 380);
   const scroll = $(".coach-scroll");
-  requestAnimationFrame(() => scroll.scrollTo({ top: scroll.scrollHeight, behavior: old ? "smooth" : "auto" }));
+  if (prevTop != null) scroll.scrollTop = prevTop;
+  requestAnimationFrame(() => scroll.scrollTo({ top: scroll.scrollHeight, behavior: old && prevTop != null ? "smooth" : "auto" }));
   setTimeout(() => scroll.scrollTo({ top: scroll.scrollHeight, behavior: "smooth" }), items.length * 380 + 50);
   if (pending === "build" && !coachChat.building && !coachChat.built && !coachChat.error) coachBuild();
   if (pending === "review" && !coachChat.reviewing && !coachChat.review && !coachChat.error) coachReview();

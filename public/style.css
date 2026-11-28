@@ -1824,3 +1824,76 @@ body > .card .logo { margin-bottom:22px; }
 .rv-cardio { display:flex; gap:10px; align-items:flex-start; margin-top:6px; padding:10px; border-radius:14px; background:color-mix(in srgb, var(--spark) 12%, var(--card)); }
 .rv-cardio p { margin:0; font-size:14px; }
 .rv-cardio b { display:block; }
+
+/* ---------- profile pictures ---------- */
+.avatar { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:50%; overflow:hidden; background:var(--flame); color:#fff; font-weight:900; font-size:14px; }
+.avatar img { width:100%; height:100%; object-fit:cover; display:block; }
+.duo-avatar { padding:0; overflow:hidden; }
+.duo-avatar .avatar { width:100%; height:100%; font-size:13px; }
+.duo-squad { display:grid; place-items:center; width:36px; height:36px; border-radius:50%; border:2px solid var(--line); background:var(--raised); color:var(--text); cursor:pointer; }
+.pf-avatar-pick { position:relative; flex:none; cursor:pointer; border-radius:50%; }
+.pf-avatar-pick .avatar.pf-avatar { width:72px; height:72px; font-size:26px; }
+.pf-avatar-cam { position:absolute; right:-2px; bottom:-2px; display:grid; place-items:center; width:28px; height:28px; border-radius:50%; background:var(--card); border:2px solid var(--line); color:var(--text); }
+.pf-avatar-cam svg { width:15px; height:15px; }
+.pf-avatar-pick:focus-within { outline:2px solid var(--accent); outline-offset:3px; }
+.pf-avatar-remove { margin-top:4px; font-size:13px; }
+
+/* ---------- Home: first button extras ---------- */
+.home-also { display:block; margin:6px auto 0; }
+
+/* ---------- the challenge prompt ---------- */
+.ch-where { display:grid; grid-template-columns:1fr 1fr; gap:10px; width:100%; }
+.ch-opt { display:grid; justify-items:center; gap:2px; padding:16px 8px; border-radius:18px; border:2px solid var(--line); background:var(--card); box-shadow:0 4px 0 var(--line);
+  color:var(--text); cursor:pointer; transition:transform 80ms ease, box-shadow 80ms ease; }
+.ch-opt:active { transform:translateY(4px); box-shadow:none; }
+.ch-opt span { font-size:34px; }
+.ch-opt b { font-size:16px; font-weight:800; }
+.ch-opt small { font-size:12px; color:var(--muted); font-weight:600; }
+
+/* ---------- trophy case (Progress) ---------- */
+.trophy-case { margin-bottom:14px; padding:14px; border-radius:20px; border:2px solid var(--line); background:var(--card); box-shadow:0 4px 0 var(--line); }
+.trophy-case header { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:10px; }
+.trophy-case h2 { margin:0; font-size:18px; font-weight:800; }
+.trophy-case header span { font-size:13px; font-weight:700; color:var(--muted); }
+.trophy-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:8px; }
+.trophy { --m:var(--line); --m2:var(--line); display:grid; justify-items:center; gap:2px; padding:12px 8px 10px; text-align:center; border-radius:16px;
+  border:2px solid var(--m); background:color-mix(in srgb, var(--m) 14%, var(--card)); }
+.trophy b { font-size:13px; font-weight:800; line-height:1.2; }
+.trophy small { font-size:11px; color:var(--muted); font-weight:700; }
+.trophy-medal { display:grid; place-items:center; width:58px; height:58px; margin-bottom:4px; border-radius:50%;
+  background:radial-gradient(circle at 35% 30%, color-mix(in srgb, #fff 55%, var(--m)), var(--m) 60%, var(--m2)); box-shadow:0 3px 0 var(--m2); }
+.trophy-medal img { width:44px; height:44px; object-fit:contain; }
+.trophy.locked .trophy-medal { filter:grayscale(1); opacity:.45; }
+.trophy.bronze { --m:#d9864a; --m2:#a8622f; }
+.trophy.silver { --m:#b9c2cc; --m2:#8a949e; }
+.trophy.gold { --m:#ffc800; --m2:#cc9a00; }
+.trophy.platinum { --m:#7fd6e8; --m2:#4aa9bd; }
+.trophy.diamond { --m:#ce82ff; --m2:#a568cc; }
+.trophy-bar { width:100%; height:6px; margin-top:4px; border-radius:999px; background:color-mix(in srgb, var(--line) 80%, transparent); overflow:hidden; }
+.trophy-bar i { display:block; height:100%; border-radius:inherit; background:var(--m2); }
+.trophy.locked .trophy-bar i { background:var(--muted); }
+
+/* ---------- the squad zone ---------- */
+.sq-card { display:flex; align-items:center; gap:12px; width:100%; margin-bottom:14px; padding:10px 14px; border-radius:18px; border:2px solid var(--spark);
+  background:color-mix(in srgb, var(--spark) 12%, var(--card)); box-shadow:0 4px 0 #cca000; color:var(--text); text-align:left; cursor:pointer; }
+.sq-card-art { flex:none; display:flex; align-items:flex-end; }
+.sq-card-art .idle-sprite { height:52px; }
+.sq-card-art .idle-sprite + .idle-sprite { margin-left:-12px; }
+.sq-card > span:nth-child(2) { flex:1; display:grid; }
+.sq-card small { font-size:13px; color:var(--muted); font-weight:600; }
+.sq-code { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-radius:20px; border:2px solid var(--torch-edge);
+  background:color-mix(in srgb, var(--torch) 12%, var(--card)); box-shadow:0 4px 0 var(--torch-edge); }
+.sq-code-v { display:block; margin-top:2px; font-size:32px; font-weight:900; letter-spacing:.18em; font-variant-numeric:tabular-nums; }
+.sq-code .sess-btn { flex:none; }
+.sq-add { display:flex; gap:8px; margin-top:12px; }
+.sq-add input { flex:1; min-width:0; text-transform:uppercase; letter-spacing:.12em; font-weight:800; }
+.sq-friends, .sq-feed { display:grid; gap:8px; }
+.sq-friend, .sq-item { display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:16px; border:2px solid var(--line); background:var(--card); }
+.sq-friend-main, .sq-item-main { flex:1; min-width:0; display:grid; gap:1px; }
+.sq-friend-main small, .sq-item-main small { font-size:12px; color:var(--muted); font-weight:600; }
+.sq-item-main p { margin:0; font-size:14px; }
+.sq-ago { font-size:11px !important; }
+.sq-cheer { flex:none; display:inline-flex; align-items:center; gap:4px; min-width:52px; justify-content:center; padding:6px 10px; border-radius:999px;
+  border:2px solid var(--line); background:var(--card); font-size:16px; cursor:pointer; filter:grayscale(1); }
+.sq-cheer span { font-size:13px; font-weight:800; color:var(--text); filter:none; }
+.sq-cheer.on { filter:none; border-color:var(--torch); background:color-mix(in srgb, var(--torch) 14%, var(--card)); }

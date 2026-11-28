@@ -10,6 +10,7 @@ import { withSecurityHeaders, rejectCrossSite } from "./security.js";
 import { setRow, convertNoteSets, createSet, updateSet, deleteSet } from "./sets.js";
 import { handleCoach } from "./coach.js";
 import { handleGame } from "./game.js";
+import { handleSocial } from "./social.js";
 
 const cleanName = (v) => String(v ?? "").trim().slice(0, 80);
 const UNITS = ["lb", "kg"];
@@ -1122,6 +1123,11 @@ async function handleData(request, env, url, user) {
     const body = ["POST", "PUT"].includes(request.method) ? await request.json().catch(() => ({})) : {};
     return handleGame(request, env, user, url, { resource, sub: rawId || null, method: request.method, body });
   }
+  // The squad zone, profile pictures, trophies and the challenge (src/social.js)
+  if (["squad", "feed", "avatar", "trophies", "challenge"].includes(resource)) {
+    const body = ["POST", "PUT"].includes(request.method) ? await request.json().catch(() => ({})) : {};
+    return handleSocial(request, env, user, url, { resource, id: rawId || null, sub: sub || null, method: request.method, body, catalog: CATALOG, createFromCatalog });
+  }
   // /api/coach, /api/coach/plans, /api/coach/plans/:id[/start]
   if (resource === "coach") {
     const [, , plans, planId, action] = url.pathname.split("/").filter(Boolean);
@@ -1537,7 +1543,7 @@ async function handleData(request, env, url, user) {
   return json({ error: "Not found." }, 404);
 }
 
-const DATA_ROUTES = /^\/api\/(game|water|puzzles|coach|library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|sets)(\/|$)/;
+const DATA_ROUTES = /^\/api\/(squad|feed|avatar|trophies|challenge|game|water|puzzles|coach|library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|sets)(\/|$)/;
 const READ_ONLY = "You're viewing this account as an admin, so it's read-only.";
 
 async function handleApi(request, env, url, ctx) {

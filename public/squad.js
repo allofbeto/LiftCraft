@@ -34,6 +34,8 @@ const MOMENTS = {
   "sizzle/water": ["sizzle", "delighted", ["Hydration goal: crushed!", "Look at you, all juicy and hydrated!", "Water goal done. Chef's kiss!"]],
   "blaze/plan": ["blaze", "confident", ["Your plan is locked in. Let's work.", "New plan. Same fire.", "I made this one just for you."]],
   "blaze/return": ["blaze", "embarrassed", ["I definitely wasn't waiting for you.", "Missed you. Don't make it weird.", "Welcome back. Ready when you are."]],
+  "torch/trophy": ["torch", "excited", ["New medal for the trophy case!", "Look at that shine. Earned it!", "Trophy unlocked, bro!"]],
+  "spark/friend": ["spark", "excited", ["New squad member! Let's GO!", "The squad just got bigger!", "Friends make it faster. Welcome!"]],
 };
 
 const SMALL_COOLDOWN_MS = 3 * 60 * 1000;

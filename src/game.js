@@ -197,6 +197,46 @@ function dayXp(day, log, facts, streak) {
   return { xp: lines.reduce((s, l) => s + l.xp, 0), lines };
 }
 
+/* ---------- lifetime stats, for trophies ---------- */
+
+// Totals across everything logged: workout days, PRs, the best streak, level, cardio minutes,
+// days with every quest done, brain breaks and water goals hit.
+export async function gameStats(env, userId, today) {
+  const log = await loadLog(env, userId);
+  const facts = dayFacts(log);
+  const start = log.user.game_start || today;
+  let xp = 0;
+  let questDays = 0;
+  for (let d = start; d <= today; d = addDays(d, 1)) {
+    xp += dayXp(d, log, facts, streakAt(d, log, facts, today)).xp;
+    const { quests } = questsFor(d, log, facts);
+    if (quests.length && quests.every((q) => q.done)) questDays++;
+  }
+  // Best run of counting days, from the first thing ever logged.
+  const first = [log.sets[0]?.day, ...log.meals.keys(), ...log.water.keys(), ...log.puzzles.keys()].filter(Boolean).sort()[0] || today;
+  let best = 0;
+  let run = 0;
+  for (let d = first < addDays(today, -1100) ? addDays(today, -1100) : first; d <= today; d = addDays(d, 1)) {
+    run = dayCounts(d, log, facts) ? run + 1 : 0;
+    best = Math.max(best, run);
+  }
+  let workoutDays = 0;
+  let prs = 0;
+  let cardioSec = 0;
+  for (const f of facts.values()) {
+    if (f.any) workoutDays++;
+    prs += f.prs.size;
+    cardioSec += f.cardioSec;
+  }
+  const goal = log.user.water_goal || 8;
+  return {
+    workoutDays, prs, bestStreak: best, streak: streakAt(today, log, facts, today), level: levelFromXp(xp).level, xp,
+    cardioMin: Math.round(cardioSec / 60), questDays,
+    puzzles: [...log.puzzles.values()].reduce((a, b) => a + b, 0),
+    waterDays: [...log.water.values()].filter((g) => g >= goal).length,
+  };
+}
+
 /* ---------- routes ---------- */
 
 const validDay = (d) => DAY_RE.test(d || "");
@@ -234,7 +274,13 @@ export async function handleGame(request, env, user, url, { resource, sub, metho
   if (resource === "game" && sub === "seen" && method === "POST") {
     const level = Number(body.level);
     if (!Number.isInteger(level) || level < 1) return json({ error: "Invalid level." }, 400);
+    const { level_seen: before } = await env.DB.prepare("SELECT level_seen FROM users WHERE id = ?").bind(user.id).first();
     await env.DB.prepare("UPDATE users SET level_seen = MAX(level_seen, ?) WHERE id = ?").bind(level, user.id).run();
+    if (level > before && level % 5 === 0) {
+      // Every 5th level shows up for friends in the squad zone.
+      await env.DB.prepare("INSERT INTO feed (user_id, kind, data, created_at) VALUES (?, 'level', ?, ?)")
+        .bind(user.id, JSON.stringify({ level, title: levelTitle(level) }), Date.now()).run();
+    }
     return json({ ok: true });
   }
 

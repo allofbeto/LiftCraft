@@ -64,7 +64,7 @@ export async function currentUser(request, env, ctx, token = getCookie(request, 
   const now = Date.now();
   const row = await env.DB.prepare(
     `SELECT u.id, u.public_id, u.email, u.first_name, u.last_name, u.role, u.status,
-            u.squad_reactions, u.squad_meal_nudge, u.training_days, s.impersonator_id, s.last_seen_at
+            u.squad_reactions, u.squad_meal_nudge, u.training_days, u.avatar_at, s.impersonator_id, s.last_seen_at
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`,
   )
@@ -89,6 +89,7 @@ export async function currentUser(request, env, ctx, token = getCookie(request, 
     lastName: row.last_name,
     role: row.role,
     squad: squadSettings(row),
+    avatarAt: row.avatar_at || 0,
     impersonatorId: row.impersonator_id,
   };
 }
@@ -108,6 +109,7 @@ export const publicUser = (u) => ({
   lastName: u.lastName ?? u.last_name,
   role: u.role,
   squad: u.squad ?? squadSettings(u),
+  avatarAt: u.avatarAt ?? u.avatar_at ?? 0, // when the profile picture last changed; 0 is none
 });
 
 /* ---------- validation ---------- */
