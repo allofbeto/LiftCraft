@@ -15,19 +15,15 @@ function preloadCheer() {
   cheerImage.src = CHEER_SRC;
 }
 
-// The heaviest weighted set ever logged on an exercise, from its day notes and any older
-// structured entries, as { weight, unit, lb }. Null when nothing weighted is logged yet.
+// The heaviest weighted set ever logged on an exercise, as { weight, unit, lb }.
+// Null when nothing weighted is logged yet.
 function heaviestLogged(detail) {
   let best = null;
-  const consider = (weight, unit) => {
-    if (weight == null || !Number.isFinite(Number(weight)) || !unit) return;
-    const lb = unit === "kg" ? Number(weight) * LB_PER_KG : Number(weight);
-    if (!best || lb > best.lb) best = { weight: Number(weight), unit, lb };
-  };
-  for (const note of Object.values(detail.notes || {})) {
-    for (const s of parseSets(note || "")) consider(s.weight, s.unit);
+  for (const s of detail.sets || []) {
+    if (s.weight === null) continue;
+    const lb = s.unit === "kg" ? s.weight * LB_PER_KG : s.weight;
+    if (!best || lb > best.lb) best = { weight: s.weight, unit: s.unit, lb };
   }
-  for (const e of detail.entries || []) consider(e.weight, e.unit);
   return best;
 }
 

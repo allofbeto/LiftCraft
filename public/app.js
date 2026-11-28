@@ -775,23 +775,116 @@ async function renderExercise(id) {
   calMonth = startOfMonth(now);
   detailsOpen = false;
   unit = "lb";
-  lastWeight = lastLoggedWeight(detail.notes);
+  lastWeight = lastLoggedWeight(detail.sets);
+  editingSet = null;
   if (current.stats) drawExerciseStats();
   else drawExercise();
   if (performance.now() - started > 200) animateIn(app); // it replaced visible placeholders
 }
 
-// The weight of the most recently logged set, from the newest day with one, so the weight box
-// always ghosts it. Sets logged in the other unit are converted to pounds, the unit shown first.
-function lastLoggedWeight(notes) {
-  for (const day of Object.keys(notes).sort().reverse()) {
-    const sets = [...(notes[day] || "").matchAll(/·\s*(\d+(?:\.\d+)?)\s*(lb|kg)\s*×/g)];
-    if (!sets.length) continue;
-    const [, w, u] = sets[sets.length - 1];
-    return u === "kg" ? String(Math.round(Number(w) * 2.20462 * 2) / 2) : w;
-  }
-  return "";
+// The weight of the most recently logged set, so the weight box always ghosts it. Sets logged in
+// the other unit are converted to pounds, the unit shown first. (detail.sets is oldest first.)
+function lastLoggedWeight(sets) {
+  const last = sets.findLast((s) => s.weight !== null);
+  if (!last) return "";
+  return last.unit === "kg" ? String(Math.round(last.weight * LB_PER_KG * 2) / 2) : String(last.weight);
 }
+
+/* ---------- logged sets ---------- */
+// Each set is a row from the server: { id, day, loggedAt, weight, unit, reps, repsLeft, repsRight }.
+// loggedAt is the lifter's own wall-clock time, "YYYY-MM-DDTHH:MM:SS" (null for a few old sets).
+
+let editingSet = null; // id of the set being edited in place
+const REST_SHOWN_FOR = 60 * 60; // the live rest timer stops after an hour
+
+const clockSecs = (t) => (t ? Number(t.slice(11, 13)) * 3600 + Number(t.slice(14, 16)) * 60 + Number(t.slice(17, 19)) : null);
+function fmtSetTime(t) {
+  const h = Number(t.slice(11, 13));
+  return `${h % 12 || 12}:${t.slice(14, 16)}:${t.slice(17, 19)} ${h < 12 ? "AM" : "PM"}`;
+}
+const fmtGap = (s) =>
+  s >= 3600 ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
+const fmtWeightNum = (w) => String(Number(w.toFixed(2)));
+const setReps = (s) => (s.reps === null ? `L ${s.repsLeft} / R ${s.repsRight}` : String(s.reps));
+const setText = (s) => `${s.weight === null ? "Bodyweight" : `${fmtWeightNum(s.weight)} ${s.unit}`} × ${setReps(s)}`;
+const nowStamp = (day) => {
+  const d = new Date();
+  return `${day}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+};
+
+// The selected day's sets, oldest first, with each one's number and the rest before it.
+function daySets() {
+  const list = detail.sets.filter((s) => s.day === selDay);
+  return list.map((s, i) => {
+    const prev = list[i - 1];
+    const gap = prev?.loggedAt && s.loggedAt ? clockSecs(s.loggedAt) - clockSecs(prev.loggedAt) : null;
+    return { s, n: i + 1, rest: gap !== null && gap >= 0 ? gap : null };
+  });
+}
+
+function setsHtml() {
+  const rows = daySets();
+  const head = `<div class="sets-head"><h3>Sets${rows.length ? ` <span class="sets-count">${rows.length}</span>` : ""}</h3><span id="rest-timer" aria-live="off"></span></div>`;
+  if (!rows.length) return `${head}<p class="sets-empty muted">No sets on this day yet.</p>`;
+  // Newest first, so the set just logged is right under the form.
+  return `${head}<ol class="sets-list">${rows.reverse().map(({ s, n, rest }) => (s.id === editingSet ? setEditHtml(s, n) : `
+    <li class="set-row">
+      <button type="button" class="set-main" data-act="edit-set" data-id="${s.id}" aria-label="Set ${n}: ${esc(setText(s))}. Edit">
+        <span class="set-n">${n}</span>
+        <span class="set-what">${esc(setText(s))}</span>
+        <span class="set-when">${s.loggedAt ? fmtSetTime(s.loggedAt) : ""}${rest !== null ? `<em>rest ${fmtGap(rest)}</em>` : ""}</span>
+      </button>
+    </li>`)).join("")}</ol>`;
+}
+
+function setEditHtml(s, n) {
+  const num = (name, value, label, mode = "numeric") =>
+    `<label class="set-fld"><span>${label}</span><input name="${name}" type="number" inputmode="${mode}" min="0" step="${mode === "decimal" ? "any" : "1"}" value="${value ?? ""}"></label>`;
+  return `
+    <li class="set-row editing">
+      <form class="set-edit" data-id="${s.id}" data-unit="${s.unit}" novalidate>
+        <span class="set-n">${n}</span>
+        <div class="set-fields">
+          <label class="set-fld"><span>Weight (<button type="button" class="unit-btn" data-act="set-edit-unit">${s.unit === "lb" ? "Lb" : "Kg"}</button>)</span>
+            <input name="weight" type="number" inputmode="decimal" min="0" step="any" value="${s.weight ?? ""}" placeholder="Bodyweight"></label>
+          ${s.reps === null ? num("repsLeft", s.repsLeft, "Left") + num("repsRight", s.repsRight, "Right") : num("reps", s.reps, "Reps")}
+        </div>
+        <p class="error" role="alert"></p>
+        <div class="set-edit-actions">
+          <button type="button" class="link set-delete" data-act="delete-set" data-id="${s.id}">Delete</button>
+          <button type="button" class="ghost" data-act="cancel-set-edit">Cancel</button>
+          <button type="submit" class="primary">Save</button>
+        </div>
+      </form>
+    </li>`;
+}
+
+// Redraws just the sets, leaving the form and notes (and anything being typed) alone.
+function drawSets() {
+  const box = $("#sets-box");
+  if (!box) return;
+  box.innerHTML = setsHtml();
+  tickRest();
+  box.querySelector(".set-edit input")?.focus();
+}
+
+// "Resting 1:23" since the newest set, while looking at today. Stops after an hour.
+let restTimer = null;
+function tickRest() {
+  const el = $("#rest-timer");
+  if (!el) return void (clearInterval(restTimer), (restTimer = null));
+  const today = localKey(new Date());
+  const last = selDay === today ? daySets().at(-1)?.s : null;
+  const since = last?.loggedAt ? clockSecs(nowStamp(today)) - clockSecs(last.loggedAt) : null;
+  const show = since !== null && since >= 0 && since < REST_SHOWN_FOR;
+  el.textContent = show ? `Resting ${fmtGap(since)}` : "";
+  if (show && !restTimer) restTimer = setInterval(tickRest, 1000);
+  if (!show && restTimer) clearInterval(restTimer), (restTimer = null);
+}
+
+// Days with sets or a note, for the calendar dots and the list counts.
+const trainedDays = () =>
+  new Set([...detail.sets.map((s) => s.day), ...Object.keys(detail.notes).filter((k) => (detail.notes[k] || "").trim())]);
 
 function startOfWeek(d) {
   const s = new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -907,8 +1000,7 @@ function drawExercise() {
   const y = window.scrollY;
   const { exercise: x, notes } = detail;
   const back = x.folderId != null ? `#/folder/${x.folderId}` : "#/workouts";
-  // Days are "recorded" when they hold any journal text (sets are logged into the notes).
-  const recorded = new Set(Object.keys(notes).filter((k) => (notes[k] || "").trim()));
+  const recorded = trainedDays();
   const sub = [x.equipment, x.muscle].filter(Boolean).join(" · ");
   const unitLabel = unit === "lb" ? "Lb" : "Kg";
 
@@ -986,16 +1078,18 @@ function drawExercise() {
         </div>
         <p class="error" role="alert"></p>
       </form>
+      <div id="sets-box" class="sets-box">${setsHtml()}</div>
     </section>
 
     <section class="panel">
       <div class="notes-head"><h2>Workout Notes</h2><span id="note-status" class="muted">Ready</span></div>
       <div class="notes-box">
         <div class="eyebrow">Personal notes</div>
-        <textarea data-f="note" rows="5" maxlength="5000" placeholder="Add notes about your workout...">${esc(notes[selDay] || "")}</textarea>
+        <textarea data-f="note" rows="4" maxlength="5000" placeholder="How did it feel? Anything to try next time?">${esc(notes[selDay] || "")}</textarea>
       </div>
     </section>`;
   window.scrollTo(0, y);
+  tickRest();
   playExerciseMotion();
 }
 
@@ -1235,7 +1329,7 @@ async function commitSet(explicit) {
       if (explicit) err.textContent = "Reps must be whole numbers.";
       return;
     }
-    repsPart = `L ${l} / R ${r}`;
+    repsPart = { repsLeft: Number(l), repsRight: Number(r) };
   } else {
     const reps = form.reps.value.trim();
     if (reps === "") {
@@ -1246,31 +1340,25 @@ async function commitSet(explicit) {
       if (explicit) err.textContent = "Reps must be a whole number.";
       return;
     }
-    repsPart = reps;
+    repsPart = { reps: Number(reps) };
   }
   committing = true;
   lastWeight = weight; // carry the weight into the next set
 
-  // The captured set lives only in the day's Workout Notes, as one appended line.
-  const time = new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
-  const set = weight !== "" ? `${weight} ${unit} × ${repsPart}` : `Bodyweight × ${repsPart}`;
-  const line = `${time} · ${set}`;
-  const existing = (detail.notes[selDay] || "").replace(/\s+$/, "");
-  const updated = existing ? `${existing}\n${line}` : line;
-
+  const body = { day: selDay, loggedAt: nowStamp(selDay), weight, unit, ...repsPart };
   // Heaviest set before this one, to spot a new personal best once it's saved.
   const previousBest = weight !== "" ? heaviestLogged(detail) : null;
   const exerciseName = detail.exercise.name;
+  const exerciseId = detail.exercise.id;
 
-  // Cancel any pending free-text note save so it can't overwrite this append.
-  clearTimeout(noteTimer);
-  pendingNote = null;
   try {
-    await api(`exercises/${detail.exercise.id}/notes/${selDay}`, { method: "PUT", body: { note: updated } });
-    detail.notes[selDay] = updated;
+    const { set } = await api(`exercises/${exerciseId}/sets`, { body });
+    if (detail?.exercise.id !== exerciseId) return; // left the exercise while saving
+    detail.sets.push(set);
+    sortSets();
     syncCounts();
     drawExercise();
-    $(".notes-box")?.classList.add("flash");
+    $(".sets-list .set-row")?.classList.add("just-logged");
     $(".save-btn")?.classList.add("logged");
     if (isWeightPR(previousBest, weight, unit)) {
       celebrateWeightPR({ weight, unit, previous: previousBest, exerciseName });
@@ -1285,16 +1373,53 @@ async function commitSet(explicit) {
 }
 
 app.addEventListener("submit", (e) => {
+  if (e.target.matches(".set-edit")) {
+    e.preventDefault();
+    return saveSetEdit(e.target);
+  }
   if (e.target.id !== "log-form") return;
   e.preventDefault();
   commitSet(true);
 });
 
+// Keeps detail.sets oldest first: by day, then time (unknown times first), then id.
+function sortSets() {
+  detail.sets.sort((a, b) => a.day.localeCompare(b.day) || (a.loggedAt ?? "").localeCompare(b.loggedAt ?? "") || a.id - b.id);
+}
+
+async function saveSetEdit(form) {
+  const err = form.querySelector(".error");
+  const btn = form.querySelector('button[type="submit"]');
+  const f = form.elements;
+  const whole = (v) => /^\d+$/.test(v.trim());
+  const reps = f.reps ? [f.reps.value] : [f.repsLeft.value, f.repsRight.value];
+  if (!reps.every(whole)) return void (err.textContent = "Reps must be whole numbers.");
+  const body = {
+    weight: f.weight.value.trim(),
+    unit: form.dataset.unit,
+    ...(f.reps ? { reps: Number(f.reps.value) } : { repsLeft: Number(f.repsLeft.value), repsRight: Number(f.repsRight.value) }),
+  };
+  err.textContent = "";
+  btn.disabled = true;
+  try {
+    const { set } = await api(`sets/${form.dataset.id}`, { method: "PUT", body });
+    const i = detail.sets.findIndex((s) => s.id === set.id);
+    if (i >= 0) detail.sets[i] = set;
+    editingSet = null;
+    lastWeight = lastLoggedWeight(detail.sets);
+    drawSets();
+    $(`.set-main[data-id="${set.id}"]`)?.closest(".set-row")?.classList.add("just-logged");
+  } catch (ex) {
+    err.textContent = ex.message;
+    btn.disabled = false;
+  }
+}
+
 // Keep the list screens' counts in step with the open exercise.
 function syncCounts() {
   const row = exercises.find((x) => x.id === detail.exercise.id);
   if (row) {
-    const days = Object.keys(detail.notes).filter((k) => (detail.notes[k] || "").trim()).sort();
+    const days = [...trainedDays()].sort();
     row.dayCount = days.length;
     row.lastDay = days.at(-1) || null;
   }
@@ -1308,6 +1433,45 @@ const actions = {
     folders = exercises = [];
     location.hash = "";
     signedOut();
+  },
+  "edit-set"(d) {
+    editingSet = Number(d.id);
+    drawSets();
+  },
+  "cancel-set-edit"() {
+    editingSet = null;
+    drawSets();
+  },
+  "set-edit-unit"(d, btn) {
+    const form = btn.closest(".set-edit");
+    form.dataset.unit = form.dataset.unit === "lb" ? "kg" : "lb";
+    btn.textContent = form.dataset.unit === "lb" ? "Lb" : "Kg";
+  },
+  async "delete-set"(d) {
+    const id = Number(d.id);
+    const set = detail.sets.find((s) => s.id === id);
+    if (!set) return;
+    const exerciseId = detail.exercise.id;
+    await api(`sets/${id}`, { method: "DELETE" });
+    detail.sets = detail.sets.filter((s) => s.id !== id);
+    editingSet = null;
+    lastWeight = lastLoggedWeight(detail.sets);
+    syncCounts();
+    drawExercise();
+    toast(`Deleted ${setText(set)}`, {
+      action: "Undo",
+      onAction: async () => {
+        const { set: back } = await api(`exercises/${exerciseId}/sets`, {
+          body: { day: set.day, loggedAt: set.loggedAt, weight: set.weight ?? "", unit: set.unit, ...(set.reps === null ? { repsLeft: set.repsLeft, repsRight: set.repsRight } : { reps: set.reps }) },
+        });
+        if (detail?.exercise.id !== exerciseId) return;
+        detail.sets.push(back);
+        sortSets();
+        lastWeight = lastLoggedWeight(detail.sets);
+        syncCounts();
+        drawExercise();
+      },
+    });
   },
   "delete-account"() {
     const dlg = $("#delete-account");

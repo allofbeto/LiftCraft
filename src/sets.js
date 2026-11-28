@@ -1,0 +1,162 @@
+// Logged sets: one row each in the `sets` table.
+//
+// Sets used to be lines appended to a day's notes ("9:36:27 PM · 120 lb × 8"). convertNoteSets
+// moves those lines into `sets` and leaves the rest of the note as the user's own text. It runs
+// when the library loads, when an exercise opens, after every note save (an app tab opened before
+// this change still appends lines), and from the cron trigger.
+
+import { json } from "./util.js";
+
+const UNITS = ["lb", "kg"];
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/; // the lifter's local wall-clock time
+
+export const setRow = (s) => ({
+  id: s.id,
+  day: s.day,
+  loggedAt: s.logged_at, // local wall-clock "YYYY-MM-DDTHH:MM:SS", or null when unknown
+  weight: s.weight,
+  unit: s.unit,
+  reps: s.reps,
+  repsLeft: s.reps_left,
+  repsRight: s.reps_right,
+});
+
+const wholeReps = (v) => {
+  const n = Number(v);
+  return v !== "" && v != null && Number.isInteger(n) && n >= 0 && n <= 10000 ? n : null;
+};
+
+// Validates a set from the app. Split sets send repsLeft and repsRight instead of reps.
+export function parseSetBody(body, { needDay = true } = {}) {
+  const weight = body.weight === "" || body.weight == null ? null : Number(body.weight);
+  if (weight !== null && (!Number.isFinite(weight) || weight < 0 || weight > 100000)) return { error: "Enter a valid weight." };
+  if (!UNITS.includes(body.unit)) return { error: "Choose lb or kg." };
+  const split = body.repsLeft != null || body.repsRight != null;
+  const reps = split ? null : wholeReps(body.reps);
+  const repsLeft = split ? wholeReps(body.repsLeft) : null;
+  const repsRight = split ? wholeReps(body.repsRight) : null;
+  if (split ? repsLeft === null || repsRight === null : reps === null) {
+    return { error: split ? "Enter whole numbers for left and right reps." : "Enter the number of reps." };
+  }
+  if (needDay && !DAY_RE.test(body.day || "")) return { error: "Enter a valid day." };
+  const loggedAt = body.loggedAt == null ? null : String(body.loggedAt);
+  if (loggedAt !== null && (!TIME_RE.test(loggedAt) || (body.day && !loggedAt.startsWith(body.day)))) {
+    return { error: "Enter a valid time." };
+  }
+  return { weight, unit: body.unit, reps, repsLeft, repsRight, day: body.day, loggedAt };
+}
+
+/* ---------- moving set lines out of notes ---------- */
+
+// Lines the app wrote: "9:36:27 PM · 120 lb × L 12 / R 12", "12:03 PM · 120 lb × 12", "Bodyweight × 10".
+// Only the app's "×" counts, so a note someone types ("felt good, 3 x 10 next time") is left alone.
+const SET_LINE = /^(?:(.*?)·\s*)?(?:(\d+(?:\.\d+)?)\s*(lb|kg)|bodyweight)\s*×\s*(?:l\s*(\d+)\s*\/\s*r\s*(\d+)|(\d+))\s*$/i;
+const CLOCK = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap])\.?m\.?$/i;
+
+export function parseNoteSetLine(line, day) {
+  const m = SET_LINE.exec(line.trim());
+  if (!m) return null;
+  const [, prefix, weight, unit, left, right, reps] = m;
+  let loggedAt = null;
+  const t = CLOCK.exec((prefix || "").trim());
+  if (t) {
+    let h = Number(t[1]) % 12;
+    if (t[4].toLowerCase() === "p") h += 12;
+    const pad = (n) => String(n).padStart(2, "0");
+    loggedAt = `${day}T${pad(h)}:${t[2]}:${pad(Number(t[3] || 0))}`;
+  }
+  const split = left !== undefined;
+  return {
+    weight: weight === undefined ? null : Number(weight),
+    unit: (unit || "lb").toLowerCase(),
+    reps: split ? null : Number(reps),
+    repsLeft: split ? Number(left) : null,
+    repsRight: split ? Number(right) : null,
+    loggedAt,
+  };
+}
+
+const MAYBE_SETS = "note LIKE '%×%'";
+
+export async function convertNoteSets(env, { userId = null, exerciseId = null, limit = 500 } = {}) {
+  const where = [MAYBE_SETS];
+  const args = [];
+  if (userId != null) where.push("user_id = ?"), args.push(userId);
+  if (exerciseId != null) where.push("exercise_id = ?"), args.push(exerciseId);
+  const { results } = await env.DB.prepare(
+    `SELECT exercise_id, user_id, day, note FROM day_notes WHERE ${where.join(" AND ")} LIMIT ${Number(limit)}`,
+  )
+    .bind(...args)
+    .all();
+
+  let moved = 0;
+  for (const row of results) {
+    const keep = [];
+    const sets = [];
+    for (const line of row.note.split("\n")) {
+      const s = parseNoteSetLine(line, row.day);
+      if (s) sets.push(s);
+      else keep.push(line);
+    }
+    if (!sets.length) continue;
+    const rest = keep.join("\n").trim();
+    const now = Date.now();
+    // One transaction per note. Each insert only happens while the note is unchanged, and skips a
+    // set that's already stored (an old app tab re-saving lines that were moved before).
+    const unchanged = "EXISTS (SELECT 1 FROM day_notes WHERE exercise_id = ?1 AND day = ?2 AND note = ?3)";
+    const stmts = sets.map((s) =>
+      env.DB.prepare(
+        `INSERT INTO sets (user_id, exercise_id, day, logged_at, weight, unit, reps, reps_left, reps_right, created_at)
+         SELECT ?4, ?1, ?2, ?5, ?6, ?7, ?8, ?9, ?10, ?11
+         WHERE ${unchanged} AND NOT EXISTS (
+           SELECT 1 FROM sets WHERE exercise_id = ?1 AND day = ?2 AND logged_at IS ?5 AND weight IS ?6 AND unit = ?7
+             AND reps IS ?8 AND reps_left IS ?9 AND reps_right IS ?10 AND created_at < ?11)`,
+      ).bind(row.exercise_id, row.day, row.note, row.user_id, s.loggedAt, s.weight, s.unit, s.reps, s.repsLeft, s.repsRight, now),
+    );
+    stmts.push(
+      rest
+        ? env.DB.prepare("UPDATE day_notes SET note = ?4 WHERE exercise_id = ?1 AND day = ?2 AND note = ?3")
+            .bind(row.exercise_id, row.day, row.note, rest)
+        : env.DB.prepare("DELETE FROM day_notes WHERE exercise_id = ?1 AND day = ?2 AND note = ?3")
+            .bind(row.exercise_id, row.day, row.note),
+    );
+    await env.DB.batch(stmts);
+    moved += sets.length;
+  }
+  return moved;
+}
+
+/* ---------- routes ---------- */
+
+// POST /api/exercises/:id/sets
+export async function createSet(env, user, exerciseId, body) {
+  const v = parseSetBody(body);
+  if (v.error) return json({ error: v.error }, 400);
+  const row = await env.DB.prepare(
+    `INSERT INTO sets (user_id, exercise_id, day, logged_at, weight, unit, reps, reps_left, reps_right, created_at)
+     SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ? FROM exercises WHERE id = ? AND user_id = ? RETURNING *`,
+  )
+    .bind(user.id, v.day, v.loggedAt, v.weight, v.unit, v.reps, v.repsLeft, v.repsRight, Date.now(), exerciseId, user.id)
+    .first();
+  return row ? json({ set: setRow(row) }, 201) : json({ error: "Not found." }, 404);
+}
+
+// PUT /api/sets/:id: change weight, unit or reps. The day and time stay as logged.
+export async function updateSet(env, user, id, body) {
+  const v = parseSetBody(body, { needDay: false });
+  if (v.error) return json({ error: v.error }, 400);
+  const row = await env.DB.prepare(
+    `UPDATE sets SET weight = ?, unit = ?, reps = ?, reps_left = ?, reps_right = ?, updated_at = ?
+     WHERE id = ? AND user_id = ? RETURNING *`,
+  )
+    .bind(v.weight, v.unit, v.reps, v.repsLeft, v.repsRight, Date.now(), id, user.id)
+    .first();
+  return row ? json({ set: setRow(row) }) : json({ error: "Not found." }, 404);
+}
+
+// DELETE /api/sets/:id
+export async function deleteSet(env, user, id) {
+  await env.DB.prepare("DELETE FROM sets WHERE id = ? AND user_id = ?").bind(id, user.id).run();
+  return json({ ok: true });
+}

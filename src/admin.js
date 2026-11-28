@@ -48,7 +48,7 @@ async function userDetail(env, request, admin, target) {
     q(
       `SELECT (SELECT COUNT(*) FROM folders WHERE user_id = ?1) AS folders,
               (SELECT COUNT(*) FROM exercises WHERE user_id = ?1) AS exercises,
-              (SELECT COUNT(*) FROM entries WHERE user_id = ?1) AS sets,
+              (SELECT COUNT(*) FROM sets WHERE user_id = ?1) AS sets,
               (SELECT COUNT(*) FROM meal_items WHERE user_id = ?1) AS foodsLogged,
               (SELECT COUNT(*) FROM recipes WHERE user_id = ?1) AS recipes,
               (SELECT COUNT(*) FROM body_logs WHERE user_id = ?1) AS bodyLogs`,

@@ -12,13 +12,13 @@ const dropUserId = (rows) => rows.map(({ user_id, ...r }) => r);
 export async function collectUserData(env, user) {
   const q = (sql, ...args) => env.DB.prepare(sql).bind(...args);
   const id = user.id;
-  const [account, goals, folders, exercises, entries, notes, meals, recipes, ingredients, body, scans, foods, reports, sessions, activity] =
+  const [account, goals, folders, exercises, sets, notes, meals, recipes, ingredients, body, scans, foods, reports, sessions, activity] =
     (await env.DB.batch([
       q(`SELECT public_id, email, first_name, last_name, created_at, last_active_at, password_changed_at FROM users WHERE id = ?`, id),
       q("SELECT * FROM user_goals WHERE user_id = ?", id),
       q("SELECT id, parent_id, name, color, position, created_at FROM folders WHERE user_id = ?", id),
       q("SELECT * FROM exercises WHERE user_id = ?", id),
-      q("SELECT * FROM entries WHERE user_id = ?", id),
+      q("SELECT * FROM sets WHERE user_id = ? ORDER BY day, logged_at, id", id),
       q("SELECT * FROM day_notes WHERE user_id = ?", id),
       q("SELECT * FROM meal_items WHERE user_id = ?", id),
       q("SELECT * FROM recipes WHERE user_id = ?", id),
@@ -48,7 +48,7 @@ export async function collectUserData(env, user) {
       passwordChangedAt: msToIso(a.password_changed_at),
     },
     goalsAndProfile: dropUserId(goals)[0] ?? null,
-    workouts: { folders, exercises: dropUserId(exercises), entries: dropUserId(entries), notes: dropUserId(notes) },
+    workouts: { folders, exercises: dropUserId(exercises), sets: dropUserId(sets), notes: dropUserId(notes) },
     meals: dropUserId(meals),
     recipes: dropUserId(recipes).map((r) => ({ ...r, ingredients: byRecipe.get(r.id) ?? [] })),
     bodyLogs: dropUserId(body),
@@ -80,7 +80,7 @@ export function exportResponse(data, publicId) {
 export async function deleteUserData(env, userId) {
   const d = (sql) => env.DB.prepare(sql).bind(userId);
   await env.DB.batch([
-    d("DELETE FROM entries WHERE user_id = ?"),
+    d("DELETE FROM sets WHERE user_id = ?"),
     d("DELETE FROM day_notes WHERE user_id = ?"),
     d("DELETE FROM exercises WHERE user_id = ?"),
     d("DELETE FROM folders WHERE user_id = ?"),

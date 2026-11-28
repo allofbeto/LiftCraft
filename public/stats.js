@@ -7,28 +7,6 @@ let mealStatsData = null;
 let mealStatsSeq = 0; // only the newest request may draw
 let exerciseStatsPeriod = "week";
 
-// Reads a set line as written by commitSet: "9:14:02 AM · 135 lb × 8", "Bodyweight × L 5 / R 6".
-// Anything else in a note is the user's own text and isn't counted.
-const SET_LINE = /(?:^|·\s*)(?:(\d+(?:\.\d+)?)\s*(lb|kg)|bodyweight)\s*[×x]\s*(?:l\s*(\d+)\s*\/\s*r\s*(\d+)|(\d+))\s*$/i;
-
-function parseSets(note) {
-  const sets = [];
-  for (const line of note.split("\n")) {
-    const m = SET_LINE.exec(line.trim());
-    if (!m) continue;
-    const split = m[3] !== undefined;
-    const left = Number(m[3]);
-    const right = Number(m[4]);
-    sets.push({
-      weight: m[1] === undefined ? null : Number(m[1]),
-      unit: m[2]?.toLowerCase() ?? null,
-      best: split ? Math.max(left, right) : Number(m[5]), // what one side managed, for strength
-      repsText: split ? `L ${left} / R ${right}` : m[5],
-    });
-  }
-  return sets;
-}
-
 // Every day from start through today, as YYYY-MM-DD.
 function daysSince(start) {
   const days = [];
@@ -218,9 +196,16 @@ function setMealStatsRange(days) {
 
 /* ---------- one exercise ---------- */
 
-// Every set in an exercise's notes, with its weight in whichever unit the user mostly lifts in.
-function exerciseSummary(notes) {
-  const sets = Object.entries(notes).flatMap(([day, note]) => parseSets(note).map((s) => ({ ...s, day })));
+// Every logged set, with its weight in whichever unit the user mostly lifts in.
+// `best` is what one side managed on a left/right set, for strength.
+function exerciseSummary(logged) {
+  const sets = logged.map((s) => ({
+    day: s.day,
+    weight: s.weight,
+    unit: s.weight === null ? null : s.unit,
+    best: s.reps === null ? Math.max(s.repsLeft, s.repsRight) : s.reps,
+    repsText: s.reps === null ? `L ${s.repsLeft} / R ${s.repsRight}` : String(s.reps),
+  }));
   const kg = sets.filter((s) => s.unit === "kg").length;
   const lb = sets.filter((s) => s.unit === "lb").length;
   const unit = kg > lb ? "kg" : "lb";
@@ -392,8 +377,8 @@ function exerciseRangeHtml(summary) {
 }
 
 function drawExerciseStats() {
-  const { exercise: x, notes } = detail;
-  const summary = exerciseSummary(notes);
+  const { exercise: x, sets } = detail;
+  const summary = exerciseSummary(sets);
   const sub = [x.equipment, x.muscle].filter(Boolean).join(" · ");
   app.innerHTML = `
     ${topbar("", { back: `#/exercise/${x.id}` })}
@@ -423,6 +408,6 @@ function setExerciseStatsPeriod(kind) {
     b.setAttribute("aria-checked", on);
   }
   clearChartTip();
-  $("#stats-body").innerHTML = exerciseRangeHtml(exerciseSummary(detail.notes));
+  $("#stats-body").innerHTML = exerciseRangeHtml(exerciseSummary(detail.sets));
   animateIn($("#stats-body"));
 }

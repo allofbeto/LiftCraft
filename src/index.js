@@ -7,6 +7,7 @@ import { json, toHex, normalizeName, currentUser, handleAuth, isAdminHost, admin
 import { handleAdmin } from "./admin.js";
 import { handleAccount } from "./account.js";
 import { withSecurityHeaders, rejectCrossSite } from "./security.js";
+import { setRow, convertNoteSets, createSet, updateSet, deleteSet } from "./sets.js";
 
 const cleanName = (v) => String(v ?? "").trim().slice(0, 80);
 const UNITS = ["lb", "kg"];
@@ -20,19 +21,6 @@ async function ownedFolder(env, userId, folderId) {
   if (folderId == null) return null;
   const f = await env.DB.prepare("SELECT id FROM folders WHERE id = ? AND user_id = ?").bind(folderId, userId).first();
   return f ? f.id : undefined; // undefined = not found / not yours
-}
-
-const entryRow = (e) => ({ id: e.id, reps: e.reps, weight: e.weight, unit: e.unit, loggedAt: e.logged_at });
-
-function parseEntry(body) {
-  const reps = Number(body.reps);
-  const weight = body.weight === "" || body.weight == null ? null : Number(body.weight);
-  const when = body.loggedAt ? new Date(body.loggedAt) : new Date();
-  if (!Number.isInteger(reps) || reps < 0 || reps > 10000) return { error: "Enter the number of reps." };
-  if (weight !== null && (!Number.isFinite(weight) || weight < 0 || weight > 100000)) return { error: "Enter a valid weight." };
-  if (!UNITS.includes(body.unit)) return { error: "Choose a unit." };
-  if (Number.isNaN(when.getTime())) return { error: "Enter a valid date and time." };
-  return { reps, weight, unit: body.unit, loggedAt: when.toISOString() };
 }
 
 /* ---------- food lookup (Open Food Facts proxy) ---------- */
@@ -841,11 +829,10 @@ function catalogGuide(entry, matched) {
 }
 
 /* Training focus: how the logged work splits across body groups over the last N days, against the N before.
-   Work is sets (the "×" lines a logged set adds to the day's notes; a note with none counts as one),
+   Work is sets (from the exercise_days view; a day with only a note counts as one set),
    weighted by intensity. Exercises without a body group borrow one from their catalog match. */
 
 const INTENSITY_WEIGHT = { Light: 0.5, Moderate: 1, Hard: 1.5 };
-const countSets = (note) => Math.max(1, (note.match(/×/g) || []).length);
 const shiftDay = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 // The muscles tracked, grouped as lifters name them. Ids match the shapes in public/body/masks;
@@ -1021,9 +1008,9 @@ async function trainingFocus(env, user, url) {
   const prevFrom = shiftDay(from, -days);
   const [xs, notes, lasts] = await Promise.all([
     env.DB.prepare("SELECT id, name, muscle, muscles, body_group AS bodyGroup, intensity, catalog_id AS catalogId FROM exercises WHERE user_id = ?").bind(user.id).all(),
-    env.DB.prepare("SELECT exercise_id AS id, day, note FROM day_notes WHERE user_id = ? AND day BETWEEN ? AND ? AND trim(note) <> ''")
+    env.DB.prepare("SELECT exercise_id AS id, day, sets FROM exercise_days WHERE user_id = ? AND day BETWEEN ? AND ?")
       .bind(user.id, prevFrom, today).all(),
-    env.DB.prepare("SELECT exercise_id AS id, MAX(day) AS day FROM day_notes WHERE user_id = ? AND day <= ? AND trim(note) <> '' GROUP BY exercise_id")
+    env.DB.prepare("SELECT exercise_id AS id, MAX(day) AS day FROM exercise_days WHERE user_id = ? AND day <= ? GROUP BY exercise_id")
       .bind(user.id, today).all(),
   ]);
   const traits = new Map(xs.results.map((x) => [x.id, { ...x, ...exerciseTraits(x) }]));
@@ -1034,7 +1021,7 @@ async function trainingFocus(env, user, url) {
     const x = traits.get(n.id);
     if (!x) continue;
     if (n.day >= from) {
-      const sets = countSets(n.note);
+      const sets = n.sets;
       for (const [r, w] of Object.entries(x.regions)) {
         const reg = regions[r];
         reg.load += sets * INTENSITY_WEIGHT[x.intensity] * w;
@@ -1047,7 +1034,7 @@ async function trainingFocus(env, user, url) {
       continue;
     }
     // An exercise hitting several groups shares its work between them; its sets show under each.
-    const sets = countSets(n.note);
+    const sets = n.sets;
     const load = (sets * INTENSITY_WEIGHT[x.intensity]) / x.groups.length;
     for (const name of x.groups) {
       const g = groups.get(name);
@@ -1111,12 +1098,13 @@ async function handleData(request, env, url, user) {
   }
 
   if (resource === "library" && method === "GET") {
+    await convertNoteSets(env, { userId: user.id }); // set lines an older app wrote into notes
     const [f, x] = await Promise.all([
       env.DB.prepare("SELECT id, name, parent_id AS parentId, color FROM folders WHERE user_id = ? ORDER BY position, name COLLATE NOCASE").bind(user.id).all(),
       env.DB.prepare(
         `SELECT x.id, x.name, x.folder_id AS folderId, x.color, x.body_group AS bodyGroup, x.intensity,
-                (SELECT COUNT(*) FROM day_notes n WHERE n.exercise_id = x.id AND trim(n.note) <> '') AS dayCount,
-                (SELECT MAX(day) FROM day_notes n WHERE n.exercise_id = x.id AND trim(n.note) <> '') AS lastDay
+                (SELECT COUNT(*) FROM exercise_days d WHERE d.exercise_id = x.id) AS dayCount,
+                (SELECT MAX(day) FROM exercise_days d WHERE d.exercise_id = x.id) AS lastDay
          FROM exercises x WHERE x.user_id = ? ORDER BY x.position, x.name COLLATE NOCASE`,
       ).bind(user.id).all(),
     ]);
@@ -1128,7 +1116,7 @@ async function handleData(request, env, url, user) {
   if (resource === "progress" && method === "GET") {
     const [days, ex] = await Promise.all([
       env.DB.prepare(
-        "SELECT DISTINCT day FROM day_notes WHERE user_id = ? AND trim(note) <> '' ORDER BY day DESC",
+        "SELECT DISTINCT day FROM exercise_days WHERE user_id = ? ORDER BY day DESC",
       ).bind(user.id).all(),
       env.DB.prepare("SELECT COUNT(*) AS c FROM exercises WHERE user_id = ?").bind(user.id).first(),
     ]);
@@ -1403,12 +1391,13 @@ async function handleData(request, env, url, user) {
       const auto = exerciseTraits({ ...x, muscles: "" }).regions;
       x.autoMuscles = Object.keys(auto).filter((r) => auto[r] >= 1);
       x.autoAssists = Object.keys(auto).filter((r) => auto[r] >= 0.5 && auto[r] < 1);
-      const [e, n] = await Promise.all([
-        env.DB.prepare("SELECT * FROM entries WHERE exercise_id = ? ORDER BY logged_at DESC, id DESC").bind(id).all(),
+      await convertNoteSets(env, { userId: user.id, exerciseId: id });
+      const [s, n] = await Promise.all([
+        env.DB.prepare("SELECT * FROM sets WHERE exercise_id = ? ORDER BY day, logged_at IS NULL, logged_at, id").bind(id).all(),
         env.DB.prepare("SELECT day, note FROM day_notes WHERE exercise_id = ?").bind(id).all(),
       ]);
       const notes = Object.fromEntries(n.results.map((r) => [r.day, r.note]));
-      return json({ exercise: x, entries: e.results.map(entryRow), notes });
+      return json({ exercise: x, sets: s.results.map(setRow), notes });
     }
     if (method === "PUT" && id && !sub) {
       const name = cleanName(body.name);
@@ -1441,37 +1430,21 @@ async function handleData(request, env, url, user) {
       } else {
         await env.DB.prepare("DELETE FROM day_notes WHERE exercise_id = ? AND day = ?").bind(id, arg).run();
       }
-      return json({ ok: true });
+      const moved = await convertNoteSets(env, { userId: user.id, exerciseId: id });
+      return json({ ok: true, ...(moved ? { movedSets: moved } : {}) });
     }
-    if (method === "POST" && id && sub === "entries") {
-      if (!(await ownsExercise(id))) return json({ error: "Not found." }, 404);
-      const v = parseEntry(body);
-      if (v.error) return json({ error: v.error }, 400);
-      const r = await env.DB.prepare(
-        "INSERT INTO entries (exercise_id, user_id, reps, weight, unit, logged_at) VALUES (?, ?, ?, ?, ?, ?)",
-      ).bind(id, user.id, v.reps, v.weight, v.unit, v.loggedAt).run();
-      return json({ entry: { id: r.meta.last_row_id, reps: v.reps, weight: v.weight, unit: v.unit, loggedAt: v.loggedAt } }, 201);
-    }
+    if (method === "POST" && id && sub === "sets") return createSet(env, user, id, body);
   }
 
-  if (resource === "entries" && id) {
-    if (method === "PUT") {
-      const v = parseEntry(body);
-      if (v.error) return json({ error: v.error }, 400);
-      await env.DB.prepare("UPDATE entries SET reps = ?, weight = ?, unit = ?, logged_at = ? WHERE id = ? AND user_id = ?")
-        .bind(v.reps, v.weight, v.unit, v.loggedAt, id, user.id).run();
-      return json({ ok: true });
-    }
-    if (method === "DELETE") {
-      await env.DB.prepare("DELETE FROM entries WHERE id = ? AND user_id = ?").bind(id, user.id).run();
-      return json({ ok: true });
-    }
+  if (resource === "sets" && id) {
+    if (method === "PUT") return updateSet(env, user, id, body);
+    if (method === "DELETE") return deleteSet(env, user, id);
   }
 
   return json({ error: "Not found." }, 404);
 }
 
-const DATA_ROUTES = /^\/api\/(library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|entries)(\/|$)/;
+const DATA_ROUTES = /^\/api\/(library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|sets)(\/|$)/;
 const READ_ONLY = "You're viewing this account as an admin, so it's read-only.";
 
 async function handleApi(request, env, url, ctx) {
@@ -1540,7 +1513,7 @@ export default {
   // Cron triggers from wrangler.jsonc.
   async scheduled(event, env, ctx) {
     if (event.cron === CRON_CLEANUP) ctx.waitUntil(cleanup(env));
-    else ctx.waitUntil(runDueJobs(env));
+    else ctx.waitUntil(Promise.all([runDueJobs(env), convertNoteSets(env)]));
   },
 };
 
