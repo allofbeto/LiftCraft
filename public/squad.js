@@ -25,6 +25,10 @@ const MOMENTS = {
   ]],
   "blaze/streak": ["blaze", "confident", ["Consistency looks good on you.", "Exactly as planned.", "Now that's discipline."]],
   "blaze/weekly-goal": ["blaze", "impressed", ["Okay. I'm impressed.", "You actually pulled it off.", "That's what I'm talking about."]],
+  "spark/pace": ["spark", "excited", ["Did you see that?! I could barely keep up!", "Faster than me? REMATCH!", "Speed demon unlocked!"]],
+  "spark/farthest": ["spark", "excited", ["We went SO far! Again! Again!", "New distance record, let's gooo!", "Farther than ever. Race you to the next one!"]],
+  "spark/longest": ["spark", "exhausted", ["That was SO long... I need a nap.", "My legs are noodles. Worth it.", "Longest one yet! Drink some water, okay?"]],
+  "spark/session": ["spark", "competitive", ["Race you tomorrow!", "Nice! Same time tomorrow?", "Bet I can go longer next time!"]],
   "blaze/return": ["blaze", "embarrassed", ["I definitely wasn't waiting for you.", "Missed you. Don't make it weird.", "Welcome back. Ready when you are."]],
 };
 
@@ -241,6 +245,27 @@ function blazeWelcomeBack() {
   if (!last) return;
   const away = Math.round((keyToDate(localKey(new Date())) - keyToDate(last)) / 864e5);
   if (away >= 7) squadSmall({ moment: "blaze/return" });
+}
+
+// Spark, after a cardio entry: a highlight for a new best pace, the farthest distance or the
+// longest session (in that order; one per entry), otherwise a quick cheer. The first entry ever
+// has nothing to beat. Distances compare in meters, so miles, meters and km mix fine.
+const METERS = { mi: 1609.344, km: 1000, m: 1 };
+function sparkAfterCardio(before, s) {
+  const meters = (x) => (x.distance ? x.distance * METERS[x.distanceUnit] : null);
+  const withDist = before.filter((x) => meters(x));
+  const m = meters(s);
+  if (before.length && m && withDist.length) {
+    const bestPace = Math.min(...withDist.map((x) => x.durationSec / meters(x)));
+    if (s.durationSec / m < bestPace - 1e-9) return squadBig({ moment: "spark/pace", title: "New best pace!", value: cardioPace(s) });
+    if (m > Math.max(...withDist.map(meters))) {
+      return squadBig({ moment: "spark/farthest", title: "Farthest yet!", value: `${fmtWeightNum(s.distance)} ${s.distanceUnit}` });
+    }
+  }
+  if (before.length && s.durationSec > Math.max(...before.map((x) => x.durationSec))) {
+    return squadBig({ moment: "spark/longest", title: "Longest session!", value: fmtCardioTime(s.durationSec) });
+  }
+  return squadSmall({ moment: "spark/session" });
 }
 
 // Sizzle, after a food is added to today: the first meal of the day, and reaching the protein target.

@@ -30,7 +30,8 @@ const wholeReps = (v) => {
   return v !== "" && v != null && Number.isInteger(n) && n >= 0 && n <= 10000 ? n : null;
 };
 
-const DISTANCE_UNITS = ["mi", "km"];
+const DISTANCE_UNITS = ["mi", "m", "km"];
+const MAX_DISTANCE = { mi: 1000, km: 1600, m: 1600000 }; // about 1,000 miles in each unit
 
 // A cardio entry: durationSec (required) and, optionally, distance with distanceUnit.
 function parseCardio(body) {
@@ -38,8 +39,8 @@ function parseCardio(body) {
   if (!Number.isInteger(durationSec) || durationSec < 1 || durationSec > 24 * 3600) return { error: "Enter how long it took." };
   const hasDistance = body.distance !== "" && body.distance != null;
   const distance = hasDistance ? Number(body.distance) : null;
-  if (hasDistance && (!Number.isFinite(distance) || distance <= 0 || distance > 1000)) return { error: "Enter a valid distance." };
-  if (hasDistance && !DISTANCE_UNITS.includes(body.distanceUnit)) return { error: "Choose miles or kilometers." };
+  if (hasDistance && !DISTANCE_UNITS.includes(body.distanceUnit)) return { error: "Choose miles, meters or kilometers." };
+  if (hasDistance && (!Number.isFinite(distance) || distance <= 0 || distance > MAX_DISTANCE[body.distanceUnit])) return { error: "Enter a valid distance." };
   return { durationSec, distance, distanceUnit: hasDistance ? body.distanceUnit : null };
 }
 

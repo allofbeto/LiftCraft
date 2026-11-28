@@ -835,7 +835,9 @@ async function renderExercise(id) {
   } catch {
     return (location.hash = "#/workouts");
   }
-  preloadSquad("torch/pr", "torch/typo"); // Torch's art, so it's ready before the first set
+  // The art for this exercise's moments, so it's ready before the first entry.
+  if (detail.exercise.kind === "cardio") preloadSquad("spark/pace", "spark/longest", "spark/session");
+  else preloadSquad("torch/pr", "torch/typo");
   if (current?.view !== "exercise" || current.id !== id) return; // navigated away while loading
   const now = new Date();
   selDay = localKey(now);
@@ -888,8 +890,15 @@ function fmtCardioTime(sec) {
   const s = Math.round(sec % 60);
   return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
-// Minutes per mile or km: "9:41 /mi". Null without a distance.
-const cardioPace = (s) => (s.distance ? `${fmtCardioTime(Math.round(s.durationSec / s.distance))} /${s.distanceUnit}` : "");
+// Pace: minutes per mile or km ("9:41 /mi"), or per 500 m for meters ("2:05 /500m", the rowing
+// standard). Empty without a distance.
+const cardioPace = (s) =>
+  !s.distance ? "" : s.distanceUnit === "m"
+    ? `${fmtCardioTime(Math.round((s.durationSec / s.distance) * 500))} /500m`
+    : `${fmtCardioTime(Math.round(s.durationSec / s.distance))} /${s.distanceUnit}`;
+// Distance units, in the order the switch steps through them.
+const DIST_UNITS = ["mi", "m", "km"];
+const nextDistUnit = (u) => DIST_UNITS[(DIST_UNITS.indexOf(u) + 1) % DIST_UNITS.length];
 // What someone types for time: "32" or "32.5" minutes, "32:15", or "1:05:00". Seconds, or null.
 function parseDuration(text) {
   const v = String(text).trim();
@@ -1011,6 +1020,7 @@ async function commitCardio() {
   const today = localKey(new Date());
   const firstToday = selDay === today && !exercises.some((x) => x.lastDay === today);
   const exerciseId = detail.exercise.id;
+  const before = detail.sets.filter(isCardioSet); // for Spark's records
   try {
     const { set } = await api(`exercises/${exerciseId}/sets`, { body: { day: selDay, loggedAt: nowStamp(selDay), ...c } });
     if (detail?.exercise.id !== exerciseId) return;
@@ -1020,7 +1030,7 @@ async function commitCardio() {
     drawExercise();
     $(".sets-list .set-row")?.classList.add("just-logged");
     $(".save-btn")?.classList.add("logged");
-    burstFrom($(".save-btn"));
+    if (!sparkAfterCardio(before, set)) burstFrom($(".save-btn"));
     if (firstToday) blazeAfterFirstSetToday();
   } catch (ex) {
     err.textContent = ex.message;
@@ -1795,12 +1805,12 @@ const actions = {
     drawExercise();
   },
   "toggle-dist-unit"(d, btn) {
-    distUnit = distUnit === "mi" ? "km" : "mi";
+    distUnit = nextDistUnit(distUnit);
     btn.textContent = distUnit;
   },
   "set-edit-dist-unit"(d, btn) {
     const form = btn.closest(".set-edit");
-    form.dataset.distUnit = form.dataset.distUnit === "mi" ? "km" : "mi";
+    form.dataset.distUnit = nextDistUnit(form.dataset.distUnit);
     btn.textContent = form.dataset.distUnit;
   },
   "toggle-unit"(d, btn) {

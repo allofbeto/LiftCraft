@@ -22,4 +22,4 @@ UPDATE exercises SET kind = 'cardio' WHERE catalog_id IN (
 -- A cardio entry: how long, and optionally how far. Strength sets leave these empty.
 ALTER TABLE sets ADD COLUMN duration_sec INTEGER;
 ALTER TABLE sets ADD COLUMN distance REAL;
-ALTER TABLE sets ADD COLUMN distance_unit TEXT; -- mi | km
+ALTER TABLE sets ADD COLUMN distance_unit TEXT; -- mi | m | km

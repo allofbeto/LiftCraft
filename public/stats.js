@@ -378,22 +378,24 @@ function exerciseRangeHtml(summary) {
 
 /* ---------- one cardio exercise ---------- */
 
-const KM_PER_MI = 1.609344;
-
-// Every cardio entry, with distances in whichever unit the person mostly uses.
+// Every cardio entry, with distances in whichever unit (mi, m or km) the person mostly uses.
 function cardioSummary(logged) {
   const entries = logged.filter((s) => s.durationSec != null);
-  const km = entries.filter((s) => s.distanceUnit === "km").length;
-  const unit = km > entries.filter((s) => s.distanceUnit === "mi").length ? "km" : "mi";
+  const counts = { mi: 0, m: 0, km: 0 };
+  for (const s of entries) if (s.distanceUnit) counts[s.distanceUnit]++;
+  const unit = Object.keys(counts).reduce((a, b) => (counts[b] > counts[a] ? b : a), "mi");
   const sets = entries.map((s) => {
-    const dist = s.distance == null ? null : s.distanceUnit === unit ? s.distance : unit === "km" ? s.distance * KM_PER_MI : s.distance / KM_PER_MI;
+    const dist = s.distance == null ? null : (s.distance * METERS[s.distanceUnit]) / METERS[unit];
     return { day: s.day, sec: s.durationSec, dist, pace: dist ? s.durationSec / dist : null, text: setText(s) };
   });
   return { sets, unit, distanced: sets.some((s) => s.dist) };
 }
 
-const fmtDist = (d, unit) => `${Number(d.toFixed(d < 10 ? 2 : 1))} ${unit}`;
-const fmtPace = (secPer, unit) => `${fmtCardioTime(Math.round(secPer))} /${unit}`;
+const fmtDist = (d, unit) => (unit === "m" ? `${fmtNumber(d)} m` : `${Number(d.toFixed(d < 10 ? 2 : 1))} ${unit}`);
+// Pace per mile or km; per 500 m for meters (the rowing standard).
+const paceSpan = (unit) => (unit === "m" ? 500 : 1);
+const paceLabel = (unit) => (unit === "m" ? "500m" : unit);
+const fmtPace = (secPer, unit) => `${fmtCardioTime(Math.round(secPer * paceSpan(unit)))} /${paceLabel(unit)}`;
 const lowestBy = (sets, key) => sets.reduce((a, b) => (b[key] != null && b[key] < (a?.[key] ?? Infinity) ? b : a), null);
 
 function cardioRecordsHtml({ sets, unit, distanced }) {
@@ -441,10 +443,10 @@ function cardioRangeHtml(summary) {
     .filter((p) => p.s);
   if (pacePoints.length) {
     const rows = pacePoints.map(({ period, i, s }) => ({
-      x: i / Math.max(periods.length - 1, 1), value: Number((s.pace / 60).toFixed(2)),
+      x: i / Math.max(periods.length - 1, 1), value: Number(((s.pace * paceSpan(unit)) / 60).toFixed(2)),
       label: `${period.label} \u00b7 ${s.text}`, text: fmtPace(s.pace, unit),
     }));
-    paceCard = statCard("Pace", `Best each ${word}, in minutes per ${unit}. Lower is faster.`, lineChart({
+    paceCard = statCard("Pace", `Best each ${word}, in minutes per ${unit === "m" ? "500 m" : unit}. Lower is faster.`, lineChart({
       label: `Best pace by ${word}`, rows, xLabels: periodAxis(periods),
       table: chartTable("View as table", [periodHeading(kind), "Best pace"], [...pacePoints].reverse().map(({ period, s }) => [period.label, fmtPace(s.pace, unit)])),
     }));
