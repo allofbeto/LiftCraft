@@ -9,7 +9,11 @@ body.admin { padding:0 0 max(24px, env(safe-area-inset-bottom)); }
 .adm-tabs { display:flex; gap:4px; background:var(--bg); border-radius:10px; padding:4px; }
 .adm-tabs a { color:var(--muted); text-decoration:none; padding:8px 14px; border-radius:7px; font-weight:600; font-size:14px; }
 .adm-tabs a.active { background:var(--line); color:var(--text); }
-.adm-back { margin-left:auto; color:var(--accent); text-decoration:none; font-weight:600; font-size:14px; }
+.adm-me { margin-left:auto; display:flex; align-items:center; gap:14px; }
+.adm-back { color:var(--accent); text-decoration:none; font-weight:600; font-size:14px; }
+.adm-logout { background:none; border:1px solid var(--line); border-radius:8px; padding:6px 12px; font-size:14px; font-weight:600; color:var(--text); min-height:36px; }
+.adm-login { max-width:420px; width:100%; margin:8vh auto 0; display:grid; gap:12px; }
+.adm-login p { margin:0; }
 
 .adm-main { max-width:820px; margin:0 auto; padding:20px 16px; display:grid; gap:14px; }
 .adm-h1, .adm-main h1 { margin:0; font-size:22px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
@@ -71,6 +75,6 @@ body.admin { padding:0 0 max(24px, env(safe-area-inset-bottom)); }
 #adm-notice.error { border-color:var(--danger); color:var(--danger); }
 
 @media (max-width: 560px) {
-  .adm-back { margin-left:0; }
   .adm-top { gap:10px; }
+  .adm-me { margin-left:0; }
 }

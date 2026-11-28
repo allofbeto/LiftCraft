@@ -3,7 +3,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import CATALOG from "./exercise-catalog.json";
 import { runDueJobs, cleanup } from "./jobs.js";
-import { json, toHex, normalizeName, currentUser, handleAuth } from "./auth.js";
+import { json, toHex, normalizeName, currentUser, handleAuth, isAdminHost, adminUrl } from "./auth.js";
 import { handleAdmin } from "./admin.js";
 import { handleAccount } from "./account.js";
 import { withSecurityHeaders, rejectCrossSite } from "./security.js";
@@ -1482,7 +1482,8 @@ async function handleApi(request, env, url, ctx) {
   if (open) return open;
 
   const area = url.pathname.match(/^\/api\/(food|admin|account)\//)?.[1] ?? (DATA_ROUTES.test(url.pathname) ? "data" : null);
-  if (!area) return json({ error: "Not found." }, 404);
+  // The admin API only answers on the admin site, and the admin site only serves the admin API.
+  if (!area || (area === "admin") !== isAdminHost(url)) return json({ error: "Not found." }, 404);
 
   const user = await currentUser(request, env, ctx);
   if (!user) return json({ error: "Not signed in." }, 401);
@@ -1501,10 +1502,28 @@ async function handleApi(request, env, url, ctx) {
   }
 }
 
+// Pages that reach the Worker (see run_worker_first in wrangler.jsonc): "/" on either site, and /admin.
+// On the admin site, "/" is the admin panel. On the app site, /admin moves to the admin site.
+async function servePage(request, env, url) {
+  const adminPage = url.pathname === "/admin" || url.pathname === "/admin.html";
+  if (isAdminHost(url)) {
+    if (url.pathname !== "/" && !adminPage) return env.ASSETS.fetch(request);
+    const page = await env.ASSETS.fetch(new Request(new URL("/admin", url), request));
+    const res = new Response(page.body, page);
+    res.headers.set("x-robots-tag", "noindex, nofollow");
+    res.headers.set("cache-control", "no-store");
+    return res;
+  }
+  if (adminPage) {
+    const target = adminUrl(env, url);
+    return target ? Response.redirect(`${target}/`, 302) : new Response("Not found", { status: 404 });
+  }
+  return env.ASSETS.fetch(request);
+}
+
 export default {
   async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    let response;
+    const url = new URL(request.url);    let response;
     if (url.pathname.startsWith("/api/")) {
       try {
         response = await handleApi(request, env, url, ctx);
@@ -1513,7 +1532,7 @@ export default {
         response = json({ error: "Something went wrong." }, 500);
       }
     } else {
-      response = await env.ASSETS.fetch(request);
+      response = await servePage(request, env, url);
     }
     return withSecurityHeaders(response, url);
   },

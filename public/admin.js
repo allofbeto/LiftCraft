@@ -299,7 +299,7 @@ const userActions = {
       confirmLabel: "View as user",
       submit: () => post(u, "view-as"),
     });
-    if (r) location.href = "/";
+    if (r) location.href = r.url; // the app, carrying a one-time code that starts the session
   },
   async delete(u, name) {
     const r = await ask({
@@ -360,18 +360,57 @@ function route() {
   return renderSearch();
 }
 
-(async function boot() {
-  let me;
+/* ---------- sign in ---------- */
+// The admin site has its own sign-in. Only admin accounts get past it, and sessions last 12 hours.
+
+function renderLogin() {
+  main.innerHTML = `
+    <section class="adm-card adm-login">
+      <h1>Admin sign-in</h1>
+      <p class="muted">Use your TorchRep account. Only admin accounts can sign in here.</p>
+      <form id="login-form" novalidate>
+        <label>Email <input name="email" type="email" autocomplete="username" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+        <p class="error" role="alert"></p>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+    </section>`;
+  const form = $("#login-form");
+  form.elements.email.focus();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector("button");
+    const err = form.querySelector(".error");
+    err.textContent = "";
+    btn.disabled = true;
+    try {
+      await api("login", { body: Object.fromEntries(new FormData(form)) });
+      boot();
+    } catch (ex) {
+      err.textContent = ex.message;
+      btn.disabled = false;
+    }
+  };
+}
+
+$("#adm-logout").onclick = async () => {
+  await api("logout", { body: {} }).catch(() => {});
+  location.hash = "";
+  boot();
+};
+
+async function boot() {
+  let me = null;
   try {
     ({ user: me } = await api("me"));
-  } catch {
-    main.innerHTML = `<section class="adm-card"><h1>Log in first</h1><p class="muted">Log in to TorchRep with an admin account, then come back.</p><a class="adm-btn" href="/">Go to log in</a></section>`;
-    return;
-  }
-  if (me.role !== "admin" || me.viewAs) {
-    main.innerHTML = `<section class="adm-card"><h1>Admins only</h1><p class="muted">${me.viewAs ? "You're viewing as a user right now. Exit that first." : "This page is for TorchRep admins."}</p><a class="adm-btn" href="/">Back to the app</a></section>`;
-    return;
-  }
+  } catch {}
+  const signedIn = me?.role === "admin";
+  $(".adm-tabs").hidden = !signedIn;
+  $("#adm-me").hidden = !signedIn;
+  if (!signedIn) return renderLogin();
+  if (me.appUrl) $("#adm-app").href = me.appUrl;
+  window.removeEventListener("hashchange", route);
   window.addEventListener("hashchange", route);
   route();
-})();
+}
+boot();

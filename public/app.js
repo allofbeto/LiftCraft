@@ -94,8 +94,10 @@ function showViewAsBanner(u) {
   banner.querySelector("span").textContent = `Viewing as ${u.firstName} ${u.lastName} · read-only`;
 }
 $("#viewas-exit").onclick = async () => {
+  const back = user?.viewAs?.returnTo;
   await api("view-as/stop", { body: {} }).catch(() => {});
-  location.href = "/admin";
+  if (back) location.href = back;
+  else location.reload();
 };
 
 async function start(u) {
@@ -747,8 +749,8 @@ function renderProfile() {
       <a class="pf-setting pf-link" href="/api/account/export" download><span>Download my data</span><span class="item-chev">${CHEVRON}</span></a>
       <button class="pf-setting pf-link pf-danger" data-act="delete-account"><span>Delete my account</span><span class="item-chev">${CHEVRON}</span></button>
     </section>
-    ${user.role === "admin" && !user.viewAs ? `<section class="pf-card pf-settings">
-      <a class="pf-setting pf-link" href="/admin"><span>Admin panel</span><span class="item-chev">${CHEVRON}</span></a>
+    ${user.adminUrl ? `<section class="pf-card pf-settings">
+      <a class="pf-setting pf-link" href="${esc(user.adminUrl)}/"><span>Admin panel</span><span class="item-chev">${CHEVRON}</span></a>
     </section>` : ""}
     <section class="pf-card pf-settings">
       <button class="pf-setting pf-logout" data-act="logout"><span>Log out</span><span aria-hidden="true">${LOGOUT_ICON}</span></button>
@@ -1291,8 +1293,9 @@ function syncCounts() {
 
 const actions = {
   async logout() {
+    const back = user?.viewAs?.returnTo;
     await api("logout", { method: "POST", body: {} });
-    if (user?.viewAs) return (location.href = "/admin"); // ends the view-as session, back to the admin's own
+    if (back) return (location.href = back); // ended a view-as session: back to the admin panel
     folders = exercises = [];
     location.hash = "";
     signedOut();
@@ -3570,7 +3573,18 @@ document.addEventListener("keydown", (e) => e.key === "Enter" && restoreTapped(e
 
 // A password-reset email links to /#reset=<token>. Take the token and drop it from the address bar and history.
 const resetLink = location.hash.match(/^#reset=([0-9a-f]{64})$/);
-if (resetLink) {
+// The admin panel opens the app at /#view-as=<one-time code> to start a read-only view as a user.
+const viewAsLink = location.hash.match(/^#view-as=([0-9a-f]{64})$/);
+if (viewAsLink) {
+  history.replaceState(null, "", location.pathname + location.search);
+  api("view-as/begin", { body: { token: viewAsLink[1] } })
+    .then(() => api("me"))
+    .then(({ user: u }) => start(u))
+    .catch((ex) => {
+      signedOut();
+      toast(ex.message, { error: true });
+    });
+} else if (resetLink) {
   resetToken = resetLink[1];
   history.replaceState(null, "", location.pathname + location.search);
   signedOut();

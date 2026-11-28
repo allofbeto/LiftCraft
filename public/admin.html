@@ -14,11 +14,14 @@
 <body class="admin">
   <header class="adm-top">
     <a class="adm-brand" href="#/"><img src="/brand/mascot.png" width="253" height="224" alt=""><span>Admin</span></a>
-    <nav class="adm-tabs" aria-label="Admin sections">
+    <nav class="adm-tabs" aria-label="Admin sections" hidden>
       <a href="#/" data-tab="users">Accounts</a>
       <a href="#/audit" data-tab="audit">Audit log</a>
     </nav>
-    <a class="adm-back" href="/">Back to app</a>
+    <div class="adm-me" id="adm-me" hidden>
+      <a class="adm-back" id="adm-app" href="/">Open app</a>
+      <button type="button" class="adm-logout" id="adm-logout">Log out</button>
+    </div>
   </header>
   <main id="main" class="adm-main"><p class="muted">Loading…</p></main>
 

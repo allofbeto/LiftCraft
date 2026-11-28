@@ -108,6 +108,7 @@ export async function cleanup(env) {
     env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now),
     env.DB.prepare("DELETE FROM password_resets WHERE expires_at < ?").bind(now - day),
     env.DB.prepare("DELETE FROM throttles WHERE created_at < ?").bind(now - day),
+    env.DB.prepare("DELETE FROM view_as_handoffs WHERE expires_at < ?").bind(now),
     env.DB.prepare("DELETE FROM audit_log WHERE created_at < ?").bind(now - 365 * day),
     env.DB.prepare("DELETE FROM jobs WHERE status IN ('done', 'expired') AND finished_at < ?").bind(now - 30 * day),
     env.DB.prepare("DELETE FROM jobs WHERE status = 'failed' AND finished_at < ?").bind(now - 90 * day),

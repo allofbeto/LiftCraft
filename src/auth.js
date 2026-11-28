@@ -7,7 +7,9 @@ import { audit, tooMany, hit } from "./security.js";
 export { json, toHex };
 
 const SESSION_DAYS = 14;
+const ADMIN_SESSION_HOURS = 12; // sessions on the admin site are shorter
 const VIEW_AS_MINUTES = 30;
+const HANDOFF_SECONDS = 60;
 const PBKDF2_ITERATIONS = 100000; // Workers caps PBKDF2 at 100k
 const SEEN_EVERY_MS = 5 * 60e3; // "last active" is written at most this often
 const MINUTE = 60e3;
@@ -125,10 +127,19 @@ function passwordProblem(password, email) {
   return null;
 }
 
-// Base URL for links in emails: APP_URL in production. Local dev links back to the local server.
+/* ---------- the app site and the admin site ---------- */
+// Production: APP_URL (torchrep.com) and ADMIN_URL (admin.torchrep.com).
+// Local dev: localhost:<port> and admin.localhost:<port>. Browsers resolve *.localhost to this machine.
 // The request-origin fallback is safe on Workers because Cloudflare only routes your own hostnames here.
-const isLocal = (url) => url.hostname === "localhost" || url.hostname === "127.0.0.1";
-export const appUrl = (env, url) => String((!isLocal(url) && env.APP_URL) || url.origin).replace(/\/+$/, "");
+
+const isLocal = (url) => /(^|\.)localhost$/.test(url.hostname) || url.hostname === "127.0.0.1";
+export const isAdminHost = (url) => url.hostname.startsWith("admin.");
+const localBase = (url, sub) => `${url.protocol}//${sub}localhost${url.port ? `:${url.port}` : ""}`;
+const trim = (s) => String(s || "").replace(/\/+$/, "");
+
+export const appUrl = (env, url) =>
+  isLocal(url) ? localBase(url, "") : trim(env.APP_URL) || (isAdminHost(url) ? "" : url.origin);
+export const adminUrl = (env, url) => (isLocal(url) ? localBase(url, "admin.") : trim(env.ADMIN_URL));
 
 /* ---------- sign up, log in, log out ---------- */
 
@@ -172,7 +183,7 @@ const LOGIN_WINDOW = 15 * MINUTE;
 const LOGIN_FAILS_PER_ACCOUNT = 10;
 const LOGIN_FAILS_PER_IP = 50;
 
-async function login(request, env) {
+async function login(request, env, url) {
   const body = await request.json().catch(() => ({}));
   const email = normalizeEmail(body.email);
   const password = String(body.password || "");
@@ -193,8 +204,10 @@ async function login(request, env) {
   if (row.status !== "active") {
     return json({ error: "This account is suspended. Contact support if you think this is a mistake." }, 403);
   }
+  const admin = isAdminHost(url);
+  if (admin && row.role !== "admin") return json({ error: "Only admin accounts can sign in here." }, 403);
 
-  const { cookie: c } = await createSession(env, request, row.id);
+  const { cookie: c } = await createSession(env, request, row.id, admin ? { minutes: ADMIN_SESSION_HOURS * 60 } : {});
   return json({ user: publicUser(row) }, 200, { "set-cookie": c });
 }
 
@@ -222,9 +235,13 @@ async function me(request, env, url, ctx) {
   let viewAs = null;
   if (user.impersonatorId) {
     const admin = await env.DB.prepare("SELECT first_name, last_name FROM users WHERE id = ?").bind(user.impersonatorId).first();
-    viewAs = { admin: admin ? `${admin.first_name} ${admin.last_name}` : "An admin" };
+    viewAs = {
+      admin: admin ? `${admin.first_name} ${admin.last_name}` : "An admin",
+      returnTo: `${adminUrl(env, url)}/#/user/${user.publicId}`,
+    };
   }
-  const data = { user: { ...publicUser(user), viewAs } };
+  const links = user.role === "admin" && !viewAs ? { adminUrl: adminUrl(env, url) || null, appUrl: appUrl(env, url) || null } : {};
+  const data = { user: { ...publicUser(user), viewAs, ...links } };
   return restored ? jsonWithCookies(data, restored) : json(data);
 }
 
@@ -334,23 +351,51 @@ async function resetPassword(request, env, url, ctx) {
 }
 
 /* ---------- admin "view as" ---------- */
-// The admin gets a short, read-only session as the user. Their own session token is parked
-// in the admin_session cookie and restored when they exit (or when the view-as session ends).
+// 1. On the admin site, startViewAs makes a one-time code (60 seconds) and returns an app link
+//    carrying it in the URL fragment, which never reaches servers or logs.
+// 2. The app posts the code to /api/view-as/begin, which trades it for a 30-minute read-only
+//    session as the user. Any session already open in that browser on the app site is parked in
+//    the admin_session cookie and restored on exit (or when the view-as session runs out).
 
 export async function startViewAs(env, request, admin, target) {
   const url = new URL(request.url);
-  const adminToken = getCookie(request, "session");
-  const { cookie: c } = await createSession(env, request, target.id, { impersonatorId: admin.id, minutes: VIEW_AS_MINUTES });
+  const base = appUrl(env, url);
+  if (!base) return json({ error: "APP_URL isn't configured." }, 500);
+  const token = randomToken();
+  await env.DB.prepare("INSERT INTO view_as_handoffs (token_hash, admin_id, user_id, expires_at) VALUES (?, ?, ?, ?)")
+    .bind(await sha256(token), admin.id, target.id, Date.now() + HANDOFF_SECONDS * 1000)
+    .run();
   await audit(env, request, {
     actor: admin,
     action: "admin.view_as.start",
     target: target.public_id,
     details: { minutes: VIEW_AS_MINUTES },
   });
-  return jsonWithCookies({ ok: true, minutes: VIEW_AS_MINUTES }, [
-    c,
-    cookie("admin_session", adminToken, url, SESSION_DAYS * 86400),
-  ]);
+  return json({ ok: true, url: `${base}/#view-as=${token}` });
+}
+
+async function beginViewAs(request, env, url) {
+  const body = await request.json().catch(() => ({}));
+  const token = String(body.token || "");
+  const bad = json({ error: "That view-as link has expired. Start again from the admin panel." }, 400);
+  if (!/^[0-9a-f]{64}$/.test(token)) return bad;
+  // Deleting it is what makes the code single-use.
+  const handoff = await env.DB.prepare(
+    "DELETE FROM view_as_handoffs WHERE token_hash = ? AND expires_at > ? RETURNING admin_id, user_id",
+  )
+    .bind(await sha256(token), Date.now())
+    .first();
+  if (!handoff) return bad;
+  const admin = await env.DB.prepare("SELECT role FROM users WHERE id = ?").bind(handoff.admin_id).first();
+  if (admin?.role !== "admin") return bad;
+
+  const { cookie: c } = await createSession(env, request, handoff.user_id, { impersonatorId: handoff.admin_id, minutes: VIEW_AS_MINUTES });
+  const cookies = [c];
+  const existing = getCookie(request, "session");
+  if (existing && (await currentUser(request, env, null, existing))?.impersonatorId == null) {
+    cookies.push(cookie("admin_session", existing, url, SESSION_DAYS * 86400));
+  }
+  return jsonWithCookies({ ok: true }, cookies);
 }
 
 async function stopViewAs(request, env, url) {
@@ -374,7 +419,7 @@ async function stopViewAs(request, env, url) {
       });
     }
   }
-  return jsonWithCookies({ ok: true }, [
+  return jsonWithCookies({ ok: true, adminUrl: adminUrl(env, url) || null }, [
     adminToken ? cookie("session", adminToken, url, SESSION_DAYS * 86400) : clearCookie("session"),
     clearCookie("admin_session"),
   ]);
@@ -383,20 +428,27 @@ async function stopViewAs(request, env, url) {
 /* ---------- routes ---------- */
 
 // Handles the routes that work without a signed-in user. Returns null for anything else.
+// The admin site only offers log in, log out and "who am I".
 export async function handleAuth(request, env, url, ctx) {
-  switch (`${request.method} ${url.pathname}`) {
-    case "POST /api/signup":
-      return signup(request, env, url, ctx);
+  const route = `${request.method} ${url.pathname}`;
+  switch (route) {
     case "POST /api/login":
-      return login(request, env);
+      return login(request, env, url);
     case "POST /api/logout":
       return logout(request, env, url);
     case "GET /api/me":
       return me(request, env, url, ctx);
+  }
+  if (isAdminHost(url)) return null;
+  switch (route) {
+    case "POST /api/signup":
+      return signup(request, env, url, ctx);
     case "POST /api/password/forgot":
       return forgotPassword(request, env, url, ctx);
     case "POST /api/password/reset":
       return resetPassword(request, env, url, ctx);
+    case "POST /api/view-as/begin":
+      return beginViewAs(request, env, url);
     case "POST /api/view-as/stop":
       return stopViewAs(request, env, url);
   }
