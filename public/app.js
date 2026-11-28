@@ -326,6 +326,19 @@ function renderWorkouts() {
 }
 
 // Home: a greeting, a way back into the last workout, quick actions, this week at a glance and what was trained lately.
+// The squad's idle animations: 24-frame strips from scripts/build-idle-sprites.py, played by CSS.
+// [frame width, frame height] of each, so the box keeps the drawing's shape.
+const IDLE = { torch: [209, 249], sizzle: [209, 241], ember: [201, 240], blaze: [221, 250], spark: [196, 245] };
+const IDLE_NAMES = { torch: "Torch", sizzle: "Sizzle", ember: "Ember", blaze: "Blaze", spark: "Spark" };
+// small: the half-size strip, for tiles. Each character starts at a different point in its loop,
+// so several on one screen don't breathe in lockstep.
+function idleSprite(who, { small = false, cls = "" } = {}) {
+  const [w, h] = IDLE[who];
+  const offset = (Object.keys(IDLE).indexOf(who) * 7) % 24;
+  return `<span class="idle-sprite ${cls}" role="img" aria-label="${IDLE_NAMES[who]}"
+    style="--idle:url(/squad/idle-${who}${small ? "-sm" : ""}.webp); aspect-ratio:${w} / ${h}; animation-delay:-${(offset / 24) * 2.4}s"></span>`;
+}
+
 // Home (styles under "Duo look" in style.css).
 function renderHome() {
   const hour = new Date().getHours();
@@ -337,8 +350,11 @@ function renderHome() {
   const line = doneToday
     ? `${doneToday} exercise${doneToday === 1 ? "" : "s"} logged today. Keep it going!`
     : last ? `Last workout ${whenText(last.lastDay)}. Ready for more?` : "Let's light it up today.";
-  const tile = (act, who, art, label) =>
-    `<button class="duo-tile ${who}" data-act="${act}"><img src="/squad/${art}.webp" width="72" height="72" alt=""><span>${label}</span></button>`;
+  const tile = (act, who, label) =>
+    `<button class="duo-tile ${who}" data-act="${act}">${idleSprite(who, { small: true, cls: "duo-tile-art" })}<span>${label}</span></button>`;
+  // The greeting character changes each day, so the whole squad takes turns.
+  const dayNumber = Math.floor(keyToDate(today) / 864e5);
+  const host = Object.keys(IDLE)[dayNumber % 5];
   app.innerHTML = `
     <header class="duo-top">
       <span class="brand-bar"><img class="on-light" src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep"><img class="on-dark" src="/brand/logo-on-dark.webp" width="960" height="287" alt="TorchRep"></span>
@@ -350,15 +366,15 @@ function renderHome() {
         <h1>${esc(user.firstName)}!</h1>
         <p>${esc(line)}</p>
       </div>
-      <img class="duo-hero-art" src="/squad/torch-excited.webp" width="132" height="132" alt="Torch">
+      ${idleSprite(host, { cls: "duo-hero-art" })}
     </section>
     ${last
       ? `<button class="duo-btn duo-btn-go duo-continue" data-go="#/exercise/${last.id}"><span class="k">Continue</span><span class="v">${esc(last.name)}</span></button>`
       : `<button class="duo-btn duo-btn-go duo-continue" data-act="new-exercise"><span class="v">Start your first workout</span></button>`}
     <div class="duo-tiles">
-      ${tile("new-exercise", "torch", "torch-excited", "Add exercise")}
-      ${tile("home-food", "sizzle", "sizzle-delighted", "Log food")}
-      ${tile("open-sudoku", "ember", "ember-triumphant", "Brain break")}
+      ${tile("new-exercise", "torch", "Add exercise")}
+      ${tile("home-food", "sizzle", "Log food")}
+      ${tile("open-sudoku", "ember", "Brain break")}
     </div>
     <h2 class="duo-h2">This week</h2>
     <div class="duo-stats" id="home-kpis">${`<span class="skel duo-stat-skel"></span>`.repeat(3)}</div>

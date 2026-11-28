@@ -1176,8 +1176,7 @@ body { font-family:var(--font); }
 .duo-kicker { font-size:13px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
 .duo-hero h1 { margin:2px 0 4px; font-size:34px; line-height:1.05; font-weight:900; letter-spacing:-.02em; overflow-wrap:anywhere; }
 .duo-hero p { margin:0; font-size:16px; font-weight:600; color:var(--muted); }
-.duo-hero-art { flex:none; width:132px; height:132px; margin:-10px -6px -6px 0; animation:duo-bob 2.4s ease-in-out infinite alternate; }
-@keyframes duo-bob { to { transform:translateY(-6px) rotate(-2deg); } }
+.duo-hero-art { flex:none; height:140px; margin:-12px -4px -6px 0; }
 
 /* Chunky buttons: a solid face and a darker bottom edge; pressing sinks the face onto the edge. */
 .duo-btn { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; min-height:56px; padding:12px 18px;
@@ -1198,7 +1197,7 @@ body { font-family:var(--font); }
 .duo-tile:active { transform:translateY(4px); box-shadow:0 0 0 var(--e); }
 .duo-tile.sizzle { --c:var(--sizzle); --e:var(--sizzle-edge); }
 .duo-tile.ember { --c:var(--ember); --e:var(--ember-edge); }
-.duo-tile img { width:72px; height:72px; margin-top:-2px; }
+.duo-tile-art { height:78px; margin-top:-2px; }
 .duo-tile span { line-height:1.15; text-align:center; }
 
 .duo-h2 { display:flex; align-items:center; justify-content:space-between; margin:22px 0 10px; font-size:21px; font-weight:900; letter-spacing:-.01em; }
@@ -1238,7 +1237,11 @@ body { font-family:var(--font); }
 #tabbar button.active { color:var(--torch); }
 #squad-chip { bottom:calc(80px + env(safe-area-inset-bottom)); }
 
-@media (prefers-reduced-motion: reduce) { .duo-hero-art { animation:none; } }
+/* Squad idle animations: a 24-frame strip stepped through at 10 frames a second, looping.
+   The box takes its shape from aspect-ratio and its height from where it's used. */
+.idle-sprite { display:block; background:var(--idle) 0 0 / 2400% 100% no-repeat; animation:idle-loop 2.4s steps(24, jump-none) infinite; }
+@keyframes idle-loop { to { background-position:100% 0; } }
+@media (prefers-reduced-motion: reduce) { .idle-sprite { animation:none; } }
 
 /* ==========================================================================
    Duo look across the app: chunky 2px borders, buttons that press down onto a darker
