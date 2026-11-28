@@ -29,6 +29,9 @@ const MOMENTS = {
   "spark/farthest": ["spark", "excited", ["We went SO far! Again! Again!", "New distance record, let's gooo!", "Farther than ever. Race you to the next one!"]],
   "spark/longest": ["spark", "exhausted", ["That was SO long... I need a nap.", "My legs are noodles. Worth it.", "Longest one yet! Drink some water, okay?"]],
   "spark/session": ["spark", "competitive", ["Race you tomorrow!", "Nice! Same time tomorrow?", "Bet I can go longer next time!"]],
+  "blaze/level": ["blaze", "impressed", ["You're a {title} now. Keep climbing.", "Level up! I knew you had it.", "Another level. Don't let it go to your head."]],
+  "torch/quests": ["torch", "excited", ["ALL QUESTS DONE! Legendary!", "Quest board cleared, bro!", "That's a perfect day!"]],
+  "sizzle/water": ["sizzle", "delighted", ["Hydration goal: crushed!", "Look at you, all juicy and hydrated!", "Water goal done. Chef's kiss!"]],
   "blaze/plan": ["blaze", "confident", ["Your plan is locked in. Let's work.", "New plan. Same fire.", "I made this one just for you."]],
   "blaze/return": ["blaze", "embarrassed", ["I definitely wasn't waiting for you.", "Missed you. Don't make it weird.", "Welcome back. Ready when you are."]],
 };
@@ -231,7 +234,7 @@ async function blazeAfterFirstSetToday() {
   } catch {
     return;
   }
-  const streak = streakFrom(days);
+  const streak = (await loadGame())?.streak ?? streakFrom(days); // counts planned rest days and quests too
   if (STREAK_MILESTONES.includes(streak)) {
     squadBig({ moment: "blaze/streak", title: `${streak}-day streak!`, value: "\u{1F525}" });
   }

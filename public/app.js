@@ -14,6 +14,7 @@ async function api(path, { method, body } = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "Request failed.");
+  if (method !== "GET" && (method || body) && GAME_PATHS.test(path)) gameChanged(); // XP may have changed
   return data;
 }
 
@@ -106,7 +107,7 @@ async function start(u) {
   $("body > .card").hidden = true;
   $("#app").hidden = false;
   $("#tabbar").hidden = false;
-  await Promise.all([loadLibrary(), loadCoach()]);
+  await Promise.all([loadLibrary(), loadCoach(), loadGame()]);
   route();
   blazeWelcomeBack();
 }
@@ -121,20 +122,23 @@ function signedOut() {
   resetPlan();
   coachPlan = undefined;
   coachChat = null;
+  game = null;
+  waterDay = null;
   $("body > .card").hidden = false;
   $("#app").hidden = true;
   $("#tabbar").hidden = true;
 }
 
 // Bottom tab bar: Home / Workouts / Meals / Progress / Profile. Tapping the open tab again goes to its top.
-const TAB_HASH = { home: "#/", workouts: "#/workouts", meals: "#/meals", progress: "#/progress", profile: "#/profile" };
+// The flame in the middle opens the day's quests; Profile is the avatar at the top of Home.
+const TAB_HASH = { home: "#/", workouts: "#/workouts", quests: "#/quests", meals: "#/meals", progress: "#/progress" };
 $("#tabbar").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-tab]");
   if (btn) location.hash = TAB_HASH[btn.dataset.tab];
 });
 
 function setActiveTab(view) {
-  const map = { workouts: "workouts", folder: "workouts", exercise: "workouts", meals: "meals", progress: "progress", plan: "progress", profile: "profile" };
+  const map = { workouts: "workouts", folder: "workouts", exercise: "workouts", quests: "quests", meals: "meals", progress: "progress", plan: "progress" };
   const active = map[view] || "home";
   for (const b of document.querySelectorAll("#tabbar [data-tab]")) {
     const on = b.dataset.tab === active;
@@ -360,7 +364,10 @@ function renderHome() {
   app.innerHTML = `
     <header class="duo-top">
       <span class="brand-bar"><img class="on-light" src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep"><img class="on-dark" src="/brand/logo-on-dark.webp" width="960" height="287" alt="TorchRep"></span>
-      <span class="duo-streak" id="duo-streak" aria-label="Day streak"><span aria-hidden="true">\u{1F525}</span><b>\u2013</b></span>
+      <span class="duo-top-right">
+        <span class="duo-streak" id="duo-streak" aria-label="Day streak"><span aria-hidden="true">\u{1F525}</span><b>\u2013</b></span>
+        <button class="duo-avatar" data-go="#/profile" aria-label="Profile">${esc(((user.firstName[0] || "") + (user.lastName[0] || "")).toUpperCase())}</button>
+      </span>
     </header>
     <section class="duo-hero">
       <div class="duo-hero-text">
@@ -373,6 +380,7 @@ function renderHome() {
     ${last
       ? `<button class="duo-btn duo-btn-go duo-continue" data-go="#/exercise/${last.id}"><span class="k">Continue</span><span class="v">${esc(last.name)}</span></button>`
       : `<button class="duo-btn duo-btn-go duo-continue" data-act="new-exercise"><span class="v">Start your first workout</span></button>`}
+    ${homeTodayHtml()}
     <div class="duo-tiles">
       ${tile("new-exercise", "torch", "Add exercise")}
       ${tile("home-food", "sizzle", "Log food")}
@@ -457,6 +465,7 @@ async function loadProgress() {
     streak++;
     cursor.setDate(cursor.getDate() - 1);
   }
+  if (game) streak = game.streak; // the game's streak also counts planned rest days and quests
   const thisMonth = days.filter((d) => d.startsWith(localKey(new Date()).slice(0, 7))).length;
   const weekAgo = localKey(new Date(Date.now() - 6 * 864e5));
   const thisWeek = days.filter((d) => d >= weekAgo).length;
@@ -815,6 +824,7 @@ function renderProfile() {
   const initials = ((user.firstName[0] || "") + (user.lastName[0] || "")).toUpperCase();
   const seg = (choice) => `<button role="radio" data-act="set-theme" data-choice="${choice}" aria-checked="${choice === themeChoice()}" class="${choice === themeChoice() ? "active" : ""}">${choice[0].toUpperCase() + choice.slice(1)}</button>`;
   app.innerHTML = `
+    ${topbar("", { back: "#/" })}
     <header class="page-head"><h1>Profile</h1></header>
     <section class="pf-hero">
       <div class="pf-id">
@@ -1428,6 +1438,7 @@ function renderView({ view, id }) {
   if (view === "plan") return renderPlan(id);
   if (view === "coach") return renderCoach();
   if (view === "share") return renderShare();
+  if (view === "quests") return renderQuests();
   if (view === "meals") {
     if (current.recipe) return renderRecipeEditor(current.recipe);
     if (current.recipes) return renderRecipes();
@@ -2488,6 +2499,7 @@ function sudokuSolved() {
   sudokuAccrue(); // bank the time up to the solve
   const points = sudokuPoints(sudoku.timeMs || 0, sudoku.mistakes || 0);
   sudokuSession.solved += 1;
+  api("puzzles", { body: { day: localKey(new Date()), size: S_N, seconds: Math.max(1, Math.round((sudoku.timeMs || 0) / 1000)), mistakes: sudoku.mistakes || 0 } }).catch(() => {}); // Ember's quest
   sudokuSession.score += points;
   const newBest = sudokuSession.score > sudokuStats.best;
   if (newBest) {
@@ -2650,6 +2662,7 @@ function ensureMealShell() {
       <div class="mh-macros">${macro("protein", "Protein")}${macro("carbs", "Carbs")}${macro("fat", "Fat")}</div>
       <div class="mh-status" id="meal-goals"></div>
     </section>
+    <section class="water-row" id="water-row"></section>
     <div id="meal-sections"></div>`;
 }
 
@@ -2745,6 +2758,7 @@ function drawMeals(motion = "flip", dir = 0) {
   for (const k of ["protein", "carbs", "fat"]) countTo($(`#total-${k}`), mealTotalsShown[k], totals[k], fmtGrams);
   mealTotalsShown = totals;
   drawGoals();
+  drawWater(mealDay);
 }
 
 // The day against the daily targets: the calorie ring fills toward the goal, each macro bar toward its target
