@@ -5,6 +5,7 @@ const esc = (s) =>
 let user = null;
 let folders = [];
 let exercises = [];
+let archived = []; // archived exercises: kept with their history, out of every list and picker
 
 async function api(path, { method, body } = {}) {
   const res = await fetch(`/api/${path}`, {
@@ -151,7 +152,10 @@ function setActiveTab(view) {
 }
 
 async function loadLibrary() {
-  ({ folders, exercises } = await api("library"));
+  let all;
+  ({ folders, exercises: all } = await api("library"));
+  exercises = all.filter((x) => !x.archived);
+  archived = all.filter((x) => x.archived);
 }
 
 /* ---------- dialog ---------- */
@@ -231,13 +235,14 @@ const PALETTE = ["#ef4444", "#f97316", "#f59e0b", "#22c55e", "#14b8a6", "#3b82f6
 const FOLDER_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/></svg>`;
 const DUMBBELL_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>`;
 const EDIT_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>`;
+const ARCHIVE_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></svg>`;
 const TRASH_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l1 12.5h9l1-12.5"/><path d="M10 11v5M14 11v5"/></svg>`;
 const FOOD_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 2v20"/><path d="M4 2v6a3 3 0 0 0 6 0V2"/><path d="M18 22V2c-2.5 1-4 3.5-4 7v4h4"/></svg>`;
 const LOGOUT_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l5-5-5-5"/><path d="M15 12H4"/></svg>`;
 const CHEVRON = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
 // The colored tile at the start of a row; tap it to pick a label color.
-const swatch = (kind, color) =>
-  `<span class="swatch ${kind}${color ? " set" : ""}" data-swatch title="Change color"${color ? ` style="--c:${color}"` : ""}>${kind === "folder" ? FOLDER_ICON : DUMBBELL_ICON}</span>`;
+const swatch = (kind, color, icon = "") =>
+  `<span class="swatch ${kind}${color ? " set" : ""}" data-swatch title="Change color"${color ? ` style="--c:${color}"` : ""}>${icon || (kind === "folder" ? FOLDER_ICON : DUMBBELL_ICON)}</span>`;
 
 /* ---------- views ---------- */
 
@@ -262,7 +267,7 @@ const grip = `<span class="grip" aria-label="Drag to reorder" title="Drag to reo
 const exerciseItem = (x) => `
   <div class="item" data-id="${x.id}" data-kind="exercise">
     <button class="item-main" data-go="#/exercise/${x.id}">
-      ${swatch("exercise", x.color)}
+      ${swatch("exercise", x.color, x.kind === "cardio" ? cardioSvg(cardioIcon(x.name, x.icon), 20) : "")}
       <span class="item-text">
         <span class="name">${esc(x.name)}</span>
         <span class="meta">${[x.bodyGroup ? esc(x.bodyGroup) : "", x.dayCount ? `${x.dayCount} day${x.dayCount === 1 ? "" : "s"}` : "", x.lastDay === localKey(new Date()) ? "" : touched(x.lastDay)].filter(Boolean).join(`<i class="sep">·</i>`)}</span>
@@ -270,6 +275,22 @@ const exerciseItem = (x) => `
       ${x.lastDay === localKey(new Date()) ? `<span class="item-today" title="Trained today">Today</span>` : ""}
     </button>
     <button class="stats-link" data-go="#/exercise/${x.id}/stats" aria-label="Stats for ${esc(x.name)}" title="Stats">${CHART_ICON}</button>${grip}
+    <div class="swipe-acts">
+      <button type="button" class="swipe-archive" data-act="archive-exercise" data-id="${x.id}" tabindex="-1">${ARCHIVE_ICON}<span>Archive</span></button>
+      <button type="button" class="swipe-delete" data-act="swipe-delete" data-id="${x.id}" tabindex="-1">${TRASH_ICON}<span>Delete</span></button>
+    </div>
+  </div>`;
+
+// An archived exercise on Workouts: open it to see its history, restore it, or delete it for good.
+const archivedItem = (x) => `
+  <div class="item archived-item" data-id="${x.id}">
+    <button class="item-main" data-go="#/exercise/${x.id}">
+      <span class="swatch exercise">${x.kind === "cardio" ? cardioSvg(cardioIcon(x.name, x.icon), 20) : DUMBBELL_ICON}</span>
+      <span class="item-text"><span class="name">${esc(x.name)}</span>
+        <span class="meta">${x.dayCount ? `${x.dayCount} day${x.dayCount === 1 ? "" : "s"} logged` : "Nothing logged"}</span></span>
+    </button>
+    <button type="button" class="restore-btn" data-act="restore-exercise" data-id="${x.id}">Restore</button>
+    <button type="button" class="icon-btn danger" data-act="delete-archived" data-id="${x.id}" aria-label="Delete ${esc(x.name)} for good" title="Delete">${TRASH_ICON}</button>
   </div>`;
 
 // The most recent activity across a folder's whole subtree (its exercises and any nested folders').
@@ -316,6 +337,9 @@ const addButtons = () => `
     <button class="primary" data-act="new-exercise"><span class="plus" aria-hidden="true">+</span><span>Add exercise</span></button>
   </div>`;
 
+let archivedOpen = false;
+document.addEventListener("toggle", (e) => { if (e.target.classList?.contains("archived-box")) archivedOpen = e.target.open; }, true);
+
 function renderWorkouts() {
   const topFolders = folders.filter((f) => f.parentId == null);
   const unfiled = exercises.filter((x) => x.folderId == null);
@@ -328,7 +352,13 @@ function renderWorkouts() {
     <div class="list" data-reorder="folders">${topFolders.length ? topFolders.map(folderItem).join("") : `<div class="empty">No folders yet. Group exercises by day or split, like “Push day”.</div>`}</div>
     ${sectionHead("Exercises", unfiled.length)}
     <div class="list" data-reorder="exercises">${unfiled.length ? unfiled.map(exerciseItem).join("") : topFolders.length ? `<div class="empty">No loose exercises</div>` : emptyHero("Let's get to work. Add your first exercise to start logging.", "torch-excited")}</div>
-    ${addButtons()}`;
+    ${addButtons()}
+    ${exercises.length && !archived.length ? `<p class="muted swipe-tip">Tip: swipe an exercise left to archive or delete it.</p>` : ""}
+    ${archived.length ? `<details class="archived-box"${archivedOpen ? " open" : ""}>
+      <summary>${ARCHIVE_ICON}<span>Archived</span><span class="sec-count">${archived.length}</span></summary>
+      <p class="muted">Out of your lists, with everything logged kept. Restore one any time.</p>
+      <div class="list">${archived.map(archivedItem).join("")}</div>
+    </details>` : ""}`;
 }
 
 // Home: a greeting, a way back into the last workout, quick actions, this week at a glance and what was trained lately.
@@ -1298,6 +1328,7 @@ function drawExercise() {
       <h1 id="hdr-name">${esc(x.name)}</h1>
       <div class="sub" id="hdr-sub" ${sub ? "" : "hidden"}>${esc(sub)}</div>
     </header>
+    ${isArchived(x.id) ? `<div class="archived-banner">${ARCHIVE_ICON}<span>Archived. It's out of your lists, and its history is kept.</span><button type="button" class="restore-btn" data-act="restore-exercise" data-id="${x.id}">Restore</button></div>` : ""}
     ${coachTargetHtml(x, detail.sets)}
 
     <section class="exd-screen" ${detailsOpen ? "" : "hidden"}>
@@ -1313,13 +1344,11 @@ function drawExercise() {
           <option value="cardio"${x.kind === "cardio" ? " selected" : ""}>Cardio: time and distance</option>
         </select>
       </label>
-      ${x.kind === "cardio" ? `<div class="row">
-        <label>Icon
-          <select data-f="icon">
-            <option value="">Automatic (${cardioIcon(x.name)})</option>
-            ${CARDIO_ICON_CHOICES.map((ic) => `<option${ic === x.icon ? " selected" : ""}>${ic}</option>`).join("")}
-          </select>
-        </label>
+      ${x.kind === "cardio" ? `<fieldset class="exn-set">
+        <legend>Icon</legend>
+        <div class="exn-icons">${CARDIO_ICON_CHOICES.map((k) => cardioIconPick(k, k === cardioIcon(x.name, x.icon), `name="exd-icon" data-f="icon"`)).join("")}</div>
+      </fieldset>
+      <div class="row">
         <label>Tracks
           <select data-f="tracks">
             <option value="distance"${x.tracks !== "time" ? " selected" : ""}>Time + distance</option>
@@ -1362,6 +1391,13 @@ function drawExercise() {
           ${folders.map((f) => `<option value="${f.id}" ${f.id === x.folderId ? "selected" : ""}>${esc(f.name)}</option>`).join("")}
         </select>
       </label>
+      <div class="exd-danger">
+        ${isArchived(x.id)
+          ? `<button type="button" class="ghost" data-act="restore-exercise" data-id="${x.id}">Restore exercise</button>`
+          : `<button type="button" class="ghost" data-act="archive-exercise" data-id="${x.id}">${ARCHIVE_ICON}<span>Archive exercise</span></button>`}
+        <button type="button" class="ghost danger-text" data-act="delete-exercise">${TRASH_ICON}<span>Delete exercise</span></button>
+        <p class="muted">Archiving hides it from your lists and keeps everything logged. Deleting removes it and its history for good.</p>
+      </div>
      </div></div>
     </section>
 
@@ -1790,7 +1826,7 @@ const actions = {
     const back = user?.viewAs?.returnTo;
     await api("logout", { method: "POST", body: {} });
     if (back) return (location.href = back); // ended a view-as session: back to the admin panel
-    folders = exercises = [];
+    folders = exercises = archived = [];
     location.hash = "";
     signedOut();
   },
@@ -1855,7 +1891,7 @@ const actions = {
       try {
         await api("account/delete", { body: { password: form.elements.password.value } });
         dlg.close();
-        folders = exercises = [];
+        folders = exercises = archived = [];
         location.hash = "";
         signedOut();
         toast("Your account and all of its data were deleted.");
@@ -1905,11 +1941,37 @@ const actions = {
   "exercise-guide"() {
     openExerciseGuide(detail.exercise);
   },
+  async "archive-exercise"(d, btn) {
+    const id = Number(d.id);
+    const x = exercises.find((e) => e.id === id);
+    if (!x) return;
+    await setArchived(x, true);
+    const row = btn.closest(".item");
+    if (row) await collapseOut(row);
+    toast(`Archived ${x.name}`, { action: "Undo", onAction: () => setArchived(x, false).then(() => route()) });
+    if (current?.view === "exercise") location.hash = x.folderId != null ? `#/folder/${x.folderId}` : "#/workouts";
+    else route();
+  },
+  async "restore-exercise"(d) {
+    const x = archived.find((e) => e.id === Number(d.id));
+    if (!x) return;
+    await setArchived(x, false);
+    toast(`Restored ${x.name}`);
+    route();
+  },
+  // Delete from a swiped row or the Archived list, after a confirm.
+  async "swipe-delete"(d, btn) {
+    await deleteExerciseRow(Number(d.id), btn);
+  },
+  async "delete-archived"(d, btn) {
+    await deleteExerciseRow(Number(d.id), btn);
+  },
   async "delete-exercise"() {
     const x = detail.exercise;
     if (!(await askConfirm({ title: `Delete "${x.name}"?`, message: "Everything logged on it will be deleted too. This can't be undone." }))) return;
     await api(`exercises/${x.id}`, { method: "DELETE" });
     exercises = exercises.filter((e) => e.id !== x.id);
+    archived = archived.filter((e) => e.id !== x.id);
     location.hash = x.folderId != null ? `#/folder/${x.folderId}` : "#/workouts";
   },
   "pick-day"(d) {
@@ -2000,7 +2062,7 @@ const actions = {
 };
 
 app.addEventListener("click", async (e) => {
-  if (suppressClick || swipeSuppress || e.target.closest(".grip")) return; // a drag/swipe just happened, or the grip was tapped
+  if (suppressClick || swipeSuppress || rowSwipeSuppress || e.target.closest(".grip")) return; // a drag/swipe just happened, or the grip was tapped
   const sw = e.target.closest("[data-swatch]");
   if (sw) {
     const itemEl = sw.closest(".item");
@@ -2029,6 +2091,80 @@ app.addEventListener("click", async (e) => {
     toast(ex.message, { error: true });
   }
 });
+
+/* ---------- archive and delete, and swiping a row for them ---------- */
+
+const isArchived = (id) => archived.some((x) => x.id === id);
+
+async function setArchived(x, on) {
+  await api(`exercises/${x.id}/archive`, { method: "PUT", body: { archived: on } });
+  exercises = exercises.filter((e) => e.id !== x.id);
+  archived = archived.filter((e) => e.id !== x.id);
+  (on ? archived : exercises).push({ ...x, archived: on ? 1 : 0 });
+  if (!on) exercises.sort((a, b) => a.name.localeCompare(b.name)); // back in a sensible spot until the next load
+}
+
+async function deleteExerciseRow(id, btn) {
+  const x = exercises.find((e) => e.id === id) || archived.find((e) => e.id === id);
+  if (!x) return;
+  const row = btn.closest(".item");
+  if (!(await askConfirm({ title: `Delete "${x.name}"?`, message: x.dayCount
+    ? `${x.dayCount} day${x.dayCount === 1 ? "" : "s"} of history will be deleted too. This can't be undone. Archive it instead to keep the history.`
+    : "This can't be undone." }))) {
+    if (row) setRowShift(row, 0, true);
+    return;
+  }
+  await api(`exercises/${id}`, { method: "DELETE" });
+  exercises = exercises.filter((e) => e.id !== id);
+  archived = archived.filter((e) => e.id !== id);
+  if (row) await collapseOut(row);
+  toast(`Deleted ${x.name}`);
+  route();
+}
+
+// Swipe an exercise row left to show Archive and Delete; swipe back or tap elsewhere to hide them.
+const SWIPE_W = 176;
+let rowSwipe = null;
+let rowSwipeSuppress = false;
+function setRowShift(item, px, animate) {
+  item.classList.toggle("swipe-anim", animate);
+  item.style.setProperty("--sx", `${px}px`);
+  item.classList.toggle("swiped", px < 0);
+  for (const b of item.querySelectorAll(".swipe-acts button")) b.tabIndex = px <= -SWIPE_W ? 0 : -1;
+}
+function closeSwipes(except) {
+  for (const it of document.querySelectorAll(".item.swiped")) if (it !== except) setRowShift(it, 0, true);
+}
+app.addEventListener("pointerdown", (e) => {
+  if (e.target.closest(".swipe-acts")) return;
+  const item = e.target.closest('.item[data-kind="exercise"]');
+  closeSwipes(item);
+  if (!item || e.target.closest(".grip") || e.button > 0) return;
+  rowSwipe = { item, id: e.pointerId, x: e.clientX, y: e.clientY, base: item.classList.contains("swiped") ? -SWIPE_W : 0, on: false };
+});
+app.addEventListener("pointermove", (e) => {
+  const s = rowSwipe;
+  if (!s || e.pointerId !== s.id) return;
+  const dx = e.clientX - s.x;
+  const dy = e.clientY - s.y;
+  if (!s.on) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) return void (rowSwipe = null); // scrolling
+    if (Math.abs(dx) < 10) return;
+    s.on = true;
+    s.item.setPointerCapture?.(e.pointerId);
+  }
+  setRowShift(s.item, Math.max(-SWIPE_W - 36, Math.min(0, s.base + dx)), false);
+});
+function endRowSwipe(e) {
+  const s = rowSwipe;
+  rowSwipe = null;
+  if (!s?.on) return;
+  setRowShift(s.item, e.type !== "pointercancel" && s.base + (e.clientX - s.x) < -SWIPE_W / 2 ? -SWIPE_W : 0, true);
+  rowSwipeSuppress = true; // the click that follows the swipe
+  setTimeout(() => (rowSwipeSuppress = false), 0);
+}
+app.addEventListener("pointerup", endRowSwipe);
+app.addEventListener("pointercancel", endRowSwipe);
 
 /* ---------- drag to reorder & move ---------- */
 
@@ -3607,7 +3743,7 @@ let exlAddedHere = false; // quick adds stay on this page, so the screen behind 
 let exlHash = "";
 let exlMode = "lift"; // or "cardio": only cardio, and every cardio exercise you do is shown up front
 let exlHome = false; // opened from Home: the Mon–Sun strip shows, to pick the day's workout
-let exlDay = null; // the weekday picked in that strip (0 = Sunday), or null when a folder was picked instead
+let exlDays = []; // the weekdays picked in that strip (0 = Sunday), Monday first; empty when a folder was picked instead
 let exlWhy = ""; // why the starting pick was made ("Your usual Saturday workout")
 let cardioIdeas = null; // the catalog's cardio, fetched once
 let exlJustAdded = new Map(); // catalog slug -> exercise id, for quick adds in this sheet (tap again to undo)
@@ -3616,7 +3752,7 @@ function openExerciseLookup(folderId, { mode = "lift", home = false, day = null,
   exlFolderId = folderId;
   exlMode = mode;
   exlHome = home;
-  exlDay = day;
+  exlDays = day == null ? [] : [day];
   exlWhy = why;
   exlJustAdded = new Map();
   exlAddedHere = false;
@@ -3653,6 +3789,9 @@ function folderPaths() {
 }
 
 const DAY_LONG = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+// "Today", "Monday", or "Mon · Wed · Fri" for several.
+const daysLabel = (days) =>
+  days.length === 1 ? (days[0] === new Date().getDay() ? "Today" : DAY_LONG[days[0]]) : days.map((d) => DAY_LONG[d].slice(0, 3)).join(" · ");
 const forMode = (x) => (exlMode === "cardio") === (x.kind === "cardio");
 
 // What someone does on a weekday: that day of their AI Coach plan first, then what they've logged on
@@ -3676,10 +3815,11 @@ function pickerHtml(q) {
   const list = folderPaths();
   const todayWd = new Date().getDay();
   const week = exlHome && !q
-    ? `<div class="exl-week" role="group" aria-label="Pick a day">${WEEK_ORDER.map((wd) => {
+    ? `<div class="exl-week" role="group" aria-label="Pick days, as many as you like">${WEEK_ORDER.map((wd) => {
         const has = dayExercises(wd).ids.length > 0;
-        return `<button type="button" class="wk${wd === exlDay ? " on" : ""}${wd === todayWd ? " today" : ""}${has ? " has" : ""}" data-pick-day="${wd}"
-          aria-pressed="${wd === exlDay}" aria-label="${DAY_LONG[wd]}${wd === todayWd ? ", today" : ""}"><b>${DAY_LONG[wd][0]}</b><i aria-hidden="true"></i></button>`;
+        const on = exlDays.includes(wd);
+        return `<button type="button" class="wk${on ? " on" : ""}${wd === todayWd ? " today" : ""}${has ? " has" : ""}" data-pick-day="${wd}"
+          aria-pressed="${on}" aria-label="${DAY_LONG[wd]}${wd === todayWd ? ", today" : ""}"><b>${DAY_LONG[wd][0]}</b><i aria-hidden="true"></i></button>`;
       }).join("")}</div>`
     : "";
   const count = (id) => exercises.filter((x) => x.folderId === id).length;
@@ -3695,18 +3835,18 @@ function pickerHtml(q) {
 $("#exl-pick").addEventListener("click", (e) => {
   const day = e.target.closest("[data-pick-day]");
   const folder = e.target.closest("[data-pick-folder]");
-  if (day && Number(day.dataset.pickDay) === exlDay) {
-    exlDay = null; // tap the lit day again to let it go
-    exlWhy = "";
-  } else if (day) {
-    exlDay = Number(day.dataset.pickDay);
-    const { plan, ids } = dayExercises(exlDay);
+  if (day) {
+    // Days toggle, so any mix can be picked: one day, a split's days, or the whole week.
+    const wd = Number(day.dataset.pickDay);
+    exlDays = exlDays.includes(wd) ? exlDays.filter((d) => d !== wd) : WEEK_ORDER.filter((d) => d === wd || exlDays.includes(d));
+    const ids = exlDays.flatMap((d) => dayExercises(d).ids);
     const home = mostCommon(ids.map((id) => exercises.find((x) => x.id === id)).filter(filedIn).map((x) => x.folderId));
     if (home != null) exlFolderId = home;
-    exlWhy = plan ? `${plan.name} from your plan` : ids.length ? `Your usual ${DAY_LONG[exlDay]}` : "";
+    const plan = exlDays.length === 1 ? dayExercises(exlDays[0]).plan : null;
+    exlWhy = plan ? `${plan.name} from your plan` : exlDays.length === 1 && ids.length ? `Your usual ${DAY_LONG[exlDays[0]]}` : "";
   } else if (folder) {
     exlFolderId = folder.dataset.pickFolder ? Number(folder.dataset.pickFolder) : null;
-    if (exlFolderId != null && exlHome) exlDay = null; // show that folder's exercises
+    if (exlFolderId != null && exlHome) exlDays = []; // show that folder's exercises
     exlWhy = "";
   } else return;
   drawExerciseLookup();
@@ -3793,12 +3933,35 @@ function openHomeCardio() {
   openExerciseLookup(folderId, { mode: "cardio", home: true, day: usual ? wd : null, why: usual ? `Your usual ${DAY_LONG[wd]}` : "" });
 }
 
-const CARDIO_ICONS = [[/swim/i, "🏊"], [/\brow/i, "🚣"], [/bik|cycl|spin/i, "🚴"], [/rope|jump/i, "🪢"], [/stair|step/i, "🪜"],
-  [/skat/i, "⛸️"], [/box|punch|kick/i, "🥊"], [/danc|zumba/i, "💃"], [/hik|walk/i, "🚶"], [/run|jog|sprint|trail/i, "🏃"], [/ellip/i, "⚡"]];
-// The icons someone can pick for a cardio exercise (src/index.js has the same list). Without a pick,
-// the icon comes from the name.
-const CARDIO_ICON_CHOICES = ["🏃", "🚶", "🚴", "🚣", "🏊", "🪢", "🪜", "⛸️", "🥊", "💃", "⛰️", "⚡", "🔥"];
-const cardioIcon = (name, icon = "") => icon || CARDIO_ICONS.find(([re]) => re.test(name))?.[1] || "🔥";
+// Cardio icons, drawn in the app's line style (2px round strokes on a 24 grid, like the dumbbell).
+// src/index.js keeps the same keys. Without a pick, the icon comes from the name.
+const CARDIO_SVG = {
+  run: '<circle cx="15.5" cy="4.5" r="2"/><path d="M13.5 8.5 11 13.5l3.5 2.5-1 4.5M11 13.5 8.5 17.5H5M13.5 8.5 17 11l2.5-.5M13.5 8.5 9.5 9l-2 2.5"/>',
+  walk: '<circle cx="13" cy="4.5" r="2"/><path d="M12.5 8.5 11.5 14l2.5 6.5M11.5 14 9 20.5M12.3 9.5l2.7 3M12.3 9.5 9.5 12"/>',
+  bike: '<circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9 10h6l3.5 6.5M9 10l3 6.5 3-6.5M12 16.5H5.5M7.5 7.5h3M15 10l-1-3h2.5"/>',
+  row: '<path d="M3 15.5h18l-2.5 3.5h-13z"/><circle cx="9.5" cy="5.5" r="2"/><path d="M9.5 8 8.5 12.5h5M9.3 10l5.2 1M12.5 7.5l7.5 8"/>',
+  swim: '<circle cx="17.5" cy="9" r="2"/><path d="M4.5 13.5C6.5 9.5 9.5 8.5 12.5 9.5l2.5 1.5M2 18.5c1.7 0 1.7-1.2 3.3-1.2s1.7 1.2 3.4 1.2 1.6-1.2 3.3-1.2 1.7 1.2 3.3 1.2 1.7-1.2 3.4-1.2 1.6 1.2 3.3 1.2"/>',
+  rope: '<circle cx="12" cy="6.5" r="1.8"/><path d="M12 9v5.5m0 0-2 5.5m2-5.5 2 5.5M12 10.5l-4.5 2.5m4.5-2.5 4.5 2.5M7.5 13C6 2.5 18 2.5 16.5 13"/>',
+  stairs: '<path d="M3 20h4.5v-4H12v-4h4.5V8H21M4 12l5.5-5.5M6 6.5h3.5V10"/>',
+  skate: '<path d="M6 4h5v7l5.5 1.8a3 3 0 0 1 2 2.8V17H6zM4 20.5h15.5A1.5 1.5 0 0 0 21 19M9 17v3.5m6-3.5v3.5"/>',
+  box: '<path d="M6 10.5A6.5 6.5 0 0 1 12.5 4h.5a5 5 0 0 1 5 5v3.5a4.5 4.5 0 0 1-4.5 4.5H9a3 3 0 0 1-3-3zM6 12.5c2.5 0 4.5.5 5.5 2M8.5 17v3.5h6.5V17"/>',
+  dance: '<path d="M9 17.5V5.5l10-2v12M9 9l10-2"/><circle cx="7" cy="17.5" r="2"/><circle cx="17" cy="15.5" r="2"/>',
+  hike: '<path d="M2.5 19.5 9 9l3.5 5.5 2.5-3.5 6.5 8.5zM9 9V4.5l3 1.2L9 7"/>',
+  hiit: '<path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12z"/>',
+  flame: '<path d="M12 21.5c3.9 0 6.5-2.8 6.5-6.4 0-3.9-2.8-6.3-4.2-10.1-1.9 1.7-2.8 3.6-2.8 5.6-1.1-.8-1.8-1.9-2-3.4-2.6 2.4-4 4.8-4 7.9 0 3.6 2.6 6.4 6.5 6.4z"/>',
+};
+const CARDIO_ICON_NAMES = { run: "Run", walk: "Walk", bike: "Bike", row: "Row", swim: "Swim", rope: "Jump rope", stairs: "Stairs", skate: "Skate",
+  box: "Boxing", dance: "Dance", hike: "Hike", hiit: "HIIT", flame: "Other" };
+const CARDIO_ICON_CHOICES = Object.keys(CARDIO_SVG);
+const CARDIO_BY_NAME = [[/swim/i, "swim"], [/\brow/i, "row"], [/bik|cycl|spin/i, "bike"], [/rope|jump/i, "rope"], [/stair|step/i, "stairs"],
+  [/skat/i, "skate"], [/box|punch|kick/i, "box"], [/danc|zumba/i, "dance"], [/run|jog|sprint/i, "run"], [/hik|climb/i, "hike"], [/walk/i, "walk"],
+  [/ellip|hiit|interval|circuit|tabata/i, "hiit"]];
+const cardioIcon = (name, icon = "") => (CARDIO_SVG[icon] ? icon : CARDIO_BY_NAME.find(([re]) => re.test(name))?.[1] || "flame");
+const cardioSvg = (key, size = 24) =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${CARDIO_SVG[key] || CARDIO_SVG.flame}</svg>`;
+// A key's tile for a picker (the custom form, exercise settings).
+const cardioIconPick = (key, checked, attrs) =>
+  `<label class="exn-icon" title="${CARDIO_ICON_NAMES[key]}"><input type="radio" value="${key}"${checked ? " checked" : ""} ${attrs} aria-label="${CARDIO_ICON_NAMES[key]}"><span>${cardioSvg(key, 26)}</span></label>`;
 
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -3824,18 +3987,18 @@ function suggestedRows(catalogRows) {
     const justAdded = new Set(exlJustAdded.values()); // these stay as ✓ chips, so they can be undone
     const all = exercises.filter((x) => x.kind === "cardio" && !justAdded.has(x.id))
       .sort((a, b) => (b.lastDay || "").localeCompare(a.lastDay || "") || a.name.localeCompare(b.name));
-    const onDay = exlDay != null ? new Set(dayExercises(exlDay).ids) : null;
+    const onDay = exlDays.length ? new Set(exlDays.flatMap((d) => dayExercises(d).ids)) : null;
     const mine = onDay ? all.filter((x) => onDay.has(x.id)) : all;
     const ideas = exlCatalog.filter((c) => exlJustAdded.has(c.slug) || !all.some((x) => sameName(x.name, c.name)));
-    const dayName = exlDay == null ? "" : exlDay === new Date().getDay() ? "Today" : DAY_LONG[exlDay];
+    const dayName = daysLabel(exlDays);
     const head = onDay
       ? `<div class="exl-sec"><b>${dayName}</b>${all.length > mine.length ? `<button type="button" class="duo-link" data-exl="all">See all ${all.length}</button>` : ""}</div>`
       : all.length ? `<div class="exl-sec"><b>Your cardio</b><span>${all.length}</span></div>` : "";
     const tiles = mine.length
       ? `<div class="cardio-grid">${mine.map((x) => `<button type="button" class="cardio-tile${x.lastDay === today ? " done" : ""}" data-exl="open" data-id="${x.id}">
-          <span class="ct-icon" aria-hidden="true">${cardioIcon(x.name, x.icon)}</span><b>${esc(x.name)}</b><small>${esc(lastDoneText(x, today))}</small></button>`).join("")}</div>`
+          <span class="ct-icon">${cardioSvg(cardioIcon(x.name, x.icon), 26)}</span><b>${esc(x.name)}</b><small>${esc(lastDoneText(x, today))}</small></button>`).join("")}</div>`
       : onDay && all.length
-        ? `<p class="muted food-msg">No cardio on ${DAY_LONG[exlDay]}s yet. Tap ${DAY_LONG[exlDay][0]} again to see all of yours.</p>`
+        ? `<p class="muted food-msg">No cardio on ${exlDays.length === 1 ? `${DAY_LONG[exlDays[0]]}s` : "those days"} yet. <button type="button" class="link" data-exl="all">See all of yours</button></p>`
         : `<div class="exl-empty">${idleSprite("spark", { small: true, cls: "exl-empty-art" })}<p><b>No cardio yet.</b> Tap one below to add it, or search for anything.</p></div>`;
     return [
       head, tiles,
@@ -3844,25 +4007,28 @@ function suggestedRows(catalogRows) {
           <div class="cardio-ideas">${ideas.map((c) => {
             const on = exlJustAdded.has(c.slug);
             return `<button type="button" class="cardio-chip${on ? " done" : ""}" data-exl="quick" data-i="${exlCatalog.indexOf(c)}" aria-pressed="${on}" aria-label="${on ? "Remove" : "Add"} ${esc(c.name)}">
-            <span aria-hidden="true">${cardioIcon(c.name)}</span>${esc(c.name)}<span class="plus" aria-hidden="true">${on ? "✓" : "+"}</span></button>`;
+            <span class="cc-icon">${cardioSvg(cardioIcon(c.name), 18)}</span>${esc(c.name)}<span class="plus" aria-hidden="true">${on ? "✓" : "+"}</span></button>`;
           }).join("")}</div>`
         : "",
     ];
   }
   if (!exlHome) return [];
-  if (exlDay != null) {
-    const { plan, ids } = dayExercises(exlDay);
-    const isToday = exlDay === new Date().getDay();
-    const head = `<div class="exl-sec"><b>${isToday ? "Today" : DAY_LONG[exlDay]}</b><span>${plan ? `Plan · ${esc(plan.name)}` : ids.length ? "What you usually do" : ""}</span></div>`;
-    if (!ids.length) {
-      return [head, `<div class="exl-empty">${idleSprite("torch", { small: true, cls: "exl-empty-art" })}<p><b>Nothing on ${DAY_LONG[exlDay]}s yet.</b> Pick a folder above, or search for an exercise.</p></div>`];
-    }
-    const planned = (id) => plan?.exercises.find((e) => e.exerciseId === id);
-    return [head, ...ids.map((id) => {
-      const x = exercises.find((y) => y.id === id);
-      const p = planned(id);
-      return exerciseCard(x, p ? `${p.sets} × ${fmtReps(p)}` : "");
-    })];
+  if (exlDays.length) {
+    // One section per picked day, Monday first.
+    const sections = exlDays.map((wd) => {
+      const { plan, ids } = dayExercises(wd);
+      const head = `<div class="exl-sec"><b>${daysLabel([wd])}</b><span>${plan ? `Plan · ${esc(plan.name)}` : ids.length ? "What you usually do" : ""}</span></div>`;
+      if (!ids.length) {
+        return exlDays.length === 1
+          ? [head, `<div class="exl-empty">${idleSprite("torch", { small: true, cls: "exl-empty-art" })}<p><b>Nothing on ${DAY_LONG[wd]}s yet.</b> Pick a folder above, or search for an exercise.</p></div>`]
+          : [head, `<p class="muted exl-none">Nothing logged on ${DAY_LONG[wd]}s yet.</p>`];
+      }
+      return [head, ...ids.map((id) => {
+        const p = plan?.exercises.find((e) => e.exerciseId === id);
+        return exerciseCard(exercises.find((y) => y.id === id), p ? `${p.sets} × ${fmtReps(p)}` : "");
+      })];
+    });
+    return sections.flat();
   }
   if (exlFolderId != null) {
     const f = folders.find((y) => y.id === exlFolderId);
@@ -3897,7 +4063,7 @@ function drawExerciseLookup(message = "") {
   });
   const suggested = q ? [] : suggestedRows(catalogRows);
   const rows = q
-    ? [...mine.map((x) => row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none">${x.kind === "cardio" ? "🏃" : "🏋️"}</span>`, x.name, "Already in your list")), ...catalogRows]
+    ? [...mine.map((x) => row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none${x.kind === "cardio" ? " cardio" : ""}">${x.kind === "cardio" ? cardioSvg(cardioIcon(x.name, x.icon), 22) : "🏋️"}</span>`, x.name, "Already in your list")), ...catalogRows]
     : suggested;
   const tail =
     message === "searching" ? `<span class="skel skel-result"></span>`.repeat(rows.length ? 2 : 4)
@@ -4029,8 +4195,7 @@ function createTypedExercise() {
       <span class="exn-level-name">${v}</span><span class="exn-level-about">${about}</span>${levelBars(i)}</label>`).join("");
   $("#exn-muscles").innerHTML = ""; // a fresh form starts from the close match's muscles, or none
   drawNewMuscles(group, like?.targets || []);
-  $("#exn-icons").innerHTML = CARDIO_ICON_CHOICES.map((ic) =>
-    `<label class="exn-icon"><input type="radio" name="icon" value="${ic}"${ic === cardioIcon(name || "") ? " checked" : ""}><span>${ic}</span></label>`).join("");
+  $("#exn-icons").innerHTML = CARDIO_ICON_CHOICES.map((k) => cardioIconPick(k, k === cardioIcon(name || ""), `name="icon"`)).join("");
   $("#exl-new").tracks.value = /rope|jump|class|zumba|danc|box|hiit|spin/i.test(name) ? "time" : "distance";
   $("#exl-new").distUnit.value = /swim/i.test(name) ? "m" : "mi";
   $("#exn-hint").textContent = like?.bodyGroup ? `Suggested from ${like.name}. Change them if they don't fit.` : "";
@@ -4272,7 +4437,7 @@ $("#exl-results").addEventListener("click", (e) => {
   const b = e.target.closest("[data-exl]");
   if (!b) return;
   if (b.dataset.exl === "all") {
-    exlDay = null;
+    exlDays = [];
     exlWhy = "";
     drawExerciseLookup();
   } else if (b.dataset.exl === "open") {

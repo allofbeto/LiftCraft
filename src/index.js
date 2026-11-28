@@ -782,8 +782,8 @@ function catalogTraits(x) {
   };
 }
 const KINDS = ["strength", "cardio"];
-// A cardio exercise's look and what it tracks (public/app.js has the same icon list).
-const CARDIO_ICONS = ["🏃", "🚶", "🚴", "🚣", "🏊", "🪢", "🪜", "⛸️", "🥊", "💃", "⛰️", "⚡", "🔥"];
+// A cardio exercise's look and what it tracks (public/app.js draws these icons, CARDIO_SVG).
+const CARDIO_ICONS = ["run", "walk", "bike", "row", "swim", "rope", "stairs", "skate", "box", "dance", "hike", "hiit", "flame"];
 const TRACKS = ["distance", "time"];
 const DIST_UNITS = ["mi", "km", "m"];
 const cardioStyle = (body) => ({
@@ -1144,7 +1144,7 @@ async function handleData(request, env, url, user) {
     const [f, x] = await Promise.all([
       env.DB.prepare("SELECT id, name, parent_id AS parentId, color FROM folders WHERE user_id = ? ORDER BY position, name COLLATE NOCASE").bind(user.id).all(),
       env.DB.prepare(
-        `SELECT x.id, x.name, x.folder_id AS folderId, x.color, x.body_group AS bodyGroup, x.intensity, x.kind, x.icon,
+        `SELECT x.id, x.name, x.folder_id AS folderId, x.color, x.body_group AS bodyGroup, x.intensity, x.kind, x.icon, x.archived,
                 (SELECT COUNT(*) FROM exercise_days d WHERE d.exercise_id = x.id) AS dayCount,
                 (SELECT MAX(day) FROM exercise_days d WHERE d.exercise_id = x.id) AS lastDay,
                 (SELECT group_concat(day) FROM exercise_days d WHERE d.exercise_id = x.id AND d.day >= ?) AS recentDays
@@ -1455,6 +1455,11 @@ async function handleData(request, env, url, user) {
         "UPDATE exercises SET name = ?, folder_id = ?, equipment = ?, muscle = ?, body_group = ?, intensity = ?, muscles = ?, split = ?, kind = ?, icon = ?, tracks = ?, dist_unit = ? WHERE id = ? AND user_id = ?",
       ).bind(name, folderId, cleanName(body.equipment), cleanName(body.muscle), oneOf(BODY_GROUPS, body.bodyGroup), oneOf(INTENSITIES, body.intensity),
         cleanMuscles(body.muscles), body.split ? 1 : 0, oneOf(KINDS, body.kind) || "strength", icon, tracks, distUnit, id, user.id).run();
+      return json({ ok: true });
+    }
+    if (method === "PUT" && id && sub === "archive") {
+      // Archive or restore: { archived: true | false }. Nothing logged is touched.
+      await env.DB.prepare("UPDATE exercises SET archived = ? WHERE id = ? AND user_id = ?").bind(body.archived ? 1 : 0, id, user.id).run();
       return json({ ok: true });
     }
     if (method === "DELETE" && id && !sub) {
