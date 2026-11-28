@@ -8,8 +8,8 @@ last two rows came out squashed (shorter cells, same width). So this:
 - clears the frame number in each cell's top-left corner and the near-invisible background noise,
 - un-squashes any row whose purple bands (headband to waistband) are shorter than the
   reference row's, by stretching it vertically to match,
-- trims every frame to the same height just below the waistband. The torch's base comes and
-  goes between rows, so the app tucks the bottom of the mascot behind the celebration card,
+- gives the squashed rows' frames, which also lost the bottom of the torch, the torch base of the
+  last full-height frame before them (the same pose), so every frame shows the whole mascot,
 - writes the frames left to right as one strip. It prints the frame size; keep the CSS in
   public/style.css (.cheer-sprite) in step with it.
 
@@ -102,16 +102,26 @@ def main(src):
             if scale != 1.0:
                 h = round(cell.shape[0] * scale)
                 cell = np.array(Image.fromarray(cell).resize((width, h), Image.LANCZOS))
-            frames.append((cell, shift))
+            frames.append((cell, shift, scale != 1.0))
 
-    # Trim to just below the waistband of the last full-height row, plus a little.
-    height = int(ref[1]) + 10
+    height = min(y1 - y0 + 1 for (y0, y1) in rows if y1 - y0 + 1 >= 0.9 * full)
     strip = np.zeros((height, width * len(frames), 4), dtype=np.uint8)
-    for i, (cell, dy) in enumerate(frames):
+    for i, (cell, dy, _) in enumerate(frames):
         src_y0 = max(0, -dy)
         dst_y0 = max(0, dy)
         h = min(height - dst_y0, cell.shape[0] - src_y0)
         strip[dst_y0 : dst_y0 + h, i * width : (i + 1) * width] = cell[src_y0 : src_y0 + h]
+
+    # A squashed row's cells also lost the bottom of the torch. Those frames hold the same pose as
+    # the last full-height frame before them, so give them that frame's torch base, from just
+    # under the waistband down.
+    join = int(ref[1]) + 8  # on the plain cone, below the fist and waistband
+    donor = None
+    for i, (_, _, squashed) in enumerate(frames):
+        if not squashed:
+            donor = i
+        elif donor is not None:
+            strip[join:, i * width : (i + 1) * width] = strip[join:, donor * width : (donor + 1) * width]
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(strip).save(OUT, "WEBP", quality=88, method=6)

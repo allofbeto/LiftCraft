@@ -1094,19 +1094,21 @@ body.viewing-as { padding-top:calc(max(16px, env(safe-area-inset-top)) + 44px); 
 .exd-muscles .exd-auto { margin:0 0 10px; }
 
 /* Weight-PR celebration (public/cheer.js): a card rises from the bottom and the mascot slides in
-   behind its top edge and gives a thumbs up. The sprite is a 64-frame strip (192 x 112 per frame,
-   from scripts/build-cheer-sprite.py), stepped through with background-position at 24 fps. */
+   and gives a thumbs up, standing on the card's top edge. The sprite is a 64-frame strip
+   (192 x 125 per frame, from scripts/build-cheer-sprite.py), stepped through with
+   background-position at 24 fps. It's shown at its own size: the art is small, and blowing it
+   up only makes it blurrier. */
 #cheer { width:100%; max-width:none; height:100%; max-height:none; margin:0; padding:0 16px; border:0; border-radius:0;
   background:transparent; display:flex; align-items:flex-end; justify-content:center; overflow:visible; }
 #cheer:not([open]) { display:none; }
 #cheer::backdrop { background:rgb(8 2 12 / .62); }
-/* The stage rises as one piece. The mascot comes first in it, so the card (drawn after) covers
-   the mascot's base: he stands behind the card's top edge. */
-.cheer-stage { position:relative; width:min(100%, 420px); margin:140px 0 max(20px, env(safe-area-inset-bottom));
+/* The stage rises as one piece. The mascot comes first in it, so the card (drawn after) sits in
+   front of the tip of his torch where the two meet. */
+.cheer-stage { position:relative; width:min(100%, 420px); margin:125px 0 max(20px, env(safe-area-inset-bottom));
   animation:cheer-rise .5s cubic-bezier(.2,1.35,.4,1) both; }
 .cheer-card { position:relative; padding:24px 22px 20px; border:1px solid var(--line); border-radius:24px;
   background:var(--card); text-align:center; display:grid; gap:6px; }
-.cheer-sprite { position:absolute; left:50%; bottom:calc(100% - 16px); width:240px; aspect-ratio:192 / 112; translate:-50% 0;
+.cheer-sprite { position:absolute; left:50%; bottom:calc(100% - 6px); width:192px; aspect-ratio:192 / 125; translate:-50% 0;
   background:url(/brand/mascot-cheer.webp) 0 0 / 6400% 100% no-repeat; }
 .cheer-sprite.play { animation:cheer-frames 2.67s steps(64, jump-none) 1 both; }
 #cheer h2 { margin:0; font-size:26px; font-weight:800; letter-spacing:-.4px; color:var(--accent); }
