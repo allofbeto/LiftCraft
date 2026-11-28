@@ -14,8 +14,9 @@
   "workers_dev": true,
   "routes": [
     { "pattern": "torchrep.com", "custom_domain": true },
-    { "pattern": "www.torchrep.com", "custom_domain": true },
     { "pattern": "admin.torchrep.com", "custom_domain": true }
+    // TODO: add { "pattern": "www.torchrep.com", "custom_domain": true } back once the old
+    // www DNS record is deleted in Cloudflare; while it exists, the deploy fails on it.
   ],
   // Email: RESEND_API_KEY is a secret (Cloudflare dashboard, or .dev.vars locally).
   // Without the key, emails are printed to the log instead of sent.
