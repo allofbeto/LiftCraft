@@ -846,6 +846,7 @@ async function renderExercise(id) {
   unit = "lb";
   lastWeight = lastLoggedWeight(detail.sets);
   editingSet = null;
+  timeModeManual = false;
   if (current.stats) drawExerciseStats();
   else drawExercise();
   if (performance.now() - started > 200) animateIn(app); // it replaced visible placeholders
@@ -910,15 +911,26 @@ function fmtTimeDigits(d) {
   const hh = p.slice(0, -4);
   return hh ? `${Number(hh)}:${mm.padStart(2, "0")}:${ss}` : `${Number(mm)}:${ss}`;
 }
+/* Two ways to type time, switched on the Time label (like mi / m / km):
+   "min": whole minutes, for longer sessions (3-0 is 30 minutes),
+   "sec": minutes and seconds, timer-style, for short efforts (4-5 is 0:45, 3-1-5 is 3:15).
+   It follows the distance unit (m means sec; mi and km mean min) until switched by hand. */
+let timeMode = "min";
+let timeModeManual = false; // switched by hand while this exercise is open
+const autoTimeMode = (last) => (last && last.durationSec % 60 ? "sec" : distUnit === "m" ? "sec" : "min");
+const timeHint = (mode) => (mode === "min" ? "Whole minutes, like 30. Switch to sec for minutes and seconds." : "Type digits, like 315 for 3:15.");
+const timeValue = (sec, mode) => (mode === "min" ? String(Math.round(sec / 60)) : fmtCardioTime(sec));
+
 // Seconds from the field, or null when empty. Generous: 90:00 is 90 minutes, 0:75 is 1:15.
-function parseDuration(text) {
+function parseDuration(text, mode = "sec") {
+  if (mode === "min") return Number(timeDigits(text)) * 60 || null;
   const p = timeDigits(text).padStart(6, "0");
   const sec = Number(p.slice(0, 2)) * 3600 + Number(p.slice(2, 4)) * 60 + Number(p.slice(4));
   return sec || null;
 }
 // Keeps the time field formatted as digits are typed or deleted, with the cursor at the end.
 function formatTimeInput(el) {
-  el.value = fmtTimeDigits(timeDigits(el.value));
+  el.value = el.dataset.mode === "min" ? timeDigits(el.value).slice(-4) : fmtTimeDigits(timeDigits(el.value));
   el.setSelectionRange?.(el.value.length, el.value.length);
 }
 const QUICK_MINUTES = [10, 20, 30, 45, 60];
@@ -980,11 +992,13 @@ function setEditHtml(s, n) {
 
 function cardioFormHtml() {
   const last = lastCardio(detail.sets);
-  if (last?.distanceUnit) distUnit = last.distanceUnit;
+  if (last?.distanceUnit && !timeModeManual) distUnit = last.distanceUnit;
+  if (!timeModeManual) timeMode = autoTimeMode(last);
+  const ghost = last ? (timeMode === "min" && last.durationSec % 60 ? fmtCardioTime(last.durationSec) : timeValue(last.durationSec, timeMode)) : timeMode === "min" ? "0" : "0:00";
   return `<div class="log-row">
-      <div class="fld"><div class="lbl">Time</div>
-        <input class="big" name="duration" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="done"
-          aria-label="Time. Type digits, like 3215 for 32 minutes 15 seconds" placeholder="${last ? fmtCardioTime(last.durationSec) : "0:00"}"></div>
+      <div class="fld"><div class="lbl">Time (<button type="button" class="unit-btn" data-act="toggle-time-mode">${timeMode}</button>)</div>
+        <input class="big" name="duration" data-mode="${timeMode}" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="done"
+          aria-label="Time, in ${timeMode === "min" ? "whole minutes" : "minutes and seconds"}" placeholder="${ghost}"></div>
       <div class="fld"><div class="lbl">Distance (<button type="button" class="unit-btn" data-act="toggle-dist-unit">${distUnit}</button>)</div>
         <input class="big" name="distance" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done" aria-label="Distance (optional)"
           placeholder="${last?.distance ? fmtWeightNum(last.distance) : "0.0"}"></div>
@@ -993,9 +1007,22 @@ function cardioFormHtml() {
     <div class="quick-times" role="group" aria-label="Quick times">
       ${QUICK_MINUTES.map((m) => `<button type="button" data-act="quick-time" data-min="${m}">${m} min</button>`).join("")}
     </div>
-    <p class="form-hint muted">${last
-      ? `Type digits, like 3215 for 32:15. Save with both boxes empty to repeat ${esc(setText(last))}.`
-      : "Type digits, like 3215 for 32:15. Distance is optional."}</p>`;
+    <p class="form-hint muted"><span id="time-hint">${timeHint(timeMode)}</span>${last ? ` Save with both boxes empty to repeat ${esc(setText(last))}.` : ""}</p>`;
+}
+
+// Switches how time is typed, converting whatever is already in the box.
+function setTimeMode(mode) {
+  const form = $("#log-form");
+  const input = form?.elements.duration;
+  if (!input || input.dataset.mode === mode) return;
+  const sec = parseDuration(input.value, input.dataset.mode);
+  timeMode = mode;
+  input.dataset.mode = mode;
+  input.value = sec ? timeValue(sec, mode) : "";
+  input.placeholder = mode === "min" ? "0" : "0:00";
+  input.setAttribute("aria-label", `Time, in ${mode === "min" ? "whole minutes" : "minutes and seconds"}`);
+  form.querySelector('[data-act="toggle-time-mode"]').textContent = mode;
+  $("#time-hint").textContent = timeHint(mode);
 }
 
 function cardioEditHtml(s, n) {
@@ -1026,7 +1053,7 @@ function readCardio(form, unitOfDistance, { repeatLast = false } = {}) {
   if (last && !f.duration.value.trim() && !f.distance.value.trim()) {
     return { durationSec: last.durationSec, distance: last.distance ?? "", distanceUnit: last.distanceUnit || unitOfDistance };
   }
-  const durationSec = parseDuration(f.duration.value);
+  const durationSec = parseDuration(f.duration.value, f.duration.dataset.mode);
   if (!durationSec) return { error: "Enter the time: type digits, like 3215 for 32:15." };
   const d = form.elements.distance.value.trim();
   if (d && !(Number(d) > 0)) return { error: "Enter a distance above 0, or leave it empty." };
@@ -1833,7 +1860,7 @@ const actions = {
   "quick-time"(d) {
     const input = $("#log-form")?.elements.duration;
     if (!input) return;
-    input.value = fmtCardioTime(Number(d.min) * 60);
+    input.value = timeValue(Number(d.min) * 60, input.dataset.mode);
     input.classList.remove("flash-fill");
     void input.offsetWidth;
     input.classList.add("flash-fill");
@@ -1841,6 +1868,11 @@ const actions = {
   "toggle-dist-unit"(d, btn) {
     distUnit = nextDistUnit(distUnit);
     btn.textContent = distUnit;
+    if (!timeModeManual) setTimeMode(distUnit === "m" ? "sec" : "min"); // short distances need seconds
+  },
+  "toggle-time-mode"() {
+    timeModeManual = true;
+    setTimeMode(timeMode === "min" ? "sec" : "min");
   },
   "set-edit-dist-unit"(d, btn) {
     const form = btn.closest(".set-edit");
