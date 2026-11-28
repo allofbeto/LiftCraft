@@ -9,6 +9,8 @@
     "run_worker_first": ["/api/*"]
   },
   // Serve the app on torchrep.com and www.torchrep.com. Deploying creates the DNS records and certificates.
+  // The original workers.dev address stays on too.
+  "workers_dev": true,
   "routes": [
     { "pattern": "torchrep.com", "custom_domain": true },
     { "pattern": "www.torchrep.com", "custom_domain": true }
