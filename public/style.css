@@ -955,6 +955,17 @@ dialog#sudoku[open] { display:flex; flex-direction:column; }
 .pf-kpis-card .pf-kpi { background:var(--card); border-color:var(--line); }
 .sec-link { margin-left:auto; padding:0; font-size:13px; font-weight:600; letter-spacing:0; text-transform:none; }
 .pf-link { border:0; background:none; color:var(--text); text-align:left; }
+a.pf-setting { text-decoration:none; }
+.pf-danger { color:var(--danger); }
+.primary.danger-btn { background:var(--danger); }
+#delete-account form { gap:12px; }
+#delete-account h3 { margin:0; }
+#delete-account p.muted { margin:0; font-size:14px; }
+/* Admin "view as" banner: pinned to the top, pushes the page down. */
+#viewas-banner { position:fixed; top:0; left:0; right:0; z-index:50; display:flex; align-items:center; justify-content:center; gap:12px;
+  padding:max(8px, env(safe-area-inset-top)) 16px 8px; background:#b45309; color:#fff; font-size:14px; font-weight:600; }
+#viewas-banner button { background:#fff; color:#b45309; border:0; border-radius:8px; padding:6px 14px; font-weight:700; min-height:32px; }
+body.viewing-as { padding-top:calc(max(16px, env(safe-area-inset-top)) + 44px); }
 .pf-settings + .pf-settings { margin-top:-4px; }
 .pf-setting { flex-wrap:wrap; } .pf-setting .theme-picker { margin-left:auto; }
 

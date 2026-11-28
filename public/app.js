@@ -78,8 +78,29 @@ for (const [name, form] of Object.entries(forms)) {
   });
 }
 
+// Exercise thumbnails that fail to load become a placeholder. (A delegated listener, because the
+// Content-Security-Policy blocks inline onerror attributes.)
+document.addEventListener("error", (e) => {
+  if (!e.target.matches?.("img.exl-thumb")) return;
+  e.target.replaceWith(Object.assign(document.createElement("span"), { className: "exl-thumb none", textContent: "🏋️" }));
+}, true);
+
+// Shown while an admin is viewing the app as this user (read-only).
+function showViewAsBanner(u) {
+  const banner = $("#viewas-banner");
+  banner.hidden = !u?.viewAs;
+  document.body.classList.toggle("viewing-as", !!u?.viewAs);
+  if (!u?.viewAs) return;
+  banner.querySelector("span").textContent = `Viewing as ${u.firstName} ${u.lastName} · read-only`;
+}
+$("#viewas-exit").onclick = async () => {
+  await api("view-as/stop", { body: {} }).catch(() => {});
+  location.href = "/admin";
+};
+
 async function start(u) {
   user = u;
+  showViewAsBanner(u);
   $("body > .card").hidden = true;
   $("#app").hidden = false;
   $("#tabbar").hidden = false;
@@ -721,6 +742,14 @@ function renderProfile() {
       </div>
       <button class="pf-setting pf-link" data-go="#/progress/nutrition"><span>Nutrition plan and targets</span><span class="item-chev">${CHEVRON}</span></button>
     </section>
+    <h2 class="section">Your data</h2>
+    <section class="pf-card pf-settings">
+      <a class="pf-setting pf-link" href="/api/account/export" download><span>Download my data</span><span class="item-chev">${CHEVRON}</span></a>
+      <button class="pf-setting pf-link pf-danger" data-act="delete-account"><span>Delete my account</span><span class="item-chev">${CHEVRON}</span></button>
+    </section>
+    ${user.role === "admin" && !user.viewAs ? `<section class="pf-card pf-settings">
+      <a class="pf-setting pf-link" href="/admin"><span>Admin panel</span><span class="item-chev">${CHEVRON}</span></a>
+    </section>` : ""}
     <section class="pf-card pf-settings">
       <button class="pf-setting pf-logout" data-act="logout"><span>Log out</span><span aria-hidden="true">${LOGOUT_ICON}</span></button>
     </section>
@@ -1263,9 +1292,38 @@ function syncCounts() {
 const actions = {
   async logout() {
     await api("logout", { method: "POST", body: {} });
+    if (user?.viewAs) return (location.href = "/admin"); // ends the view-as session, back to the admin's own
     folders = exercises = [];
     location.hash = "";
     signedOut();
+  },
+  "delete-account"() {
+    const dlg = $("#delete-account");
+    const form = $("#delete-account-form");
+    const err = form.querySelector(".error");
+    form.reset();
+    err.textContent = "";
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = form.querySelector("button.danger-btn");
+      err.textContent = "";
+      btn.disabled = true;
+      try {
+        await api("account/delete", { body: { password: form.elements.password.value } });
+        dlg.close();
+        folders = exercises = [];
+        location.hash = "";
+        signedOut();
+        toast("Your account and all of its data were deleted.");
+      } catch (ex) {
+        err.textContent = ex.message;
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    $("#delete-account-cancel").onclick = () => dlg.close();
+    dlg.showModal();
+    form.elements.password.focus();
   },
   async "new-folder"() {
     const ctx = addContext(); // nests under the current folder, else top-level (parent)
@@ -3003,7 +3061,7 @@ function drawExerciseLookup(message = "") {
     ...shown.map((c) => {
       const i = exlCatalog.indexOf(c);
       return row(`data-exl="preview" data-i="${i}" aria-label="About ${esc(c.name)}"`,
-        c.image ? `<img class="exl-thumb" src="${esc(c.image)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'), { className: 'exl-thumb none', textContent: '🏋️' }))">` : `<span class="exl-thumb none">🏋️</span>`,
+        c.image ? `<img class="exl-thumb" src="${esc(c.image)}" alt="" loading="lazy">` : `<span class="exl-thumb none">🏋️</span>`,
         c.name, [c.muscle, c.equipment, c.level].filter(Boolean).join(" · "),
         `<button type="button" class="icon-btn food-quick" data-exl="quick" data-i="${i}" aria-label="Add ${esc(c.name)}">+</button>`);
     }),

@@ -175,6 +175,20 @@
       <button type="button" id="confirm-yes" class="primary"></button>
     </div>
   </dialog>
+  <dialog id="delete-account">
+    <form id="delete-account-form" novalidate>
+      <h3>Delete your account?</h3>
+      <p class="muted">This permanently deletes your account and everything in it: workouts, meals, recipes, body logs and goals. It can't be undone. You can download your data first from Profile.</p>
+      <label>Enter your password to confirm
+        <input name="password" type="password" autocomplete="current-password" required></label>
+      <p class="error" role="alert"></p>
+      <div class="dlg-actions">
+        <button type="button" id="delete-account-cancel">Cancel</button>
+        <button type="submit" class="primary danger-btn">Delete my account</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="viewas-banner" role="status" hidden><span></span><button type="button" id="viewas-exit">Exit</button></div>
   <div id="toast" popover="manual" role="status" aria-live="polite"></div>
   <script src="/motion.js"></script>
   <script src="/charts.js"></script>

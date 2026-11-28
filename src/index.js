@@ -2,256 +2,11 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import CATALOG from "./exercise-catalog.json";
-import { queueEmail, enqueue, runJob, runDueJobs, cleanup } from "./jobs.js";
-
-const SESSION_DAYS = 14;
-const PBKDF2_ITERATIONS = 100000; // Workers caps PBKDF2 at 100k
-
-const json = (data, status = 200, headers = {}) =>
-  new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json", ...headers },
-  });
-
-const toHex = (buf) =>
-  [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-const fromHex = (hex) =>
-  new Uint8Array(hex.match(/.{2}/g).map((h) => parseInt(h, 16)));
-
-async function hashPassword(password, saltHex) {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(password),
-    "PBKDF2",
-    false,
-    ["deriveBits"],
-  );
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt: fromHex(saltHex), iterations: PBKDF2_ITERATIONS },
-    key,
-    256,
-  );
-  return toHex(bits);
-}
-
-async function sha256(text) {
-  return toHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-}
-
-function timingSafeEqual(a, b) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-async function createSession(env, userId, url) {
-  const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
-  const expires = Date.now() + SESSION_DAYS * 864e5;
-  await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
-    .bind(await sha256(token), userId, expires)
-    .run();
-  const secure = url.protocol === "https:" ? "; Secure" : "";
-  return `session=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${secure}`;
-}
-
-function getCookie(request, name) {
-  const match = (request.headers.get("cookie") || "").match(new RegExp(`(?:^|; )${name}=([^;]+)`));
-  return match ? match[1] : null;
-}
-
-async function currentUser(request, env) {
-  const token = getCookie(request, "session");
-  if (!token) return null;
-  return env.DB.prepare(
-    `SELECT u.id, u.email, u.first_name AS firstName, u.last_name AS lastName
-     FROM sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = ? AND s.expires_at > ?`,
-  )
-    .bind(await sha256(token), Date.now())
-    .first();
-}
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-// A tiny blocklist of the most-guessed passwords (NIST SP 800-63B: screen against
-// commonly used values). A production app would check a larger corpus / HIBP range API.
-const COMMON_PASSWORDS = new Set([
-  "password", "password1", "password123", "12345678", "123456789", "1234567890",
-  "qwerty123", "qwertyuiop", "11111111", "iloveyou", "admin123", "welcome1",
-  "letmein1", "football", "baseball", "sunshine", "princess", "monkey123", "abc12345",
-]);
-
-// Collapse internal whitespace and strip control characters from a display name.
-const normalizeName = (v) => String(v || "").replace(/\s+/g, " ").replace(/[\x00-\x1f\x7f]/g, "").trim();
-
-// Returns an error message, or null when the password is acceptable.
-function passwordProblem(password, email) {
-  if (password.length < 8) return "Password must be at least 8 characters.";
-  if (password.length > 200) return "Password is too long.";
-  if (COMMON_PASSWORDS.has(password.toLowerCase())) return "That password is too common. Please choose a stronger one.";
-  if (password.toLowerCase() === email || password.toLowerCase() === email.split("@")[0])
-    return "Your password can't be your email address.";
-  return null;
-}
-
-// Base URL for links in emails: APP_URL in production. Local dev links back to the local server.
-// The request-origin fallback is safe on Workers because Cloudflare only routes your own hostnames here.
-const isLocal = (url) => url.hostname === "localhost" || url.hostname === "127.0.0.1";
-const appUrl = (env, url) => String((!isLocal(url) && env.APP_URL) || url.origin).replace(/\/+$/, "");
-
-async function signup(request, env, url, ctx) {
-  const body = await request.json().catch(() => ({}));
-  const email = String(body.email || "").trim().toLowerCase();
-  const firstName = normalizeName(body.firstName);
-  const lastName = normalizeName(body.lastName);
-  const password = String(body.password || "");
-
-  if (!firstName || !lastName) return json({ error: "First and last name are required." }, 400);
-  if (firstName.length > 60 || lastName.length > 60) return json({ error: "Name is too long." }, 400);
-  if (!EMAIL_RE.test(email) || email.length > 254) return json({ error: "Enter a valid email address." }, 400);
-  const problem = passwordProblem(password, email);
-  if (problem) return json({ error: problem }, 400);
-
-  const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
-  const hash = await hashPassword(password, salt);
-
-  let result;
-  try {
-    result = await env.DB.prepare(
-      "INSERT INTO users (email, first_name, last_name, password_hash, password_salt) VALUES (?, ?, ?, ?, ?)",
-    )
-      .bind(email, firstName, lastName, hash, salt)
-      .run();
-  } catch (e) {
-    if (String(e).includes("UNIQUE")) return json({ error: "An account with that email already exists." }, 409);
-    throw e;
-  }
-
-  const cookie = await createSession(env, result.meta.last_row_id, url);
-  await queueEmail(env, ctx, { to: email, template: "welcome", data: { firstName, appUrl: appUrl(env, url) } })
-    .catch((e) => console.error("welcome email:", e)); // the account exists either way
-  return json({ user: { email, firstName, lastName } }, 201, { "set-cookie": cookie });
-}
-
-async function login(request, env, url) {
-  const body = await request.json().catch(() => ({}));
-  const email = String(body.email || "").trim().toLowerCase();
-  const password = String(body.password || "");
-
-  const row = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
-  // Hash even when the user is missing so response time doesn't reveal which emails exist.
-  const hash = await hashPassword(password, row ? row.password_salt : "00".repeat(16));
-  if (!row || !timingSafeEqual(hash, row.password_hash)) {
-    return json({ error: "Incorrect email or password." }, 401);
-  }
-
-  const cookie = await createSession(env, row.id, url);
-  return json(
-    { user: { email: row.email, firstName: row.first_name, lastName: row.last_name } },
-    200,
-    { "set-cookie": cookie },
-  );
-}
-
-async function logout(request, env) {
-  const token = getCookie(request, "session");
-  if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
-  return json({ ok: true }, 200, { "set-cookie": "session=; HttpOnly; Path=/; Max-Age=0" });
-}
-
-/* ---------- password reset ---------- */
-
-const RESET_MINUTES = 30;
-const RESETS_PER_HOUR = 3; // per account; protects the inbox owner and the email quota
-const BAD_RESET_LINK = "This reset link is invalid or has expired. Request a new one.";
-
-// Always gives the same answer, and does the work after responding, so neither the reply
-// nor its timing reveals whether an account exists.
-async function forgotPassword(request, env, url, ctx) {
-  const body = await request.json().catch(() => ({}));
-  const email = String(body.email || "").trim().toLowerCase();
-  if (!EMAIL_RE.test(email) || email.length > 254) return json({ error: "Enter a valid email address." }, 400);
-  ctx.waitUntil(sendResetLink(env, email, appUrl(env, url)).catch((e) => console.error("password reset:", e)));
-  return json({ ok: true, message: "If an account exists for that email, we've sent a link to reset your password." });
-}
-
-async function sendResetLink(env, email, base) {
-  const user = await env.DB.prepare("SELECT id, first_name FROM users WHERE email = ?").bind(email).first();
-  if (!user) return;
-
-  const now = Date.now();
-  const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM password_resets WHERE user_id = ? AND created_at > ?")
-    .bind(user.id, now - 3600e3)
-    .first();
-  if (n >= RESETS_PER_HOUR) return console.warn(`password reset: rate limit hit for user ${user.id}`);
-
-  const token = toHex(crypto.getRandomValues(new Uint8Array(32)));
-  const expiresAt = now + RESET_MINUTES * 60e3;
-  await env.DB.prepare("INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
-    .bind(await sha256(token), user.id, now, expiresAt)
-    .run();
-
-  // The token rides in the URL fragment, which browsers never send to servers or in Referer headers.
-  const link = `${base}/#reset=${token}`;
-  const id = await enqueue(
-    env,
-    "email",
-    { to: email, template: "password_reset", data: { firstName: user.first_name, link, minutes: RESET_MINUTES } },
-    { expiresAt }, // no point retrying past the link's lifetime
-  );
-  await runJob(env, id);
-}
-
-async function resetPassword(request, env, url, ctx) {
-  const body = await request.json().catch(() => ({}));
-  const token = String(body.token || "");
-  const password = String(body.password || "");
-  if (!/^[0-9a-f]{64}$/.test(token)) return json({ error: BAD_RESET_LINK }, 400);
-
-  const tokenHash = await sha256(token);
-  const now = Date.now();
-  const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.first_name, u.last_name FROM password_resets r JOIN users u ON u.id = r.user_id
-     WHERE r.token_hash = ? AND r.used_at IS NULL AND r.expires_at > ?`,
-  )
-    .bind(tokenHash, now)
-    .first();
-  if (!row) return json({ error: BAD_RESET_LINK }, 400);
-
-  // Check the password before using up the link, so a weak choice doesn't burn it.
-  const problem = passwordProblem(password, row.email);
-  if (problem) return json({ error: problem }, 400);
-
-  // Claim the link atomically so two submissions can't both succeed.
-  const claimed = await env.DB.prepare(
-    "UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?",
-  )
-    .bind(now, tokenHash, now)
-    .run();
-  if (claimed.meta.changes !== 1) return json({ error: BAD_RESET_LINK }, 400);
-
-  const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
-  const hash = await hashPassword(password, salt);
-  await env.DB.batch([
-    env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ? WHERE id = ?").bind(hash, salt, row.id),
-    // Any other outstanding links stop working, and every existing session is signed out.
-    env.DB.prepare("UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(now, row.id),
-    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(row.id),
-  ]);
-
-  const cookie = await createSession(env, row.id, url);
-  await queueEmail(env, ctx, {
-    to: row.email,
-    template: "password_changed",
-    data: { firstName: row.first_name, appUrl: appUrl(env, url) },
-  }).catch((e) => console.error("password changed email:", e));
-  return json(
-    { user: { email: row.email, firstName: row.first_name, lastName: row.last_name } },
-    200,
-    { "set-cookie": cookie },
-  );
-}
+import { runDueJobs, cleanup } from "./jobs.js";
+import { json, toHex, normalizeName, currentUser, handleAuth } from "./auth.js";
+import { handleAdmin } from "./admin.js";
+import { handleAccount } from "./account.js";
+import { withSecurityHeaders, rejectCrossSite } from "./security.js";
 
 const cleanName = (v) => String(v ?? "").trim().slice(0, 80);
 const UNITS = ["lb", "kg"];
@@ -1716,43 +1471,51 @@ async function handleData(request, env, url, user) {
   return json({ error: "Not found." }, 404);
 }
 
+const DATA_ROUTES = /^\/api\/(library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|entries)(\/|$)/;
+const READ_ONLY = "You're viewing this account as an admin, so it's read-only.";
+
+async function handleApi(request, env, url, ctx) {
+  const blocked = rejectCrossSite(request, url);
+  if (blocked) return blocked;
+
+  const open = await handleAuth(request, env, url, ctx); // sign-up, log-in, reset, ...
+  if (open) return open;
+
+  const area = url.pathname.match(/^\/api\/(food|admin|account)\//)?.[1] ?? (DATA_ROUTES.test(url.pathname) ? "data" : null);
+  if (!area) return json({ error: "Not found." }, 404);
+
+  const user = await currentUser(request, env, ctx);
+  if (!user) return json({ error: "Not signed in." }, 401);
+  // An admin viewing as a user can look but not change anything, export or delete.
+  if (user.impersonatorId && (request.method !== "GET" || area === "account")) return json({ error: READ_ONLY }, 403);
+
+  switch (area) {
+    case "admin":
+      return handleAdmin(request, env, url, ctx, user);
+    case "account":
+      return handleAccount(request, env, url, ctx, user);
+    case "food":
+      return handleFood(request, url, env, user);
+    default:
+      return handleData(request, env, url, user);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    const route = `${request.method} ${url.pathname}`;
-    try {
-      switch (route) {
-        case "POST /api/signup":
-          return await signup(request, env, url, ctx);
-        case "POST /api/login":
-          return await login(request, env, url);
-        case "POST /api/logout":
-          return await logout(request, env);
-        case "POST /api/password/forgot":
-          return await forgotPassword(request, env, url, ctx);
-        case "POST /api/password/reset":
-          return await resetPassword(request, env, url, ctx);
-        case "GET /api/me": {
-          const user = await currentUser(request, env);
-          return user ? json({ user }) : json({ error: "Not signed in." }, 401);
-        }
+    let response;
+    if (url.pathname.startsWith("/api/")) {
+      try {
+        response = await handleApi(request, env, url, ctx);
+      } catch (e) {
+        console.error(e);
+        response = json({ error: "Something went wrong." }, 500);
       }
-      if (/^\/api\/food\//.test(url.pathname)) {
-        const user = await currentUser(request, env);
-        if (!user) return json({ error: "Not signed in." }, 401);
-        return await handleFood(request, url, env, user);
-      }
-      if (/^\/api\/(library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|entries)(\/|$)/.test(url.pathname)) {
-        const user = await currentUser(request, env);
-        if (!user) return json({ error: "Not signed in." }, 401);
-        return await handleData(request, env, url, user);
-      }
-    } catch (e) {
-      console.error(e);
-      return json({ error: "Something went wrong." }, 500);
+    } else {
+      response = await env.ASSETS.fetch(request);
     }
-    if (url.pathname.startsWith("/api/")) return json({ error: "Not found." }, 404);
-    return env.ASSETS.fetch(request);
+    return withSecurityHeaders(response, url);
   },
 
   // Cron triggers from wrangler.jsonc.

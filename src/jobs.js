@@ -99,13 +99,16 @@ function finish(env, job, status, error) {
     .run();
 }
 
-// Daily housekeeping: drop expired sessions, old reset links and old finished jobs.
+// Daily housekeeping: drop expired sessions, old reset links, rate-limit counters,
+// year-old audit entries and old finished jobs.
 export async function cleanup(env) {
   const now = Date.now();
   const day = 864e5;
   await env.DB.batch([
     env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now),
     env.DB.prepare("DELETE FROM password_resets WHERE expires_at < ?").bind(now - day),
+    env.DB.prepare("DELETE FROM throttles WHERE created_at < ?").bind(now - day),
+    env.DB.prepare("DELETE FROM audit_log WHERE created_at < ?").bind(now - 365 * day),
     env.DB.prepare("DELETE FROM jobs WHERE status IN ('done', 'expired') AND finished_at < ?").bind(now - 30 * day),
     env.DB.prepare("DELETE FROM jobs WHERE status = 'failed' AND finished_at < ?").bind(now - 90 * day),
   ]);

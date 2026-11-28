@@ -33,6 +33,12 @@ const button = (href, label) =>
 
 const greet = (firstName) => (firstName ? `Hi ${firstName},` : "Hi,");
 
+// "jordan@example.com" -> "jo****@example.com", so a notice to an old address doesn't reveal the new one in full.
+const maskEmail = (email) => {
+  const [name, domain] = String(email).split("@");
+  return `${name.slice(0, 2)}${"*".repeat(Math.max(name.length - 2, 2))}@${domain}`;
+};
+
 const MAILERS = {
   password_reset({ firstName, link, minutes }) {
     return {
@@ -74,6 +80,46 @@ The password for your TorchRep account was just changed, and every other device 
 
 If this was you, there's nothing else to do.
 If it wasn't you, reset your password right away from the log-in page: ${appUrl}`,
+    };
+  },
+
+  account_deleted({ firstName }) {
+    return {
+      subject: "Your TorchRep account was deleted",
+      html: layout({
+        preheader: "Your account and all of its data are gone.",
+        body:
+          p(esc(greet(firstName))) +
+          p("Your TorchRep account and everything in it (workouts, meals, recipes, body logs and goals) have been permanently deleted.") +
+          p("Thanks for training with us. You're always welcome back with a new account.") +
+          small("If you didn't ask for this, reply to this email right away."),
+      }),
+      text: `${greet(firstName)}
+
+Your TorchRep account and everything in it (workouts, meals, recipes, body logs and goals) have been permanently deleted.
+
+Thanks for training with us. You're always welcome back with a new account.
+
+If you didn't ask for this, reply to this email right away.`,
+    };
+  },
+
+  email_changed({ firstName, newEmail }) {
+    const masked = maskEmail(newEmail);
+    return {
+      subject: "Your TorchRep email address was changed",
+      html: layout({
+        preheader: `Your account now uses ${masked}.`,
+        body:
+          p(esc(greet(firstName))) +
+          p(`At your request, our support team changed the email on your TorchRep account to <strong>${esc(masked)}</strong>. This address won't get TorchRep emails anymore.`) +
+          small("If you didn't ask for this, reply to this email right away."),
+      }),
+      text: `${greet(firstName)}
+
+At your request, our support team changed the email on your TorchRep account to ${masked}. This address won't get TorchRep emails anymore.
+
+If you didn't ask for this, reply to this email right away.`,
     };
   },
 
