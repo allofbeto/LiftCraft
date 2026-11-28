@@ -15,7 +15,21 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 import { tooMany, hit } from "./security.js";
 import { gameStats } from "./game.js";
 
-const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I/L: easy to read out loud
+// Friend codes: no vowels (A E I O U Y) and no digits that read as vowels (0 1 3 4), so they can't
+// spell words, and no look-alikes (O/0, I/1/L). Anything that still reads as a swear, slur or hate
+// symbol, as typed or with digits read as letters (5 S, 7 T, 9 G, 8 B, 2 Z, 6 G), is redrawn.
+const CODE_CHARS = "BCDFGHJKMNPQRSTVWXZ256789";
+const CODE_BLOCK = [
+  "FCK", "FKK", "FKN", "FGT", "FGG", "NGR", "NGG", "NGGR", "NGRS", "KKK", "SHT", "CNT", "KNT", "DCK", "DK", "PSS", "PSSY", "TWT", "WNK", "WNKR",
+  "CHNK", "SPC", "SPK", "SPCK", "KYK", "JZZ", "WTF", "STF", "GTF", "FFS", "BTCH", "BCH", "HTLR", "NZ", "SS", "HH", "KMS", "KYS", "DMN", "PNS",
+  "VJJ", "CM", "SX", "XXX", "RP", "RPD", "PRN", "FML", "SLT", "WHR", "HR", "TTS", "TT", "BLLS", "BJ", "JZ", "GD", "GSS", "CRP", "PP", "PN", "DD", "FK",
+];
+const CODE_DIGITS = { 5: "S", 7: "T", 9: "G", 8: "B", 2: "Z", 6: "G" };
+const RAW_BLOCK = ["88", "69", "666", "14", "18", "28"];
+export function cleanCode(code) {
+  const letters = code.replace(/[256789]/g, (d) => CODE_DIGITS[d]);
+  return !RAW_BLOCK.some((b) => code.includes(b)) && !CODE_BLOCK.some((b) => code.includes(b) || letters.includes(b));
+}
 const MAX_FRIENDS = 100;
 const FEED_DAYS = 21;
 const AVATAR_MAX = 200_000; // bytes, after the app shrinks it
@@ -28,8 +42,11 @@ async function friendCode(env, user) {
   const row = await env.DB.prepare("SELECT friend_code FROM users WHERE id = ?").bind(user.id).first();
   if (row?.friend_code) return row.friend_code;
   for (let i = 0; i < 8; i++) {
-    const bytes = crypto.getRandomValues(new Uint8Array(6));
-    const code = [...bytes].map((b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
+    let code;
+    do {
+      const bytes = crypto.getRandomValues(new Uint8Array(6));
+      code = [...bytes].map((b) => CODE_CHARS[b % CODE_CHARS.length]).join("");
+    } while (!cleanCode(code));
     try {
       await env.DB.prepare("UPDATE users SET friend_code = ? WHERE id = ? AND friend_code IS NULL").bind(code, user.id).run();
       const again = await env.DB.prepare("SELECT friend_code FROM users WHERE id = ?").bind(user.id).first();
