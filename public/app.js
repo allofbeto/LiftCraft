@@ -3580,6 +3580,7 @@ let exlHome = false; // opened from Home: the Mon–Sun strip shows, to pick the
 let exlDay = null; // the weekday picked in that strip (0 = Sunday), or null when a folder was picked instead
 let exlWhy = ""; // why the starting pick was made ("Your usual Saturday workout")
 let cardioIdeas = null; // the catalog's cardio, fetched once
+let exlJustAdded = new Map(); // catalog slug -> exercise id, for quick adds in this sheet (tap again to undo)
 
 function openExerciseLookup(folderId, { mode = "lift", home = false, day = null, why = "" } = {}) {
   exlFolderId = folderId;
@@ -3587,6 +3588,7 @@ function openExerciseLookup(folderId, { mode = "lift", home = false, day = null,
   exlHome = home;
   exlDay = day;
   exlWhy = why;
+  exlJustAdded = new Map();
   exlAddedHere = false;
   exlHash = location.hash;
   showExerciseForm(false);
@@ -3643,7 +3645,7 @@ function dayExercises(wd) {
 function pickerHtml(q) {
   const list = folderPaths();
   const todayWd = new Date().getDay();
-  const week = exlHome && exlMode === "lift" && !q
+  const week = exlHome && !q
     ? `<div class="exl-week" role="group" aria-label="Pick a day">${WEEK_ORDER.map((wd) => {
         const has = dayExercises(wd).ids.length > 0;
         return `<button type="button" class="wk${wd === exlDay ? " on" : ""}${wd === todayWd ? " today" : ""}${has ? " has" : ""}" data-pick-day="${wd}"
@@ -3663,7 +3665,10 @@ function pickerHtml(q) {
 $("#exl-pick").addEventListener("click", (e) => {
   const day = e.target.closest("[data-pick-day]");
   const folder = e.target.closest("[data-pick-folder]");
-  if (day) {
+  if (day && Number(day.dataset.pickDay) === exlDay) {
+    exlDay = null; // tap the lit day again to let it go
+    exlWhy = "";
+  } else if (day) {
     exlDay = Number(day.dataset.pickDay);
     const { plan, ids } = dayExercises(exlDay);
     const home = mostCommon(ids.map((id) => exercises.find((x) => x.id === id)).filter(filedIn).map((x) => x.folderId));
@@ -3752,7 +3757,10 @@ function openHomeAdd() {
 function openHomeCardio() {
   const cardio = exercises.filter((x) => x.kind === "cardio");
   const folderId = mostCommon(cardio.filter(filedIn).map((x) => x.folderId)) ?? null;
-  openExerciseLookup(folderId, { mode: "cardio", home: true });
+  exlMode = "cardio"; // dayExercises counts cardio only
+  const wd = new Date().getDay();
+  const usual = dayExercises(wd).ids.length > 0;
+  openExerciseLookup(folderId, { mode: "cardio", home: true, day: usual ? wd : null, why: usual ? `Your usual ${DAY_LONG[wd]}` : "" });
 }
 
 const CARDIO_ICONS = [[/swim/i, "🏊"], [/\brow/i, "🚣"], [/bik|cycl|spin/i, "🚴"], [/rope|jump/i, "🪢"], [/stair|step/i, "🪜"],
@@ -3780,18 +3788,31 @@ function exerciseCard(x, extra = "") {
 function suggestedRows(catalogRows) {
   if (exlMode === "cardio") {
     const today = localKey(new Date());
-    const mine = exercises.filter((x) => x.kind === "cardio").sort((a, b) => (b.lastDay || "").localeCompare(a.lastDay || "") || a.name.localeCompare(b.name));
-    const ideas = exlCatalog.filter((c) => !mine.some((x) => sameName(x.name, c.name)));
+    const justAdded = new Set(exlJustAdded.values()); // these stay as ✓ chips, so they can be undone
+    const all = exercises.filter((x) => x.kind === "cardio" && !justAdded.has(x.id))
+      .sort((a, b) => (b.lastDay || "").localeCompare(a.lastDay || "") || a.name.localeCompare(b.name));
+    const onDay = exlDay != null ? new Set(dayExercises(exlDay).ids) : null;
+    const mine = onDay ? all.filter((x) => onDay.has(x.id)) : all;
+    const ideas = exlCatalog.filter((c) => exlJustAdded.has(c.slug) || !all.some((x) => sameName(x.name, c.name)));
+    const dayName = exlDay == null ? "" : exlDay === new Date().getDay() ? "Today" : DAY_LONG[exlDay];
+    const head = onDay
+      ? `<div class="exl-sec"><b>${dayName}</b>${all.length > mine.length ? `<button type="button" class="duo-link" data-exl="all">See all ${all.length}</button>` : ""}</div>`
+      : all.length ? `<div class="exl-sec"><b>Your cardio</b><span>${all.length}</span></div>` : "";
+    const tiles = mine.length
+      ? `<div class="cardio-grid">${mine.map((x) => `<button type="button" class="cardio-tile${x.lastDay === today ? " done" : ""}" data-exl="open" data-id="${x.id}">
+          <span class="ct-icon" aria-hidden="true">${cardioIcon(x.name)}</span><b>${esc(x.name)}</b><small>${esc(lastDoneText(x, today))}</small></button>`).join("")}</div>`
+      : onDay && all.length
+        ? `<p class="muted food-msg">No cardio on ${DAY_LONG[exlDay]}s yet. Tap ${DAY_LONG[exlDay][0]} again to see all of yours.</p>`
+        : `<div class="exl-empty">${idleSprite("spark", { small: true, cls: "exl-empty-art" })}<p><b>No cardio yet.</b> Tap one below to add it, or search for anything.</p></div>`;
     return [
-      mine.length
-        ? `<div class="exl-sec"><b>Your cardio</b><span>${mine.length}</span></div>
-          <div class="cardio-grid">${mine.map((x) => `<button type="button" class="cardio-tile${x.lastDay === today ? " done" : ""}" data-exl="open" data-id="${x.id}">
-            <span class="ct-icon" aria-hidden="true">${cardioIcon(x.name)}</span><b>${esc(x.name)}</b><small>${esc(lastDoneText(x, today))}</small></button>`).join("")}</div>`
-        : `<div class="exl-empty">${idleSprite("spark", { small: true, cls: "exl-empty-art" })}<p><b>No cardio yet.</b> Tap one below to add it, or search for anything.</p></div>`,
+      head, tiles,
       ideas.length
-        ? `<div class="exl-sec"><b>${mine.length ? "Try something new" : "Pick one to start"}</b></div>
-          <div class="cardio-ideas">${ideas.map((c) => `<button type="button" class="cardio-chip" data-exl="quick" data-i="${exlCatalog.indexOf(c)}" aria-label="Add ${esc(c.name)}">
-            <span aria-hidden="true">${cardioIcon(c.name)}</span>${esc(c.name)}<span class="plus" aria-hidden="true">+</span></button>`).join("")}</div>`
+        ? `<div class="exl-sec"><b>${all.length ? "Try something new" : "Pick one to start"}</b></div>
+          <div class="cardio-ideas">${ideas.map((c) => {
+            const on = exlJustAdded.has(c.slug);
+            return `<button type="button" class="cardio-chip${on ? " done" : ""}" data-exl="quick" data-i="${exlCatalog.indexOf(c)}" aria-pressed="${on}" aria-label="${on ? "Remove" : "Add"} ${esc(c.name)}">
+            <span aria-hidden="true">${cardioIcon(c.name)}</span>${esc(c.name)}<span class="plus" aria-hidden="true">${on ? "✓" : "+"}</span></button>`;
+          }).join("")}</div>`
         : "",
     ];
   }
@@ -3824,7 +3845,8 @@ function drawExerciseLookup(message = "") {
   const q = $("#exl-q").value.trim();
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const pool = exlMode === "cardio" ? exercises.filter((x) => x.kind === "cardio") : exercises;
-  const mine = words.length ? pool.filter((x) => words.every((w) => x.name.toLowerCase().includes(w))).slice(0, 5) : [];
+  const justAdded = new Set(exlJustAdded.values());
+  const mine = words.length ? pool.filter((x) => !justAdded.has(x.id) && words.every((w) => x.name.toLowerCase().includes(w))).slice(0, 5) : [];
   const shown = exlCatalog.filter((c) => !(q ? mine : pool).some((x) => sameName(x.name, c.name)));
   const row = (attrs, thumb, name, meta, quick = "") => `<div class="food-result">
       <button type="button" class="food-pick" ${attrs}>${thumb}
@@ -3836,7 +3858,9 @@ function drawExerciseLookup(message = "") {
       return row(`data-exl="preview" data-i="${i}" aria-label="About ${esc(c.name)}"`,
         c.image ? `<img class="exl-thumb" src="${esc(c.image)}" alt="" loading="lazy">` : `<span class="exl-thumb none">🏋️</span>`,
         c.name, [exlMode === "cardio" ? "" : c.muscle, c.equipment, c.level].filter(Boolean).join(" · "),
-        `<button type="button" class="icon-btn food-quick" data-exl="quick" data-i="${i}" aria-label="Add ${esc(c.name)}">+</button>`);
+        exlJustAdded.has(c.slug)
+          ? `<button type="button" class="icon-btn food-quick done" data-exl="quick" data-i="${i}" aria-pressed="true" aria-label="Remove ${esc(c.name)}">✓</button>`
+          : `<button type="button" class="icon-btn food-quick" data-exl="quick" data-i="${i}" aria-pressed="false" aria-label="Add ${esc(c.name)}">+</button>`);
   });
   const suggested = q ? [] : suggestedRows(catalogRows);
   const rows = q
@@ -3898,23 +3922,39 @@ async function addExercise(fields) {
 
 const catalogFields = (c) => ({ name: c.name, equipment: c.equipment, muscle: c.muscle, catalogId: c.slug });
 
-// The plus on a result: add it and stay, so several can be added in a row.
+// The plus on a result: add it and stay, so several can be added in a row. Tap the ✓ to take it back.
 async function quickAddExercise(c, btn) {
+  const mark = (on) => {
+    if (btn.querySelector(".plus")) btn.querySelector(".plus").textContent = on ? "✓" : "+"; // a cardio idea chip
+    else btn.textContent = on ? "✓" : "+";
+    btn.classList.toggle("done", on);
+    btn.closest(".food-result")?.classList.toggle("added", on);
+    btn.setAttribute("aria-pressed", on);
+    btn.setAttribute("aria-label", `${on ? "Remove" : "Add"} ${c.name}`);
+  };
+  const added = exlJustAdded.get(c.slug);
   btn.disabled = true;
   try {
-    const exercise = await postExercise(catalogFields(c));
-    exlAddedHere = true;
-    if (btn.querySelector(".plus")) btn.querySelector(".plus").textContent = "✓"; // a cardio idea chip
-    else btn.textContent = "✓";
-    btn.classList.add("done");
-    btn.closest(".food-result")?.classList.add("added");
-    toast(`Added ${c.name}`, { action: "Open", onAction: () => {
-      $("#exlookup").close();
-      location.hash = `#/exercise/${exercise.id}`;
-    } });
+    if (added) {
+      await api(`exercises/${added}`, { method: "DELETE" }); // made a moment ago in this sheet, so nothing's logged on it
+      exercises = exercises.filter((x) => x.id !== added);
+      exlJustAdded.delete(c.slug);
+      mark(false);
+      toast(`Removed ${c.name}`);
+    } else {
+      const exercise = await postExercise(catalogFields(c));
+      exlJustAdded.set(c.slug, exercise.id);
+      exlAddedHere = true;
+      mark(true);
+      toast(`Added ${c.name}`, { action: "Open", onAction: () => {
+        $("#exlookup").close();
+        location.hash = `#/exercise/${exercise.id}`;
+      } });
+    }
   } catch (e) {
-    btn.disabled = false;
     toast(e.message, { error: true });
+  } finally {
+    btn.disabled = false;
   }
 }
 
@@ -4179,7 +4219,11 @@ $("#exl-form").addEventListener("submit", (e) => {
 $("#exl-results").addEventListener("click", (e) => {
   const b = e.target.closest("[data-exl]");
   if (!b) return;
-  if (b.dataset.exl === "open") {
+  if (b.dataset.exl === "all") {
+    exlDay = null;
+    exlWhy = "";
+    drawExerciseLookup();
+  } else if (b.dataset.exl === "open") {
     $("#exlookup").close();
     location.hash = `#/exercise/${b.dataset.id}`;
   } else {
