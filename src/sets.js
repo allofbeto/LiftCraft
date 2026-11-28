@@ -77,13 +77,17 @@ export function parseSetBody(body, { needDay = true } = {}) {
 
 // Lines the app wrote: "9:36:27 PM · 120 lb × L 12 / R 12", "12:03 PM · 120 lb × 12", "Bodyweight × 10".
 // Only the app's "×" counts, so a note someone types ("felt good, 3 x 10 next time") is left alone.
-const SET_LINE = /^(?:(.*?)·\s*)?(?:(\d+(?:\.\d+)?)\s*(lb|kg)|bodyweight)\s*×\s*(?:l\s*(\d+)\s*\/\s*r\s*(\d+)|(\d+))\s*$/i;
+// Also hand-edited lines: "80 lb × 10.10" (10 each side) and a comment or emoji after the reps
+// ("95 lb × 10 (my shoulder locked)", "130 lb × 7😖"), which is kept in the day's notes.
+const SET_LINE = /^(?:(.*?)·\s*)?(?:(\d+(?:\.\d+)?)\s*(lb|kg)|bodyweight)\s*×\s*(?:l\s*(\d+)\s*\/\s*r\s*(\d+)|(\d+)\.(\d+)|(\d+))(?![\d.])\s*(.*)$/i;
 const CLOCK = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap])\.?m\.?$/i;
 
 export function parseNoteSetLine(line, day) {
   const m = SET_LINE.exec(line.trim());
   if (!m) return null;
-  const [, prefix, weight, unit, left, right, reps] = m;
+  const [, prefix, weight, unit, l, r, dotL, dotR, reps, extra] = m;
+  const left = l ?? dotL;
+  const right = r ?? dotR;
   let loggedAt = null;
   const t = CLOCK.exec((prefix || "").trim());
   if (t) {
@@ -100,8 +104,14 @@ export function parseNoteSetLine(line, day) {
     repsLeft: split ? Number(left) : null,
     repsRight: split ? Number(right) : null,
     loggedAt,
+    clock: t ? `${Number(t[1])}:${t[2]} ${t[4].toUpperCase()}M` : null,
+    comment: extra.trim().replace(/^\((.*)\)$/, "$1").trim(),
   };
 }
+
+// A comment that was written after a set, as a line for the day's notes. No "×", so the note
+// isn't mistaken for set lines again. "6:49 AM set: my shoulder locked", "95 lb set: 😖".
+const commentLine = (s) => `${s.clock || (s.weight === null ? "Bodyweight" : `${s.weight} ${s.unit}`)} set: ${s.comment}`;
 
 const MAYBE_SETS = "note LIKE '%×%'";
 
@@ -122,8 +132,11 @@ export async function convertNoteSets(env, { userId = null, exerciseId = null, l
     const sets = [];
     for (const line of row.note.split("\n")) {
       const s = parseNoteSetLine(line, row.day);
-      if (s) sets.push(s);
-      else keep.push(line);
+      if (!s) keep.push(line);
+      else {
+        sets.push(s);
+        if (s.comment) keep.push(commentLine(s)); // where the set line was
+      }
     }
     if (!sets.length) continue;
     const rest = keep.join("\n").trim();
