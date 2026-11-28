@@ -1461,6 +1461,30 @@ async function handleData(request, env, url, user) {
     if (method === "POST" && id && sub === "sets") return createSet(env, user, id, body);
   }
 
+  // GET /api/sets?day=YYYY-MM-DD|latest: one day's sets across exercises (the share card), with each
+  // exercise's heaviest weight before that day in lb, so the card can mark new PRs.
+  if (resource === "sets" && !rawId && method === "GET") {
+    let day = url.searchParams.get("day") || "latest";
+    if (day === "latest") day = (await env.DB.prepare("SELECT MAX(day) AS d FROM sets WHERE user_id = ?").bind(user.id).first()).d;
+    if (!day) return json({ day: null, sets: [], before: {} });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return json({ error: "Enter a valid day." }, 400);
+    const [s, b] = await env.DB.batch([
+      env.DB.prepare(
+        `SELECT s.*, x.name AS exercise_name, x.kind FROM sets s JOIN exercises x ON x.id = s.exercise_id
+         WHERE s.user_id = ? AND s.day = ? ORDER BY s.logged_at IS NULL, s.logged_at, s.id`,
+      ).bind(user.id, day),
+      env.DB.prepare(
+        `SELECT exercise_id AS id, MAX(CASE WHEN unit = 'kg' THEN weight * 2.20462 ELSE weight END) AS lb FROM sets
+         WHERE user_id = ? AND day < ? AND weight IS NOT NULL GROUP BY exercise_id`,
+      ).bind(user.id, day),
+    ]);
+    return json({
+      day,
+      sets: s.results.map((r) => ({ ...setRow(r), exerciseId: r.exercise_id, name: r.exercise_name, kind: r.kind })),
+      before: Object.fromEntries(b.results.map((r) => [r.id, r.lb])),
+    });
+  }
+
   if (resource === "sets" && id) {
     if (method === "PUT") return updateSet(env, user, id, body);
     if (method === "DELETE") return deleteSet(env, user, id);

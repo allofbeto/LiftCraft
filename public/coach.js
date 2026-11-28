@@ -514,12 +514,18 @@ function drawCoachPlanScreen() {
 
 const COACH_DISMISS = "coach-promo-dismissed";
 
+// The "Want a plan?" card shows until it's dismissed or a plan starts; then Home shows a second
+// row of tiles (Blaze, Spark, share) in its place.
+function coachPromoVisible() {
+  if (activePlan() || coachPlan === undefined) return false;
+  if (coachPlan?.status === "draft") return true;
+  try { return localStorage.getItem(COACH_DISMISS) !== "1"; } catch { return true; }
+}
+
 function coachHomeHtml() {
   const plan = activePlan();
   if (!plan) {
-    let dismissed = false;
-    try { dismissed = localStorage.getItem(COACH_DISMISS) === "1"; } catch { /* storage blocked */ }
-    if (dismissed || coachPlan === undefined) return "";
+    if (!coachPromoVisible()) return "";
     const draft = coachPlan?.status === "draft";
     return `<section class="coach-promo">
       <div class="coach-promo-art">${idleSprite("blaze", { small: true })}${idleSprite("sizzle", { small: true })}</div>
@@ -598,7 +604,8 @@ document.addEventListener("click", async (ev) => {
   const act = btn.dataset.coach;
   if (act === "dismiss") {
     try { localStorage.setItem(COACH_DISMISS, "1"); } catch { /* storage blocked */ }
-    btn.closest(".coach-promo")?.remove();
+    renderHome(); // the Blaze, Spark and share tiles take its place
+    markViewIn(app);
     return;
   }
   if (act === "end") {

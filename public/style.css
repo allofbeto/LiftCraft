@@ -1419,3 +1419,19 @@ body > .card .logo { margin-bottom:22px; }
 .coach-strip-k { font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--blaze-ink); }
 .coach-strip-v { font-size:15px; }
 .coach-strip small { color:var(--muted); font-size:13px; }
+
+/* Home's second row of tiles (after "Not now" on the plan card), and the share card screen (share.js). */
+.duo-tile.blaze { --c:var(--blaze); --e:var(--blaze-edge); }
+.duo-tile.spark { --c:var(--spark); --e:#cca000; }
+.duo-tile.share { --c:var(--go); --e:var(--go-edge); }
+.duo-tile-icon { display:grid; place-items:center; width:78px; color:var(--go); }
+.duo-tile-icon svg { width:52px; height:52px; }
+.duo-tiles + .duo-tiles { margin-top:4px; }
+.share-preview { display:flex; justify-content:center; margin:4px 0 16px; }
+.share-preview canvas { width:100%; max-width:360px; height:auto; aspect-ratio:4 / 5; border-radius:18px; box-shadow:0 10px 30px rgba(0,0,0,.25); background:var(--raised); }
+.share-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; max-width:360px; margin:0 auto; }
+.share-actions .primary { grid-column:1 / -1; min-height:52px; font-size:17px; }
+.share-photo-btn { display:flex; align-items:center; justify-content:center; gap:8px; cursor:pointer; }
+.share-link { grid-column:1 / -1; background:none; border:0; padding:8px; color:var(--muted); font-weight:700; text-decoration:underline; }
+.share-note { text-align:center; font-size:13px; margin-top:12px; }
+#share-error { text-align:center; }

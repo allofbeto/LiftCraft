@@ -378,6 +378,11 @@ function renderHome() {
       ${tile("home-food", "sizzle", "Log food")}
       ${tile("open-sudoku", "ember", "Brain break")}
     </div>
+    ${coachPromoVisible() ? "" : `<div class="duo-tiles">
+      ${tile("open-plan", "blaze", activePlan() ? "My plan" : "Get a plan")}
+      ${tile("home-cardio", "spark", "Log cardio")}
+      <button class="duo-tile share" data-go="#/share"><span class="duo-tile-art duo-tile-icon">${CAMERA_ICON}</span><span>Share</span></button>
+    </div>`}
     ${coachHomeHtml()}
     <h2 class="duo-h2">This week</h2>
     <div class="duo-stats" id="home-kpis">${`<span class="skel duo-stat-skel"></span>`.repeat(3)}</div>
@@ -1422,6 +1427,7 @@ function renderView({ view, id }) {
   if (view === "exercise") return renderExercise(id);
   if (view === "plan") return renderPlan(id);
   if (view === "coach") return renderCoach();
+  if (view === "share") return renderShare();
   if (view === "meals") {
     if (current.recipe) return renderRecipeEditor(current.recipe);
     if (current.recipes) return renderRecipes();
@@ -2853,6 +2859,17 @@ Object.assign(actions, {
   },
   "home-food"() {
     openFood(); // logs to today, into the meal that fits the time
+  },
+  "open-plan"() {
+    location.hash = coachPlan ? "#/coach" : "#/coach/new";
+  },
+  // Spark: back to the latest cardio exercise, or find one to add.
+  "home-cardio"() {
+    const cardio = exercises.filter((x) => x.kind === "cardio").sort((a, b) => (b.lastDay || "").localeCompare(a.lastDay || ""))[0];
+    if (cardio) return (location.hash = `#/exercise/${cardio.id}`);
+    openExerciseLookup(null);
+    $("#exl-q").value = "run";
+    $("#exl-q").dispatchEvent(new Event("input"));
   },
   "add-food"(d) {
     openFood(d.meal);
