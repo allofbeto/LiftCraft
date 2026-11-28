@@ -117,7 +117,7 @@ function mealStatsHtml({ meals, foods }, days) {
     byMeal[row.meal] = (byMeal[row.meal] || 0) + (row.kcal || 0);
   }
   const logged = Object.values(byDay);
-  if (!logged.length) return emptyHero("Nothing logged in this range. Log a meal to see your stats.");
+  if (!logged.length) return emptyHero("Nothing logged in this range. Log a meal to see your stats.", "sizzle-worried");
 
   // Averages cover logged days only: a day with no entries is a gap in the log, not a fast.
   const avg = (k) => sumOf(logged, k) / logged.length;
@@ -396,7 +396,7 @@ function drawExerciseStats() {
              ${Object.entries(STAT_PERIODS).map(([id, x]) => `<button role="radio" data-act="exercise-period" data-period="${id}" aria-checked="${id === exerciseStatsPeriod}" class="${id === exerciseStatsPeriod ? "active" : ""}">${x.tab}</button>`).join("")}
            </div>
            <div id="stats-body">${exerciseRangeHtml(summary)}</div>`
-        : emptyHero("Log a set to see stats for this exercise.")
+        : emptyHero("Log a set to see stats for this exercise.", "ember-curious")
     }`;
   if (summary.sets.length) emberExplainStats();
 }

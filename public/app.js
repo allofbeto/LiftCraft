@@ -114,7 +114,6 @@ async function start(u) {
 function signedOut() {
   user = null;
   current = null;
-  document.body.classList.remove("duo");
   mealCache.clear();
   resetGoals();
   resetRecipes();
@@ -322,12 +321,12 @@ function renderWorkouts() {
     ${sectionHead("Folders", topFolders.length)}
     <div class="list" data-reorder="folders">${topFolders.length ? topFolders.map(folderItem).join("") : `<div class="empty">No folders yet. Group exercises by day or split, like “Push day”.</div>`}</div>
     ${sectionHead("Exercises", unfiled.length)}
-    <div class="list" data-reorder="exercises">${unfiled.length ? unfiled.map(exerciseItem).join("") : topFolders.length ? `<div class="empty">No loose exercises</div>` : emptyHero("Let's get to work. Add your first exercise to start logging.")}</div>
+    <div class="list" data-reorder="exercises">${unfiled.length ? unfiled.map(exerciseItem).join("") : topFolders.length ? `<div class="empty">No loose exercises</div>` : emptyHero("Let's get to work. Add your first exercise to start logging.", "torch-excited")}</div>
     ${addButtons()}`;
 }
 
 // Home: a greeting, a way back into the last workout, quick actions, this week at a glance and what was trained lately.
-// Home, in the new Duolingo-style look (body.duo, styles under "Duo look" in style.css).
+// Home (styles under "Duo look" in style.css).
 function renderHome() {
   const hour = new Date().getHours();
   const greeting = hour < 5 ? "Late session" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -342,7 +341,7 @@ function renderHome() {
     `<button class="duo-tile ${who}" data-act="${act}"><img src="/squad/${art}.webp" width="72" height="72" alt=""><span>${label}</span></button>`;
   app.innerHTML = `
     <header class="duo-top">
-      <span class="brand-bar"><img src="/brand/mascot.png" width="253" height="224" alt=""><img class="on-dark" src="/brand/wordmark.png" width="427" height="132" alt="TorchRep"><img class="on-light" src="/brand/wordmark-light.png" width="491" height="156" alt="TorchRep"></span>
+      <span class="brand-bar"><img class="on-light" src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep"><img class="on-dark" src="/brand/logo-on-dark.webp" width="960" height="287" alt="TorchRep"></span>
       <span class="duo-streak" id="duo-streak" aria-label="Day streak"><span aria-hidden="true">\u{1F525}</span><b>\u2013</b></span>
     </header>
     <section class="duo-hero">
@@ -450,7 +449,7 @@ async function loadProgress() {
       <h2 class="section">Recent activity</h2>
       ${active.length
         ? `<section class="pf-card pf-list">${active.slice(0, 5).map(activityRow).join("")}</section>`
-        : emptyHero("Log a set to start tracking your progress.")}
+        : emptyHero("Log a set to start tracking your progress.", "blaze-confident")}
       <h2 class="section">Brain breaks</h2>
       <section class="pf-card pf-brain">
         <span class="pf-brain-icon">${BRAIN_ICON}</span>
@@ -1243,7 +1242,6 @@ function route() {
   keepExercise = from?.view === "exercise" && view === "exercise" && from.id === id;
   const to = current;
   setActiveTab(view);
-  document.body.classList.toggle("duo", !view); // the new look, on Home first
   $("#tabbar").hidden = view === "plan"; // the planner has the whole screen
   const paint = () => {
     const rendered = renderView(to);
@@ -2366,7 +2364,8 @@ async function loadDayBefore(day) {
 }
 
 const skeletons = (cls, n) => `<span class="skel ${cls}"></span>`.repeat(n);
-const emptyHero = (text) => `<div class="empty-hero"><img src="/brand/mascot.png" width="253" height="224" alt=""><p>${esc(text)}</p></div>`;
+// An empty screen, with the squad member who looks after that part of the app.
+const emptyHero = (text, art = "torch-confused") => `<div class="empty-hero"><img src="/squad/${art}.webp" width="140" height="140" alt=""><p>${esc(text)}</p></div>`;
 
 const mealLogShown = () => current?.view === "meals" && !current.stats && !current.recipes;
 
@@ -2447,7 +2446,7 @@ async function renderMeals(dir = 0) {
 function mealSectionsHtml() {
   if (!mealItems.length) {
     const blank = Object.entries(MEAL_NAMES).map(([meal, label]) => mealSectionHtml(meal, label, [])).join("");
-    return `<div data-flip="hero">${emptyHero("Nothing logged yet. What's fueling you today?")}</div>${blank}`;
+    return `<div data-flip="hero">${emptyHero("Nothing logged yet. What's fueling you today?", "sizzle-delighted")}</div>${blank}`;
   }
   return Object.entries(MEAL_NAMES).map(([meal, label]) => mealSectionHtml(meal, label, mealItems.filter((it) => it.meal === meal))).join("");
 }
@@ -3081,7 +3080,7 @@ async function sendLabelPhoto(image) {
   stopFoodCamera();
   const token = foodCameraToken;
   const step = foodScanStep;
-  $("#food-body").innerHTML = `<div class="food-reading"><img src="/brand/mascot.png" width="253" height="224" alt=""><p class="muted food-msg">${SCAN_STEPS[step].reading}</p></div>`;
+  $("#food-body").innerHTML = `<div class="food-reading"><img src="/squad/ember-curious.webp" width="140" height="140" alt=""><p class="muted food-msg">${SCAN_STEPS[step].reading}</p></div>`;
   try {
     if (step === "front") {
       const { name, brand } = await api("food/scan/front", { body: { image, mediaType: "image/jpeg" } });

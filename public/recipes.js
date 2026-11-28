@@ -42,7 +42,7 @@ function recipeRowHtml(r) {
 function drawRecipeList() {
   $("#recipe-list").innerHTML = recipes.length
     ? recipes.map(recipeRowHtml).join("")
-    : emptyHero("No recipes yet. Build one from your favorite ingredients.");
+    : emptyHero("No recipes yet. Build one from your favorite ingredients.", "sizzle-proud");
 }
 
 async function renderRecipes() {

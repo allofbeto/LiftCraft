@@ -235,7 +235,7 @@ function drawPlanWelcome() {
     intro: "Tell us what you want to achieve, and we'll recommend how to eat and train for it.",
     next: "Get started",
     body: `
-      <img class="wiz-mascot" src="/brand/mascot.png" width="253" height="224" alt="">
+      <img class="wiz-mascot" src="/squad/sizzle-delighted.webp" width="140" height="140" alt="">
       <ul class="wiz-list">
         <li><strong>Daily calories</strong><span>Based on your age, height, weight and activity</span></li>
         <li><strong>Protein, carbs and fat</strong><span>Split to suit how you like to eat</span></li>
@@ -606,7 +606,7 @@ function drawPlanDone(p) {
     <div class="wiz wiz-done">
       <div class="wiz-scroll">
         <div class="wiz-body">
-          <img class="wiz-mascot" src="/brand/mascot.png" width="253" height="224" alt="">
+          <img class="wiz-mascot" src="/squad/sizzle-proud.webp" width="140" height="140" alt="">
           <h1 class="wiz-title">You're all set</h1>
           <p class="wiz-intro">Meals now tracks your day against these targets. You can update them any time from Profile.</p>
           <div class="prof-card">

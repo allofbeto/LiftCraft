@@ -112,7 +112,7 @@ function bodySectionHtml(part = "body") {
             ${statTile(weightNow ? `${fmtOne(inUnit(weightNow))} ${unit}` : "–", weightNow ? `Weight · ${shortDay(weightNow.day)}` : "Weight")}
             ${statTile(fatNow ? `${fmtOne(fatNow.bodyFat)}%` : "–", fatNow ? `Body fat · ${shortDay(fatNow.day)}` : "Body fat")}
           </div>`
-        : emptyHero("Log your weight and body fat to track them over time.")
+        : emptyHero("Log your weight and body fat to track them over time.", "blaze-impressed")
     }
     <button class="primary body-log-btn" data-act="body-log">Log weight or body fat</button>
     <section class="panel report-card goals-panel">

@@ -2,7 +2,7 @@
 // "auto" follows the device's setting, including when it changes while the app is open.
 (function () {
   const KEY = "torchrep.theme";
-  const BAR_COLORS = { dark: "#160219", light: "#faf6fb" };
+  const BAR_COLORS = { dark: "#17111d", light: "#ffffff" };
   const deviceLight = matchMedia("(prefers-color-scheme: light)");
 
   function themeChoice() {
