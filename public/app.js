@@ -328,7 +328,7 @@ function renderWorkouts() {
 // Home: a greeting, a way back into the last workout, quick actions, this week at a glance and what was trained lately.
 // The squad's idle animations: 24-frame strips from scripts/build-idle-sprites.py, played by CSS.
 // [frame width, frame height] of each, so the box keeps the drawing's shape.
-const IDLE = { torch: [209, 249], sizzle: [209, 241], ember: [201, 240], blaze: [221, 250], spark: [196, 245] };
+const IDLE = { torch: [209, 252], sizzle: [208, 241], ember: [193, 240], blaze: [193, 247], spark: [187, 250] };
 const IDLE_NAMES = { torch: "Torch", sizzle: "Sizzle", ember: "Ember", blaze: "Blaze", spark: "Spark" };
 // small: the half-size strip, for tiles. Each character starts at a different point in its loop,
 // so several on one screen don't breathe in lockstep.
