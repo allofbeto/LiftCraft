@@ -768,6 +768,7 @@ async function renderExercise(id) {
   } catch {
     return (location.hash = "#/workouts");
   }
+  preloadCheer(); // the PR celebration's art, so it's ready before the first set
   if (current?.view !== "exercise" || current.id !== id) return; // navigated away while loading
   const now = new Date();
   selDay = localKey(now);
@@ -1257,6 +1258,10 @@ async function commitSet(explicit) {
   const existing = (detail.notes[selDay] || "").replace(/\s+$/, "");
   const updated = existing ? `${existing}\n${line}` : line;
 
+  // Heaviest set before this one, to spot a new personal best once it's saved.
+  const previousBest = weight !== "" ? heaviestLogged(detail) : null;
+  const exerciseName = detail.exercise.name;
+
   // Cancel any pending free-text note save so it can't overwrite this append.
   clearTimeout(noteTimer);
   pendingNote = null;
@@ -1267,7 +1272,11 @@ async function commitSet(explicit) {
     drawExercise();
     $(".notes-box")?.classList.add("flash");
     $(".save-btn")?.classList.add("logged");
-    burstFrom($(".save-btn"));
+    if (isWeightPR(previousBest, weight, unit)) {
+      celebrateWeightPR({ weight, unit, previous: previousBest, exerciseName });
+    } else {
+      burstFrom($(".save-btn"));
+    }
   } catch (ex) {
     err.textContent = ex.message;
   } finally {

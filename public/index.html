@@ -188,6 +188,15 @@
       </div>
     </form>
   </dialog>
+  <dialog id="cheer" aria-labelledby="cheer-title">
+    <div class="cheer-card">
+      <div class="cheer-sprite" aria-hidden="true"></div>
+      <h2 id="cheer-title">New personal best!</h2>
+      <p class="cheer-weight"></p>
+      <p class="cheer-sub"></p>
+      <button type="button" class="primary cheer-btn">Keep going</button>
+    </div>
+  </dialog>
   <div id="viewas-banner" role="status" hidden><span></span><button type="button" id="viewas-exit">Exit</button></div>
   <div id="toast" popover="manual" role="status" aria-live="polite"></div>
   <script src="/motion.js"></script>
@@ -197,6 +206,7 @@
   <script src="/body.js"></script>
   <script src="/plan-math.js"></script>
   <script src="/planner.js"></script>
+  <script src="/cheer.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
