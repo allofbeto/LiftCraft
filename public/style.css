@@ -654,6 +654,17 @@ dialog[open]::backdrop { opacity:1; }
 .exn-fields { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; display:grid; align-content:start; gap:18px; padding:4px 0 8px; }
 .exn-back { justify-self:start; padding:0; }
 .exn-set { margin:0; padding:0; border:0; min-width:0; }
+.exn-cardio { display:grid; gap:18px; }
+.exn-cardio[hidden] { display:none; }
+.exn-icons { display:grid; grid-template-columns:repeat(auto-fill, minmax(48px, 1fr)); gap:8px; }
+.exn-icon { position:relative; cursor:pointer; }
+.exn-icon input { position:absolute; opacity:0; pointer-events:none; }
+.exn-icon span { display:grid; place-items:center; height:48px; border-radius:14px; border:2px solid var(--line); background:var(--card); box-shadow:0 3px 0 var(--line); font-size:24px;
+  transition:transform 80ms ease, box-shadow 80ms ease, border-color 150ms, background 150ms; }
+.exn-icon:active span { transform:translateY(3px); box-shadow:0 0 0 var(--line); }
+.exn-icon input:checked + span { border-color:var(--spark); background:color-mix(in srgb, var(--spark) 22%, var(--card)); box-shadow:0 3px 0 #cca000; }
+.exn-icon input:focus-visible + span { outline:2px solid var(--accent); outline-offset:2px; }
+.exn-units { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; }
 .exn-set legend { padding:0; margin-bottom:8px; font-size:14px; color:var(--muted); }
 .exn-groups { display:grid; grid-template-columns:repeat(auto-fill, minmax(76px, 1fr)); gap:8px; }
 .exn-chip, .exn-level { position:relative; cursor:pointer; }

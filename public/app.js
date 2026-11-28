@@ -1041,19 +1041,21 @@ function setEditHtml(s, n) {
 
 function cardioFormHtml() {
   const last = lastCardio(detail.sets);
-  if (last?.distanceUnit && !timeModeManual) distUnit = last.distanceUnit;
+  const x = detail.exercise;
+  if (!timeModeManual) distUnit = last?.distanceUnit || x.distUnit || "mi";
+  const distance = x.tracks !== "time"; // "Time only" exercises skip the distance box
   if (!timeModeManual) timeMode = autoTimeMode(last);
   const ghost = last ? timeValue(last.durationSec, timeMode) : "mm:ss";
   return `<div class="log-row">
       <div class="fld"><div class="lbl">Time (<button type="button" class="unit-btn" data-act="toggle-time-mode">${timeMode}</button>)</div>
         <input class="big" name="duration" data-mode="${timeMode}" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="done"
           aria-label="Time, mm:ss, ${timeMode === "min" ? "minutes first" : "seconds first"}" placeholder="${ghost}"></div>
-      <div class="fld"><div class="lbl">Distance (<button type="button" class="unit-btn" data-act="toggle-dist-unit">${distUnit}</button>)</div>
+      ${distance ? `<div class="fld"><div class="lbl">Distance (<button type="button" class="unit-btn" data-act="toggle-dist-unit">${distUnit}</button>)</div>
         <input class="big" name="distance" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done" aria-label="Distance (optional)"
-          placeholder="${last?.distance ? fmtWeightNum(last.distance) : "0.0"}"></div>
+          placeholder="${last?.distance ? fmtWeightNum(last.distance) : "0.0"}"></div>` : ""}
       <button class="save-btn" type="submit" aria-label="Save">${SAVE_ICON}</button>
     </div>
-    <p class="form-hint muted"><span id="time-hint">${timeHint(timeMode)}</span>${last ? ` Save with both boxes empty to repeat ${esc(setText(last))}.` : ""}</p>`;
+    <p class="form-hint muted"><span id="time-hint">${timeHint(timeMode)}</span>${last ? ` Save with ${distance ? "both boxes" : "the box"} empty to repeat ${esc(setText(last))}.` : ""}</p>`;
 }
 
 // Switches how time is typed, converting whatever is already in the box.
@@ -1095,12 +1097,12 @@ function cardioEditHtml(s, n) {
 function readCardio(form, unitOfDistance, { repeatLast = false } = {}) {
   const f = form.elements;
   const last = repeatLast ? lastCardio(detail.sets) : null;
-  if (last && !f.duration.value.trim() && !f.distance.value.trim()) {
+  const d = f.distance?.value.trim() ?? ""; // "Time only" exercises have no distance box
+  if (last && !f.duration.value.trim() && !d) {
     return { durationSec: last.durationSec, distance: last.distance ?? "", distanceUnit: last.distanceUnit || unitOfDistance };
   }
   const durationSec = parseDuration(f.duration.value, f.duration.dataset.mode);
   if (!durationSec) return { error: "Enter the time: type digits, like 3215 for 32:15." };
-  const d = form.elements.distance.value.trim();
   if (d && !(Number(d) > 0)) return { error: "Enter a distance above 0, or leave it empty." };
   return { durationSec, distance: d ? Number(d) : "", distanceUnit: unitOfDistance };
 }
@@ -1311,6 +1313,26 @@ function drawExercise() {
           <option value="cardio"${x.kind === "cardio" ? " selected" : ""}>Cardio: time and distance</option>
         </select>
       </label>
+      ${x.kind === "cardio" ? `<div class="row">
+        <label>Icon
+          <select data-f="icon">
+            <option value="">Automatic (${cardioIcon(x.name)})</option>
+            ${CARDIO_ICON_CHOICES.map((ic) => `<option${ic === x.icon ? " selected" : ""}>${ic}</option>`).join("")}
+          </select>
+        </label>
+        <label>Tracks
+          <select data-f="tracks">
+            <option value="distance"${x.tracks !== "time" ? " selected" : ""}>Time + distance</option>
+            <option value="time"${x.tracks === "time" ? " selected" : ""}>Time only</option>
+          </select>
+        </label>
+      </div>
+      ${x.tracks !== "time" ? `<label>Distance in
+        <select data-f="distUnit">
+          <option value=""${!x.distUnit ? " selected" : ""}>Same as last time</option>
+          ${[["mi", "Miles"], ["km", "Kilometers"], ["m", "Meters"]].map(([v, t]) => `<option value="${v}"${v === x.distUnit ? " selected" : ""}>${t}</option>`).join("")}
+        </select>
+      </label>` : ""}` : ""}
       <div class="row">
         <label>Equipment <input data-f="equipment" value="${esc(x.equipment)}" maxlength="80" placeholder="Barbell"></label>
         <label>Muscle <input data-f="muscle" value="${esc(x.muscle)}" maxlength="80" placeholder="Triceps"></label>
@@ -1574,6 +1596,14 @@ app.addEventListener("change", (e) => {
     if (row) row.kind = e.target.value;
     saveExercise();
     return drawExercise(); // the log form changes to match
+  }
+  if (["icon", "tracks", "distUnit"].includes(e.target.dataset.f)) {
+    detail.exercise[e.target.dataset.f] = e.target.value;
+    const row = exercises.find((x) => x.id === detail.exercise.id);
+    if (row && e.target.dataset.f === "icon") row.icon = e.target.value;
+    timeModeManual = false;
+    saveExercise();
+    return drawExercise(); // the log form follows (distance box, unit)
   }
   if (["bodyGroup", "intensity"].includes(e.target.dataset.f)) {
     const x = detail.exercise;
@@ -3765,7 +3795,10 @@ function openHomeCardio() {
 
 const CARDIO_ICONS = [[/swim/i, "🏊"], [/\brow/i, "🚣"], [/bik|cycl|spin/i, "🚴"], [/rope|jump/i, "🪢"], [/stair|step/i, "🪜"],
   [/skat/i, "⛸️"], [/box|punch|kick/i, "🥊"], [/danc|zumba/i, "💃"], [/hik|walk/i, "🚶"], [/run|jog|sprint|trail/i, "🏃"], [/ellip/i, "⚡"]];
-const cardioIcon = (name) => CARDIO_ICONS.find(([re]) => re.test(name))?.[1] || "🔥";
+// The icons someone can pick for a cardio exercise (src/index.js has the same list). Without a pick,
+// the icon comes from the name.
+const CARDIO_ICON_CHOICES = ["🏃", "🚶", "🚴", "🚣", "🏊", "🪢", "🪜", "⛸️", "🥊", "💃", "⛰️", "⚡", "🔥"];
+const cardioIcon = (name, icon = "") => icon || CARDIO_ICONS.find(([re]) => re.test(name))?.[1] || "🔥";
 
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -3800,7 +3833,7 @@ function suggestedRows(catalogRows) {
       : all.length ? `<div class="exl-sec"><b>Your cardio</b><span>${all.length}</span></div>` : "";
     const tiles = mine.length
       ? `<div class="cardio-grid">${mine.map((x) => `<button type="button" class="cardio-tile${x.lastDay === today ? " done" : ""}" data-exl="open" data-id="${x.id}">
-          <span class="ct-icon" aria-hidden="true">${cardioIcon(x.name)}</span><b>${esc(x.name)}</b><small>${esc(lastDoneText(x, today))}</small></button>`).join("")}</div>`
+          <span class="ct-icon" aria-hidden="true">${cardioIcon(x.name, x.icon)}</span><b>${esc(x.name)}</b><small>${esc(lastDoneText(x, today))}</small></button>`).join("")}</div>`
       : onDay && all.length
         ? `<p class="muted food-msg">No cardio on ${DAY_LONG[exlDay]}s yet. Tap ${DAY_LONG[exlDay][0]} again to see all of yours.</p>`
         : `<div class="exl-empty">${idleSprite("spark", { small: true, cls: "exl-empty-art" })}<p><b>No cardio yet.</b> Tap one below to add it, or search for anything.</p></div>`;
@@ -3878,7 +3911,7 @@ function drawExerciseLookup(message = "") {
   $("#exl-results").innerHTML = rows.join("") + tail + (q ? credit : "");
   const into = folders.find((f) => f.id === exlFolderId);
   $("#exl-create").innerHTML = q ? `Create “${esc(q)}”`
-    : `<span class="plus" aria-hidden="true">+</span> ${exlMode === "cardio" ? "New cardio workout" : "New exercise"}${into ? ` in ${esc(into.name)}` : ""}`;
+    : `<span class="plus" aria-hidden="true">+</span> Custom ${exlMode === "cardio" ? "cardio" : "exercise"}${into ? ` in ${esc(into.name)}` : ""}`;
 }
 
 function onExerciseQuery() {
@@ -3962,8 +3995,19 @@ async function quickAddExercise(c, btn) {
 
 const levelBars = (i) => `<span class="exn-bars" aria-hidden="true">${[0, 1, 2].map((k) => `<i${k <= i ? ` class="on"` : ""}></i>`).join("")}</span>`;
 
+// The cardio part of the custom form: icon, what it tracks, and the distance unit.
+function showCardioFields() {
+  const form = $("#exl-new");
+  const cardio = form.kind.value === "cardio";
+  $("#exn-cardio").hidden = !cardio;
+  $("#exn-unit-set").hidden = form.tracks.value !== "distance";
+  $("#exn-muscle-set").hidden = cardio || !GROUP_MUSCLES[form.bodyGroup.value];
+  if (!form.hidden) $("#exl-title").textContent = cardio ? "Custom cardio" : "Custom exercise";
+  $("#exn-save").textContent = cardio ? "Add cardio" : "Add exercise";
+}
+
 function showExerciseForm(on) {
-  $("#exl-title").textContent = on ? "New exercise" : exlMode === "cardio" ? "Log cardio" : "Add exercise";
+  $("#exl-title").textContent = on ? "Custom exercise" : exlMode === "cardio" ? "Log cardio" : "Add exercise";
   for (const id of ["#exl-form", "#exl-results", "#exl-create"]) $(id).hidden = on;
   $("#exl-new").hidden = !on;
 }
@@ -3985,9 +4029,14 @@ function createTypedExercise() {
       <span class="exn-level-name">${v}</span><span class="exn-level-about">${about}</span>${levelBars(i)}</label>`).join("");
   $("#exn-muscles").innerHTML = ""; // a fresh form starts from the close match's muscles, or none
   drawNewMuscles(group, like?.targets || []);
+  $("#exn-icons").innerHTML = CARDIO_ICON_CHOICES.map((ic) =>
+    `<label class="exn-icon"><input type="radio" name="icon" value="${ic}"${ic === cardioIcon(name || "") ? " checked" : ""}><span>${ic}</span></label>`).join("");
+  $("#exl-new").tracks.value = /rope|jump|class|zumba|danc|box|hiit|spin/i.test(name) ? "time" : "distance";
+  $("#exl-new").distUnit.value = /swim/i.test(name) ? "m" : "mi";
   $("#exn-hint").textContent = like?.bodyGroup ? `Suggested from ${like.name}. Change them if they don't fit.` : "";
   $("#exn-hint").classList.remove("bad");
   showExerciseForm(true);
+  showCardioFields();
   if (!name) $("#exn-name").focus(); // with a name already, leave the keyboard down so the choices show
 }
 
@@ -4026,7 +4075,9 @@ async function saveNewExercise(e) {
   }
   $("#exn-save").disabled = true;
   const muscles = [...form.querySelectorAll('input[name="exn-muscle"]:checked')].map((el) => el.value).join(",");
-  await addExercise({ name, bodyGroup, intensity, muscles, kind: form.kind.value });
+  const cardio = form.kind.value === "cardio";
+  await addExercise({ name, bodyGroup, intensity, muscles: cardio ? "" : muscles, kind: form.kind.value,
+    ...(cardio ? { icon: form.icon.value, tracks: form.tracks.value, distUnit: form.distUnit.value } : {}) });
   $("#exn-save").disabled = false;
 }
 
@@ -4193,6 +4244,7 @@ $("#exl-create").addEventListener("click", createTypedExercise);
 $("#exl-new").addEventListener("submit", saveNewExercise);
 $("#exl-new").addEventListener("change", (e) => {
   if (e.target.name === "bodyGroup") drawNewMuscles(e.target.value);
+  if (["kind", "tracks", "bodyGroup"].includes(e.target.name)) showCardioFields();
   const hint = $("#exn-hint");
   if (hint.classList.contains("bad")) {
     hint.textContent = "";

@@ -148,6 +148,13 @@ function hideToast() {
 function toast(message, { action, onAction, error = false } = {}) {
   const el = document.querySelector("#toast");
   clearTimeout(toastTimer);
+  // A modal dialog makes everything outside it inert, popovers included, so the toast's button
+  // would show but not click. Keep the toast inside the topmost open modal dialog, if any.
+  const host = [...document.querySelectorAll("dialog[open]")].filter((d) => d.matches(":modal")).at(-1) || document.body;
+  if (el.parentElement !== host) {
+    if (el.matches(":popover-open")) el.hidePopover();
+    host.append(el);
+  }
   el.classList.toggle("error-toast", error);
   el.innerHTML = "";
   const text = document.createElement("span");

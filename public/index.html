@@ -154,6 +154,27 @@
             <label><input type="radio" name="kind" value="cardio"><span>Cardio</span><small>Time and distance</small></label>
           </div>
         </fieldset>
+        <div class="exn-cardio" id="exn-cardio" hidden>
+          <fieldset class="exn-set">
+            <legend>Icon</legend>
+            <div class="exn-icons" id="exn-icons"></div>
+          </fieldset>
+          <fieldset class="exn-set">
+            <legend>What to track</legend>
+            <div class="tabs exn-kind" role="radiogroup" aria-label="What to track">
+              <label><input type="radio" name="tracks" value="distance" checked><span>Time + distance</span><small>Runs, rides, rows</small></label>
+              <label><input type="radio" name="tracks" value="time"><span>Time only</span><small>Classes, jump rope</small></label>
+            </div>
+          </fieldset>
+          <fieldset class="exn-set" id="exn-unit-set">
+            <legend>Distance in</legend>
+            <div class="exn-units">
+              <label class="exn-chip"><input type="radio" name="distUnit" value="mi" checked><span>Miles</span></label>
+              <label class="exn-chip"><input type="radio" name="distUnit" value="km"><span>Kilometers</span></label>
+              <label class="exn-chip"><input type="radio" name="distUnit" value="m"><span>Meters</span></label>
+            </div>
+          </fieldset>
+        </div>
         <fieldset class="exn-set">
           <legend>Body group</legend>
           <div class="exn-groups" id="exn-groups"></div>
