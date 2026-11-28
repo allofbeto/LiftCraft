@@ -779,6 +779,8 @@ function catalogTraits(x) {
     intensity: x.category === "Stretching" ? "Light" : x.category === "Cardio" || x.mechanic !== "Compound" ? "Moderate" : "Hard",
   };
 }
+const KINDS = ["strength", "cardio"];
+const catalogKind = (x) => (x?.category === "Cardio" ? "cardio" : "strength");
 const catalogImages = (x) => (x.imgs || []).map((p) => CATALOG_IMG + p.split("/").map(encodeURIComponent).join("/"));
 
 // Catalog entries matching q, best first, as [score, entry].
@@ -795,6 +797,7 @@ const searchExerciseCatalog = (q) =>
   rankCatalog(q).slice(0, 25).map(([, x]) => ({
     slug: x.id,
     name: x.name,
+    kind: catalogKind(x),
     equipment: x.equipment,
     muscle: x.muscle,
     level: x.level,
@@ -1102,7 +1105,7 @@ async function handleData(request, env, url, user) {
     const [f, x] = await Promise.all([
       env.DB.prepare("SELECT id, name, parent_id AS parentId, color FROM folders WHERE user_id = ? ORDER BY position, name COLLATE NOCASE").bind(user.id).all(),
       env.DB.prepare(
-        `SELECT x.id, x.name, x.folder_id AS folderId, x.color, x.body_group AS bodyGroup, x.intensity,
+        `SELECT x.id, x.name, x.folder_id AS folderId, x.color, x.body_group AS bodyGroup, x.intensity, x.kind,
                 (SELECT COUNT(*) FROM exercise_days d WHERE d.exercise_id = x.id) AS dayCount,
                 (SELECT MAX(day) FROM exercise_days d WHERE d.exercise_id = x.id) AS lastDay
          FROM exercises x WHERE x.user_id = ? ORDER BY x.position, x.name COLLATE NOCASE`,
@@ -1375,15 +1378,17 @@ async function handleData(request, env, url, user) {
       const bodyGroup = oneOf(BODY_GROUPS, body.bodyGroup) || traits.bodyGroup || "";
       const intensity = oneOf(INTENSITIES, body.intensity) || traits.intensity || "";
       const muscles = cleanMuscles(body.muscles);
+      // Cardio when the person says so, or when it's from the catalog's Cardio category.
+      const kind = oneOf(KINDS, body.kind) || catalogKind(entry);
       const r = await env.DB.prepare(
-        `INSERT INTO exercises (user_id, folder_id, name, position, equipment, muscle, catalog_id, body_group, intensity, muscles)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(user.id, folderId, name, pos, equipment, muscle, entry ? entry.id : "", bodyGroup, intensity, muscles).run();
-      return json({ exercise: { id: r.meta.last_row_id, name, folderId, equipment, muscle, bodyGroup, intensity, muscles, dayCount: 0, lastDay: null } }, 201);
+        `INSERT INTO exercises (user_id, folder_id, name, position, equipment, muscle, catalog_id, body_group, intensity, muscles, kind)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(user.id, folderId, name, pos, equipment, muscle, entry ? entry.id : "", bodyGroup, intensity, muscles, kind).run();
+      return json({ exercise: { id: r.meta.last_row_id, name, folderId, equipment, muscle, bodyGroup, intensity, muscles, kind, dayCount: 0, lastDay: null } }, 201);
     }
     if (method === "GET" && id && !sub) {
       const x = await env.DB.prepare(
-        "SELECT id, name, folder_id AS folderId, equipment, muscle, muscles, body_group AS bodyGroup, intensity, split, catalog_id AS catalogId FROM exercises WHERE id = ? AND user_id = ?",
+        "SELECT id, name, folder_id AS folderId, equipment, muscle, muscles, body_group AS bodyGroup, intensity, split, catalog_id AS catalogId, kind FROM exercises WHERE id = ? AND user_id = ?",
       ).bind(id, user.id).first();
       if (!x) return json({ error: "Not found." }, 404);
       x.split = x.split === 1; // expose as a boolean
@@ -1405,9 +1410,9 @@ async function handleData(request, env, url, user) {
       const folderId = await ownedFolder(env, user.id, body.folderId ?? null);
       if (folderId === undefined) return json({ error: "Folder not found." }, 404);
       await env.DB.prepare(
-        "UPDATE exercises SET name = ?, folder_id = ?, equipment = ?, muscle = ?, body_group = ?, intensity = ?, muscles = ?, split = ? WHERE id = ? AND user_id = ?",
+        "UPDATE exercises SET name = ?, folder_id = ?, equipment = ?, muscle = ?, body_group = ?, intensity = ?, muscles = ?, split = ?, kind = ? WHERE id = ? AND user_id = ?",
       ).bind(name, folderId, cleanName(body.equipment), cleanName(body.muscle), oneOf(BODY_GROUPS, body.bodyGroup), oneOf(INTENSITIES, body.intensity),
-        cleanMuscles(body.muscles), body.split ? 1 : 0, id, user.id).run();
+        cleanMuscles(body.muscles), body.split ? 1 : 0, oneOf(KINDS, body.kind) || "strength", id, user.id).run();
       return json({ ok: true });
     }
     if (method === "DELETE" && id && !sub) {

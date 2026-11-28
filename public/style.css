@@ -1317,3 +1317,12 @@ body > .card .logo { margin-bottom:22px; }
 
 /* the brand mark in a page header */
 .brand-bar img { height:34px; width:auto; }
+
+/* Strength or cardio, when creating an exercise: a two-way choice with a hint under each. */
+.exn-kind { display:grid; grid-template-columns:1fr 1fr; margin:0; }
+.exn-kind label { display:grid; justify-items:center; gap:0; padding:8px 6px; border-radius:12px; cursor:pointer; color:var(--muted); font-weight:800; }
+.exn-kind input { position:absolute; opacity:0; pointer-events:none; }
+.exn-kind label:has(input:checked) { background:var(--card); color:var(--accent); box-shadow:inset 0 0 0 2px var(--torch); }
+.exn-kind label:has(input:focus-visible) { outline:2px solid var(--ember); outline-offset:2px; }
+.exn-kind small { font-size:11px; font-weight:700; color:var(--muted); }
+.form-hint { margin:8px 0 0; font-size:13px; font-weight:600; }

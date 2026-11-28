@@ -199,7 +199,7 @@ function setMealStatsRange(days) {
 // Every logged set, with its weight in whichever unit the user mostly lifts in.
 // `best` is what one side managed on a left/right set, for strength.
 function exerciseSummary(logged) {
-  const sets = logged.map((s) => ({
+  const sets = logged.filter((s) => s.durationSec == null).map((s) => ({
     day: s.day,
     weight: s.weight,
     unit: s.weight === null ? null : s.unit,
@@ -376,9 +376,100 @@ function exerciseRangeHtml(summary) {
       </table></div>`)}`;
 }
 
+/* ---------- one cardio exercise ---------- */
+
+const KM_PER_MI = 1.609344;
+
+// Every cardio entry, with distances in whichever unit the person mostly uses.
+function cardioSummary(logged) {
+  const entries = logged.filter((s) => s.durationSec != null);
+  const km = entries.filter((s) => s.distanceUnit === "km").length;
+  const unit = km > entries.filter((s) => s.distanceUnit === "mi").length ? "km" : "mi";
+  const sets = entries.map((s) => {
+    const dist = s.distance == null ? null : s.distanceUnit === unit ? s.distance : unit === "km" ? s.distance * KM_PER_MI : s.distance / KM_PER_MI;
+    return { day: s.day, sec: s.durationSec, dist, pace: dist ? s.durationSec / dist : null, text: setText(s) };
+  });
+  return { sets, unit, distanced: sets.some((s) => s.dist) };
+}
+
+const fmtDist = (d, unit) => `${Number(d.toFixed(d < 10 ? 2 : 1))} ${unit}`;
+const fmtPace = (secPer, unit) => `${fmtCardioTime(Math.round(secPer))} /${unit}`;
+const lowestBy = (sets, key) => sets.reduce((a, b) => (b[key] != null && b[key] < (a?.[key] ?? Infinity) ? b : a), null);
+
+function cardioRecordsHtml({ sets, unit, distanced }) {
+  const longest = bestBy(sets, "sec");
+  const farthest = bestBy(sets.filter((s) => s.dist), "dist");
+  const fastest = lowestBy(sets, "pace");
+  const days = new Set(sets.map((s) => s.day)).size;
+  return `
+    ${statTile(fmtCardioTime(longest.sec), `Longest session \u00b7 ${shortDay(longest.day)}`)}
+    ${distanced ? statTile(fmtDist(farthest.dist, unit), `Farthest \u00b7 ${shortDay(farthest.day)}`) : statTile(plural(sets.length, "session"), "Logged")}
+    ${distanced ? statTile(fmtPace(fastest.pace, unit), `Best pace \u00b7 ${shortDay(fastest.day)}`) : ""}
+    ${statTile(days, "Days trained")}`;
+}
+
+function cardioRangeHtml(summary) {
+  const { sets, unit, distanced } = summary;
+  const kind = exerciseStatsPeriod;
+  const names = STAT_PERIODS[kind];
+  const periods = statPeriods(kind, sets);
+  const shown = sets.filter((s) => s.day >= periods[0].start);
+  const nowSets = setsIn(sets, periodAt(kind, 0));
+  const prevSets = setsIn(sets, periodAt(kind, 1));
+  const sessions = (list) => new Set(list.map((s) => s.day)).size;
+  const time = (list) => (list.length ? fmtCardioTime(list.reduce((t, s) => t + s.sec, 0)) : "0:00");
+  const dist = (list) => fmtDist(list.reduce((t, s) => t + (s.dist || 0), 0), unit);
+  const tiles = `
+    ${periodTile(sessions(nowSets), "Sessions", sessions(prevSets), names)}
+    ${periodTile(time(nowSets), "Time", time(prevSets), names)}
+    ${distanced ? periodTile(dist(nowSets), "Distance", dist(prevSets), names) : ""}`;
+  if (!shown.length) return `<div class="stats">${tiles}</div><div class="empty">Nothing logged in these ${names.word}s.</div>`;
+
+  const word = names.word;
+  const timeRows = periods.map((period) => {
+    const sec = setsIn(shown, period).reduce((t, s) => t + s.sec, 0);
+    return { label: period.label, value: Math.round(sec / 60), text: sec ? fmtCardioTime(sec) : "Nothing logged" };
+  });
+  const timeCard = statCard("Time", `Minutes per ${word}`, columnChart({
+    label: `Minutes per ${word}`, rows: timeRows, xLabels: periodAxis(periods),
+    table: chartTable("View as table", [periodHeading(kind), "Time"], [...timeRows].reverse().map((r) => [r.label, r.text])),
+  }));
+
+  let paceCard = "";
+  const pacePoints = periods
+    .map((period, i) => ({ period, i, s: lowestBy(setsIn(shown, period), "pace") }))
+    .filter((p) => p.s);
+  if (pacePoints.length) {
+    const rows = pacePoints.map(({ period, i, s }) => ({
+      x: i / Math.max(periods.length - 1, 1), value: Number((s.pace / 60).toFixed(2)),
+      label: `${period.label} \u00b7 ${s.text}`, text: fmtPace(s.pace, unit),
+    }));
+    paceCard = statCard("Pace", `Best each ${word}, in minutes per ${unit}. Lower is faster.`, lineChart({
+      label: `Best pace by ${word}`, rows, xLabels: periodAxis(periods),
+      table: chartTable("View as table", [periodHeading(kind), "Best pace"], [...pacePoints].reverse().map(({ period, s }) => [period.label, fmtPace(s.pace, unit)])),
+    }));
+  }
+
+  const recent = [...shown].reverse().slice(0, 10);
+  return `
+    <div class="stats">${tiles}</div>
+    ${timeCard}
+    ${paceCard}
+    ${statCard("Recent sessions", shown.length > 10 ? "Latest 10" : "", `<div class="chart-table"><table>
+        <thead><tr><th scope="col">Day</th><th scope="col">Time</th><th scope="col">Distance</th><th scope="col">Pace</th></tr></thead>
+        <tbody>${recent.map((s) => `<tr><td>${esc(shortDay(s.day))}</td><td>${esc(fmtCardioTime(s.sec))}</td><td>${s.dist ? esc(fmtDist(s.dist, unit)) : "\u2013"}</td><td>${s.pace ? esc(fmtPace(s.pace, unit)) : "\u2013"}</td></tr>`).join("")}</tbody>
+      </table></div>`)}`;
+}
+
+// Strength or cardio: the summary and the two views for this exercise.
+const statsKit = (x) =>
+  x.kind === "cardio"
+    ? { summary: cardioSummary(detail.sets), records: cardioRecordsHtml, range: cardioRangeHtml }
+    : { summary: exerciseSummary(detail.sets), records: exerciseRecordsHtml, range: exerciseRangeHtml };
+
 function drawExerciseStats() {
-  const { exercise: x, sets } = detail;
-  const summary = exerciseSummary(sets);
+  const { exercise: x } = detail;
+  const { summary, records, range } = statsKit(x);
   const sub = [x.equipment, x.muscle].filter(Boolean).join(" · ");
   app.innerHTML = `
     ${topbar("", { back: `#/exercise/${x.id}` })}
@@ -390,15 +481,15 @@ function drawExerciseStats() {
     ${
       summary.sets.length
         ? `<h2 class="section">All time</h2>
-           <div class="stats">${exerciseRecordsHtml(summary)}</div>
+           <div class="stats">${records(summary)}</div>
            <h2 class="section">Over time</h2>
            <div class="tabs range-picker" role="radiogroup" aria-label="Group by">
              ${Object.entries(STAT_PERIODS).map(([id, x]) => `<button role="radio" data-act="exercise-period" data-period="${id}" aria-checked="${id === exerciseStatsPeriod}" class="${id === exerciseStatsPeriod ? "active" : ""}">${x.tab}</button>`).join("")}
            </div>
-           <div id="stats-body">${exerciseRangeHtml(summary)}</div>`
-        : emptyHero("Log a set to see stats for this exercise.", "ember-curious")
+           <div id="stats-body">${range(summary)}</div>`
+        : emptyHero(x.kind === "cardio" ? "Log a session to see stats for this exercise." : "Log a set to see stats for this exercise.", "ember-curious")
     }`;
-  if (summary.sets.length) emberExplainStats();
+  if (summary.sets.length && x.kind !== "cardio") emberExplainStats(); // Ember's note is about 1RM
 }
 
 function setExerciseStatsPeriod(kind) {
@@ -409,6 +500,7 @@ function setExerciseStatsPeriod(kind) {
     b.setAttribute("aria-checked", on);
   }
   clearChartTip();
-  $("#stats-body").innerHTML = exerciseRangeHtml(exerciseSummary(detail.sets));
+  const { summary, range } = statsKit(detail.exercise);
+  $("#stats-body").innerHTML = range(summary);
   animateIn($("#stats-body"));
 }

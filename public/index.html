@@ -147,6 +147,13 @@
         <label>Name <input id="exn-name" maxlength="80" autocomplete="off" enterkeyhint="done" placeholder="Like cable woodchop"></label>
         <p class="exn-hint" id="exn-hint" aria-live="polite"></p>
         <fieldset class="exn-set">
+          <legend>Type</legend>
+          <div class="tabs exn-kind" role="radiogroup" aria-label="Type">
+            <label><input type="radio" name="kind" value="strength" checked><span>Strength</span><small>Weight and reps</small></label>
+            <label><input type="radio" name="kind" value="cardio"><span>Cardio</span><small>Time and distance</small></label>
+          </div>
+        </fieldset>
+        <fieldset class="exn-set">
           <legend>Body group</legend>
           <div class="exn-groups" id="exn-groups"></div>
         </fieldset>

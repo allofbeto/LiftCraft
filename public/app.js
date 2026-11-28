@@ -873,7 +873,35 @@ const fmtGap = (s) =>
   s >= 3600 ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
 const fmtWeightNum = (w) => String(Number(w.toFixed(2)));
 const setReps = (s) => (s.reps === null ? `L ${s.repsLeft} / R ${s.repsRight}` : String(s.reps));
-const setText = (s) => `${s.weight === null ? "Bodyweight" : `${fmtWeightNum(s.weight)} ${s.unit}`} × ${setReps(s)}`;
+const isCardioSet = (s) => s.durationSec != null;
+const setText = (s) =>
+  isCardioSet(s)
+    ? [fmtCardioTime(s.durationSec), s.distance ? `${fmtWeightNum(s.distance)} ${s.distanceUnit}` : "", cardioPace(s)].filter(Boolean).join(" \u00b7 ")
+    : `${s.weight === null ? "Bodyweight" : `${fmtWeightNum(s.weight)} ${s.unit}`} × ${setReps(s)}`;
+
+/* ---------- cardio: time and distance ---------- */
+
+// 1925 -> "32:05", 4500 -> "1:15:00".
+function fmtCardioTime(sec) {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor(sec / 60) % 60;
+  const s = Math.round(sec % 60);
+  return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}
+// Minutes per mile or km: "9:41 /mi". Null without a distance.
+const cardioPace = (s) => (s.distance ? `${fmtCardioTime(Math.round(s.durationSec / s.distance))} /${s.distanceUnit}` : "");
+// What someone types for time: "32" or "32.5" minutes, "32:15", or "1:05:00". Seconds, or null.
+function parseDuration(text) {
+  const v = String(text).trim();
+  if (!v) return null;
+  if (/^\d+(\.\d+)?$/.test(v)) return Math.round(Number(v) * 60);
+  const m = /^(?:(\d+):)?(\d{1,2}):(\d{2})$/.exec(v);
+  if (!m || Number(m[3]) > 59 || (m[1] && Number(m[2]) > 59)) return null;
+  return Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+}
+let distUnit = "mi"; // the distance unit in the log form
+// The newest cardio entry, to ghost its time and distance in the form.
+const lastCardio = (sets) => sets.findLast(isCardioSet) || null;
 const nowStamp = (day) => {
   const d = new Date();
   return `${day}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
@@ -905,6 +933,7 @@ function setsHtml() {
 }
 
 function setEditHtml(s, n) {
+  if (isCardioSet(s)) return cardioEditHtml(s, n);
   const num = (name, value, label, mode = "numeric") =>
     `<label class="set-fld"><span>${label}</span><input name="${name}" type="number" inputmode="${mode}" min="0" step="${mode === "decimal" ? "any" : "1"}" value="${value ?? ""}"></label>`;
   return `
@@ -924,6 +953,80 @@ function setEditHtml(s, n) {
         </div>
       </form>
     </li>`;
+}
+
+function cardioFormHtml() {
+  const last = lastCardio(detail.sets);
+  if (last?.distanceUnit) distUnit = last.distanceUnit;
+  return `<div class="log-row">
+      <div class="fld"><div class="lbl">Time</div>
+        <input class="big" name="duration" inputmode="decimal" autocomplete="off" aria-label="Time, in minutes or minutes:seconds"
+          placeholder="${last ? fmtCardioTime(last.durationSec) : "0:00"}"></div>
+      <div class="fld"><div class="lbl">Distance (<button type="button" class="unit-btn" data-act="toggle-dist-unit">${distUnit}</button>)</div>
+        <input class="big" name="distance" type="number" inputmode="decimal" min="0" step="any" aria-label="Distance (optional)"
+          placeholder="${last?.distance ? fmtWeightNum(last.distance) : "0.0"}"></div>
+      <button class="save-btn" type="submit" aria-label="Save">${SAVE_ICON}</button>
+    </div>
+    <p class="form-hint muted">Minutes (like 32) or minutes:seconds (32:15). Distance is optional.</p>`;
+}
+
+function cardioEditHtml(s, n) {
+  return `
+    <li class="set-row editing">
+      <form class="set-edit" data-id="${s.id}" data-dist-unit="${s.distanceUnit || distUnit}" novalidate>
+        <span class="set-n">${n}</span>
+        <div class="set-fields">
+          <label class="set-fld"><span>Time</span><input name="duration" inputmode="decimal" autocomplete="off" value="${fmtCardioTime(s.durationSec)}"></label>
+          <label class="set-fld"><span>Distance (<button type="button" class="unit-btn" data-act="set-edit-dist-unit">${s.distanceUnit || distUnit}</button>)</span>
+            <input name="distance" type="number" inputmode="decimal" min="0" step="any" value="${s.distance ?? ""}" placeholder="Optional"></label>
+        </div>
+        <p class="error" role="alert"></p>
+        <div class="set-edit-actions">
+          <button type="button" class="link set-delete" data-act="delete-set" data-id="${s.id}">Delete</button>
+          <button type="button" class="ghost" data-act="cancel-set-edit">Cancel</button>
+          <button type="submit" class="primary">Save</button>
+        </div>
+      </form>
+    </li>`;
+}
+
+// Reads a cardio entry from a form: { durationSec, distance, distanceUnit } or { error }.
+function readCardio(form, unitOfDistance) {
+  const durationSec = parseDuration(form.elements.duration.value);
+  if (!durationSec) return { error: "Enter the time, like 32 or 32:15." };
+  const d = form.elements.distance.value.trim();
+  if (d && !(Number(d) > 0)) return { error: "Enter a distance above 0, or leave it empty." };
+  return { durationSec, distance: d ? Number(d) : "", distanceUnit: unitOfDistance };
+}
+
+// Saves a cardio entry from the log form.
+async function commitCardio() {
+  if (committing) return;
+  const form = $("#log-form");
+  const err = form.querySelector(".error");
+  err.textContent = "";
+  const c = readCardio(form, distUnit);
+  if (c.error) return void (err.textContent = c.error);
+  committing = true;
+  const today = localKey(new Date());
+  const firstToday = selDay === today && !exercises.some((x) => x.lastDay === today);
+  const exerciseId = detail.exercise.id;
+  try {
+    const { set } = await api(`exercises/${exerciseId}/sets`, { body: { day: selDay, loggedAt: nowStamp(selDay), ...c } });
+    if (detail?.exercise.id !== exerciseId) return;
+    detail.sets.push(set);
+    sortSets();
+    syncCounts();
+    drawExercise();
+    $(".sets-list .set-row")?.classList.add("just-logged");
+    $(".save-btn")?.classList.add("logged");
+    burstFrom($(".save-btn"));
+    if (firstToday) blazeAfterFirstSetToday();
+  } catch (ex) {
+    err.textContent = ex.message;
+  } finally {
+    committing = false;
+  }
 }
 
 // Redraws just the sets, leaving the form and notes (and anything being typed) alone.
@@ -1077,7 +1180,7 @@ function drawExercise() {
       right: `<button class="icon-btn" data-act="exercise-guide" aria-label="How to do it" title="How to do it">${INFO_ICON}</button>
               <button class="icon-btn" data-go="#/exercise/${x.id}/stats" aria-label="Stats" title="Stats">${CHART_ICON}</button>
               <button class="icon-btn" data-act="open-sudoku" aria-label="Brain break" title="Brain break">${BRAIN_ICON}</button>
-              <button class="icon-btn${x.split ? " on" : ""}" data-act="toggle-split" aria-pressed="${x.split ? "true" : "false"}" aria-label="${x.split ? "Stop logging left and right separately" : "Split into left and right"}" title="Left / right split">${SPLIT_ICON}</button>
+              ${x.kind === "cardio" ? "" : `<button class="icon-btn${x.split ? " on" : ""}" data-act="toggle-split" aria-pressed="${x.split ? "true" : "false"}" aria-label="${x.split ? "Stop logging left and right separately" : "Split into left and right"}" title="Left / right split">${SPLIT_ICON}</button>`}
               <button class="icon-btn" data-act="toggle-details" aria-label="Edit details" title="Edit details">${EDIT_ICON}</button>
               <button class="icon-btn danger" data-act="delete-exercise" aria-label="Delete exercise" title="Delete">${TRASH_ICON}</button>`,
     })}
@@ -1094,6 +1197,12 @@ function drawExercise() {
      </div>
      <div class="exd-scroll"><div class="panel details">
       <label>Name <input data-f="exname" value="${esc(x.name)}" maxlength="80"></label>
+      <label>Type
+        <select data-f="kind">
+          <option value="strength"${x.kind !== "cardio" ? " selected" : ""}>Strength: weight and reps</option>
+          <option value="cardio"${x.kind === "cardio" ? " selected" : ""}>Cardio: time and distance</option>
+        </select>
+      </label>
       <div class="row">
         <label>Equipment <input data-f="equipment" value="${esc(x.equipment)}" maxlength="80" placeholder="Barbell"></label>
         <label>Muscle <input data-f="muscle" value="${esc(x.muscle)}" maxlength="80" placeholder="Triceps"></label>
@@ -1131,7 +1240,7 @@ function drawExercise() {
     <section class="panel">
       <h2 class="day-title">${fmtDay(keyToDate(selDay))}</h2>
       <form id="log-form" novalidate>
-        <div class="log-row">
+        ${x.kind === "cardio" ? cardioFormHtml() : `<div class="log-row">
           <div class="fld"><div class="lbl">Weight (<button type="button" class="unit-btn" data-act="toggle-unit">${unitLabel}</button>)</div>
             <input class="big" name="weight" type="number" inputmode="decimal" min="0" step="any" aria-label="Weight" placeholder="${esc(lastWeight)}"></div>
           ${x.split
@@ -1142,7 +1251,7 @@ function drawExercise() {
             : `<div class="fld"><div class="lbl">Reps</div>
                  <input class="big" name="reps" type="number" inputmode="numeric" min="0" step="1" aria-label="Reps" placeholder="0"></div>`}
           <button class="save-btn" type="submit" aria-label="Save set">${SAVE_ICON}</button>
-        </div>
+        </div>`}
         <p class="error" role="alert"></p>
       </form>
       <div id="sets-box" class="sets-box">${setsHtml()}</div>
@@ -1347,6 +1456,13 @@ app.addEventListener("change", (e) => {
   // `change` on an input only fires when its value was modified since focus,
   // so this is exactly "reps box touched, then clicked/tabbed out" → log it.
   if (e.target.name === "reps" || e.target.name === "repsR") return commitSet(false);
+  if (e.target.dataset.f === "kind") {
+    detail.exercise.kind = e.target.value;
+    const row = exercises.find((x) => x.id === detail.exercise.id);
+    if (row) row.kind = e.target.value;
+    saveExercise();
+    return drawExercise(); // the log form changes to match
+  }
   if (["bodyGroup", "intensity"].includes(e.target.dataset.f)) {
     const x = detail.exercise;
     x[e.target.dataset.f] = e.target.value;
@@ -1471,7 +1587,8 @@ app.addEventListener("submit", (e) => {
   }
   if (e.target.id !== "log-form") return;
   e.preventDefault();
-  commitSet(true);
+  if (detail.exercise.kind === "cardio") commitCardio();
+  else commitSet(true);
 });
 
 // Keeps detail.sets oldest first: by day, then time (unknown times first), then id.
@@ -1483,6 +1600,11 @@ async function saveSetEdit(form) {
   const err = form.querySelector(".error");
   const btn = form.querySelector('button[type="submit"]');
   const f = form.elements;
+  if (f.duration) {
+    const c = readCardio(form, form.dataset.distUnit);
+    if (c.error) return void (err.textContent = c.error);
+    return putSetEdit(form, c, err, btn);
+  }
   const whole = (v) => /^\d+$/.test(v.trim());
   const reps = f.reps ? [f.reps.value] : [f.repsLeft.value, f.repsRight.value];
   if (!reps.every(whole)) return void (err.textContent = "Reps must be whole numbers.");
@@ -1491,6 +1613,10 @@ async function saveSetEdit(form) {
     unit: form.dataset.unit,
     ...(f.reps ? { reps: Number(f.reps.value) } : { repsLeft: Number(f.repsLeft.value), repsRight: Number(f.repsRight.value) }),
   };
+  return putSetEdit(form, body, err, btn);
+}
+
+async function putSetEdit(form, body, err, btn) {
   err.textContent = "";
   btn.disabled = true;
   try {
@@ -1554,7 +1680,9 @@ const actions = {
       action: "Undo",
       onAction: async () => {
         const { set: back } = await api(`exercises/${exerciseId}/sets`, {
-          body: { day: set.day, loggedAt: set.loggedAt, weight: set.weight ?? "", unit: set.unit, ...(set.reps === null ? { repsLeft: set.repsLeft, repsRight: set.repsRight } : { reps: set.reps }) },
+          body: isCardioSet(set)
+            ? { day: set.day, loggedAt: set.loggedAt, durationSec: set.durationSec, distance: set.distance ?? "", distanceUnit: set.distanceUnit }
+            : { day: set.day, loggedAt: set.loggedAt, weight: set.weight ?? "", unit: set.unit, ...(set.reps === null ? { repsLeft: set.repsLeft, repsRight: set.repsRight } : { reps: set.reps }) },
         });
         if (detail?.exercise.id !== exerciseId) return;
         detail.sets.push(back);
@@ -1665,6 +1793,15 @@ const actions = {
     calMonth = startOfMonth(now);
     exerciseMotion = "day";
     drawExercise();
+  },
+  "toggle-dist-unit"(d, btn) {
+    distUnit = distUnit === "mi" ? "km" : "mi";
+    btn.textContent = distUnit;
+  },
+  "set-edit-dist-unit"(d, btn) {
+    const form = btn.closest(".set-edit");
+    form.dataset.distUnit = form.dataset.distUnit === "mi" ? "km" : "mi";
+    btn.textContent = form.dataset.distUnit;
   },
   "toggle-unit"(d, btn) {
     unit = unit === "lb" ? "kg" : "lb";
@@ -3430,6 +3567,7 @@ function createTypedExercise() {
   const name = $("#exl-q").value.trim();
   const like = name && exlCatalog[0];
   $("#exn-name").value = name;
+  for (const r of document.querySelectorAll('#exl-new input[name="kind"]')) r.checked = r.value === (like?.kind || "strength");
   $("#exn-groups").innerHTML = BODY_GROUPS.map((g) =>
     `<label class="exn-chip"><input type="radio" name="bodyGroup" value="${g}"${like?.bodyGroup === g ? " checked" : ""}><span>${g}</span></label>`).join("");
   $("#exn-levels").innerHTML = INTENSITIES.map(([v, about], i) =>
@@ -3442,6 +3580,14 @@ function createTypedExercise() {
   showExerciseForm(true);
   if (!name) $("#exn-name").focus(); // with a name already, leave the keyboard down so the choices show
 }
+
+// Picking Cardio fills in what most cardio is (full body, moderate), if nothing's picked yet.
+document.addEventListener("change", (e) => {
+  if (e.target.name !== "kind" || e.target.value !== "cardio" || !e.target.closest("#exl-new")) return;
+  const form = $("#exl-new");
+  if (!form.bodyGroup.value) form.querySelector('input[name="bodyGroup"][value="Full body"]')?.click();
+  if (!form.intensity.value) form.querySelector('input[name="intensity"][value="Moderate"]')?.click();
+});
 
 // The new exercise's muscle chips follow the body group picked above them.
 function drawNewMuscles(group, start) {
@@ -3470,7 +3616,7 @@ async function saveNewExercise(e) {
   }
   $("#exn-save").disabled = true;
   const muscles = [...form.querySelectorAll('input[name="exn-muscle"]:checked')].map((el) => el.value).join(",");
-  await addExercise({ name, bodyGroup, intensity, muscles });
+  await addExercise({ name, bodyGroup, intensity, muscles, kind: form.kind.value });
   $("#exn-save").disabled = false;
 }
 

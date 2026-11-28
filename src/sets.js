@@ -20,6 +20,9 @@ export const setRow = (s) => ({
   reps: s.reps,
   repsLeft: s.reps_left,
   repsRight: s.reps_right,
+  durationSec: s.duration_sec, // cardio
+  distance: s.distance,
+  distanceUnit: s.distance_unit,
 });
 
 const wholeReps = (v) => {
@@ -27,8 +30,30 @@ const wholeReps = (v) => {
   return v !== "" && v != null && Number.isInteger(n) && n >= 0 && n <= 10000 ? n : null;
 };
 
-// Validates a set from the app. Split sets send repsLeft and repsRight instead of reps.
+const DISTANCE_UNITS = ["mi", "km"];
+
+// A cardio entry: durationSec (required) and, optionally, distance with distanceUnit.
+function parseCardio(body) {
+  const durationSec = Number(body.durationSec);
+  if (!Number.isInteger(durationSec) || durationSec < 1 || durationSec > 24 * 3600) return { error: "Enter how long it took." };
+  const hasDistance = body.distance !== "" && body.distance != null;
+  const distance = hasDistance ? Number(body.distance) : null;
+  if (hasDistance && (!Number.isFinite(distance) || distance <= 0 || distance > 1000)) return { error: "Enter a valid distance." };
+  if (hasDistance && !DISTANCE_UNITS.includes(body.distanceUnit)) return { error: "Choose miles or kilometers." };
+  return { durationSec, distance, distanceUnit: hasDistance ? body.distanceUnit : null };
+}
+
+// Validates a set from the app. Split sets send repsLeft and repsRight instead of reps;
+// cardio sends durationSec (and maybe a distance) instead of weight and reps.
 export function parseSetBody(body, { needDay = true } = {}) {
+  if (body.durationSec != null) {
+    const c = parseCardio(body);
+    if (c.error) return c;
+    if (needDay && !DAY_RE.test(body.day || "")) return { error: "Enter a valid day." };
+    const loggedAt = body.loggedAt == null ? null : String(body.loggedAt);
+    if (loggedAt !== null && (!TIME_RE.test(loggedAt) || (body.day && !loggedAt.startsWith(body.day)))) return { error: "Enter a valid time." };
+    return { weight: null, unit: "lb", reps: null, repsLeft: null, repsRight: null, ...c, day: body.day, loggedAt };
+  }
   const weight = body.weight === "" || body.weight == null ? null : Number(body.weight);
   if (weight !== null && (!Number.isFinite(weight) || weight < 0 || weight > 100000)) return { error: "Enter a valid weight." };
   if (!UNITS.includes(body.unit)) return { error: "Choose lb or kg." };
@@ -44,7 +69,7 @@ export function parseSetBody(body, { needDay = true } = {}) {
   if (loggedAt !== null && (!TIME_RE.test(loggedAt) || (body.day && !loggedAt.startsWith(body.day)))) {
     return { error: "Enter a valid time." };
   }
-  return { weight, unit: body.unit, reps, repsLeft, repsRight, day: body.day, loggedAt };
+  return { weight, unit: body.unit, reps, repsLeft, repsRight, durationSec: null, distance: null, distanceUnit: null, day: body.day, loggedAt };
 }
 
 /* ---------- moving set lines out of notes ---------- */
@@ -134,23 +159,26 @@ export async function createSet(env, user, exerciseId, body) {
   const v = parseSetBody(body);
   if (v.error) return json({ error: v.error }, 400);
   const row = await env.DB.prepare(
-    `INSERT INTO sets (user_id, exercise_id, day, logged_at, weight, unit, reps, reps_left, reps_right, created_at)
-     SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ? FROM exercises WHERE id = ? AND user_id = ? RETURNING *`,
+    `INSERT INTO sets (user_id, exercise_id, day, logged_at, weight, unit, reps, reps_left, reps_right,
+                       duration_sec, distance, distance_unit, created_at)
+     SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM exercises WHERE id = ? AND user_id = ? RETURNING *`,
   )
-    .bind(user.id, v.day, v.loggedAt, v.weight, v.unit, v.reps, v.repsLeft, v.repsRight, Date.now(), exerciseId, user.id)
+    .bind(user.id, v.day, v.loggedAt, v.weight, v.unit, v.reps, v.repsLeft, v.repsRight,
+      v.durationSec, v.distance, v.distanceUnit, Date.now(), exerciseId, user.id)
     .first();
   return row ? json({ set: setRow(row) }, 201) : json({ error: "Not found." }, 404);
 }
 
-// PUT /api/sets/:id: change weight, unit or reps. The day and time stay as logged.
+// PUT /api/sets/:id: change weight, unit and reps, or time and distance. The day and time stay as logged.
 export async function updateSet(env, user, id, body) {
   const v = parseSetBody(body, { needDay: false });
   if (v.error) return json({ error: v.error }, 400);
   const row = await env.DB.prepare(
-    `UPDATE sets SET weight = ?, unit = ?, reps = ?, reps_left = ?, reps_right = ?, updated_at = ?
+    `UPDATE sets SET weight = ?, unit = ?, reps = ?, reps_left = ?, reps_right = ?,
+                     duration_sec = ?, distance = ?, distance_unit = ?, updated_at = ?
      WHERE id = ? AND user_id = ? RETURNING *`,
   )
-    .bind(v.weight, v.unit, v.reps, v.repsLeft, v.repsRight, Date.now(), id, user.id)
+    .bind(v.weight, v.unit, v.reps, v.repsLeft, v.repsRight, v.durationSec, v.distance, v.distanceUnit, Date.now(), id, user.id)
     .first();
   return row ? json({ set: setRow(row) }) : json({ error: "Not found." }, 404);
 }
