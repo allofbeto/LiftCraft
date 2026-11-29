@@ -2276,3 +2276,27 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
 .nu-tip p { margin:0; font-size:14px; line-height:1.4; }
 .nu-tip b { display:block; font-size:12px; font-weight:900; letter-spacing:.06em; text-transform:uppercase; color:var(--sizzle); }
 @media (prefers-reduced-motion: reduce) { .nu-hero-art, .nu-track i, .nu-donut, .nu-bar span { animation:none; } }
+
+/* ---------- Home's host: the squad takes turns ---------- */
+.duo-host { position:relative; flex:none; display:grid; justify-items:center; padding:0; border:0; background:none; color:var(--text); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.duo-host-art { display:block; }
+.duo-host .duo-hero-art { margin:-12px -4px -6px 0; }
+.duo-host.swap .duo-host-art { animation:host-hop 560ms var(--ease-spring); }
+.duo-host.swap .duo-host-say { animation:host-say 560ms var(--ease); }
+@keyframes host-hop { 0% { transform:none; } 30% { transform:translateY(10px) scale(.7, .6); opacity:0; } 31% { transform:translateY(-14px) scale(.8); } 70% { transform:translateY(-4px) scale(1.05); opacity:1; } 100% { transform:none; } }
+@keyframes host-say { 30% { opacity:0; transform:translateY(4px); } 100% { opacity:1; transform:none; } }
+.duo-host-say { position:relative; z-index:1; max-width:150px; margin-top:2px; padding:6px 10px; border-radius:14px; border:2px solid var(--line); background:var(--card);
+  font-size:12px; font-weight:700; line-height:1.25; text-align:center; box-shadow:0 3px 0 var(--line); }
+.duo-host-say::before { content:""; position:absolute; top:-7px; left:50%; width:10px; height:10px; translate:-50% 0; rotate:45deg; background:var(--card); border-left:2px solid var(--line); border-top:2px solid var(--line); }
+.duo-host-say b { display:block; font-size:10px; font-weight:900; letter-spacing:.08em; text-transform:uppercase; }
+.duo-host[data-who="torch"] .duo-host-say b { color:var(--torch); } .duo-host[data-who="spark"] .duo-host-say b { color:var(--spark); }
+.duo-host[data-who="ember"] .duo-host-say b { color:var(--ember); } .duo-host[data-who="sizzle"] .duo-host-say b { color:var(--sizzle); }
+.duo-host[data-who="blaze"] .duo-host-say b { color:var(--blaze); }
+.duo-host[data-who="torch"] .duo-host-say { border-color:color-mix(in srgb, var(--torch) 50%, var(--line)); }
+.duo-host[data-who="spark"] .duo-host-say { border-color:color-mix(in srgb, var(--spark) 50%, var(--line)); }
+.duo-host[data-who="ember"] .duo-host-say { border-color:color-mix(in srgb, var(--ember) 50%, var(--line)); }
+.duo-host[data-who="sizzle"] .duo-host-say { border-color:color-mix(in srgb, var(--sizzle) 50%, var(--line)); }
+.duo-host[data-who="blaze"] .duo-host-say { border-color:color-mix(in srgb, var(--blaze) 50%, var(--line)); }
+.duo-host:active .duo-host-art { transform:scale(.94); }
+@media (prefers-reduced-motion: reduce) { .duo-host.swap .duo-host-art, .duo-host.swap .duo-host-say { animation:none; } }
+.duo-host-say { width:150px; min-height:60px; display:grid; align-content:center; }

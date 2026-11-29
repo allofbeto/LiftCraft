@@ -401,6 +401,56 @@ function idleSprite(who, { small = false, cls = "" } = {}) {
     style="--idle:url(/squad/idle-${who}${small ? "-sm" : ""}.webp); aspect-ratio:${w} / ${h}; animation-delay:-${(offset / 24) * 2.4}s"></span>`;
 }
 
+/* ---------- Home's host: the whole squad takes turns ---------- */
+// Today's member starts, then every few seconds the next one hops in with a line of their own.
+// Tap to skip ahead. Only the one showing (and the next, preloaded) is downloaded.
+const HOST_ORDER = ["torch", "spark", "ember", "sizzle", "blaze"];
+const HOST_LINES = {
+  torch: ["Let's lift something heavy!", "Strength is built one rep at a time.", "Beat last time by one rep."],
+  spark: ["Ten minutes of cardio counts!", "Let's get that heart pumping.", "A quick walk still counts!"],
+  ember: ["Brain break between sets?", "A sharp mind lifts better.", "Rest, breathe, puzzle."],
+  sizzle: ["Hit your protein today!", "Water first, then coffee.", "Fuel up, champ!"],
+  blaze: ["Show up. That's the secret.", "Consistency beats intensity.", "Stick to the plan today."],
+};
+const hostLine = (who) => {
+  const lines = HOST_LINES[who];
+  return lines[Math.floor(Date.now() / 6e4) % lines.length]; // a different line each minute or so
+};
+let hostTimer = null;
+let hostAt = null;
+function showHost(who) {
+  const btn = $(".duo-host");
+  if (!btn) return stopHostCycle();
+  hostAt = who;
+  btn.classList.remove("swap");
+  void btn.offsetWidth; // replay the hop
+  btn.classList.add("swap");
+  setTimeout(() => {
+    if (!btn.isConnected) return;
+    btn.querySelector(".duo-host-art").innerHTML = idleSprite(who, { cls: "duo-hero-art" });
+    btn.querySelector(".duo-host-say").innerHTML = `<b>${IDLE_NAMES[who]}</b>${esc(hostLine(who))}`;
+    btn.dataset.who = who;
+  }, 180);
+  const next = HOST_ORDER[(HOST_ORDER.indexOf(who) + 1) % HOST_ORDER.length];
+  new Image().src = `/squad/idle-${next}.webp`; // ready for its turn
+}
+function startHostCycle(first) {
+  stopHostCycle();
+  hostAt = first;
+  const btn = $(".duo-host");
+  if (btn) btn.dataset.who = first;
+  new Image().src = `/squad/idle-${HOST_ORDER[(HOST_ORDER.indexOf(first) + 1) % HOST_ORDER.length]}.webp`;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return; // tap to change instead
+  hostTimer = setInterval(() => {
+    if (document.hidden) return;
+    showHost(HOST_ORDER[(HOST_ORDER.indexOf(hostAt) + 1) % HOST_ORDER.length]);
+  }, 6500);
+}
+function stopHostCycle() {
+  clearInterval(hostTimer);
+  hostTimer = null;
+}
+
 // Home (styles under "Duo look" in style.css).
 function renderHome() {
   const hour = new Date().getHours();
@@ -432,7 +482,10 @@ function renderHome() {
         <h1>${esc(user.firstName)}!</h1>
         <p>${esc(line)}</p>
       </div>
-      ${idleSprite(host, { cls: "duo-hero-art" })}
+      <button type="button" class="duo-host" data-act="next-host" aria-label="Next squad member">
+        <span class="duo-host-art">${idleSprite(host, { cls: "duo-hero-art" })}</span>
+        <span class="duo-host-say" aria-live="polite"><b>${IDLE_NAMES[host]}</b>${esc(hostLine(host))}</span>
+      </button>
     </section>
     ${homeFirstButtonHtml(last)}
     ${homeTodayHtml()}
@@ -454,6 +507,7 @@ function renderHome() {
     ${recent.length
       ? `<div class="duo-list">${recent.slice(0, 4).map(duoRow).join("")}</div>`
       : `<div class="duo-empty"><img src="/squad/torch-confused.webp" width="120" height="120" alt=""><p>No workouts yet. Add an exercise and log a set, and it shows up here.</p></div>`}`;
+  startHostCycle(host);
   loadCardioWeek(); // Spark's weekly cardio card
   loadProgress().then((p) => {
     if (current?.view || !$("#home-kpis")) return; // left Home meanwhile
@@ -2202,6 +2256,12 @@ const actions = {
       b.classList.toggle("active", on);
       b.setAttribute("aria-checked", on);
     }
+  },
+  "next-host"() {
+    // Tap: the next one hops in now, and the timer starts over from them.
+    const next = HOST_ORDER[(HOST_ORDER.indexOf(hostAt) + 1) % HOST_ORDER.length];
+    showHost(next);
+    startHostCycle(next);
   },
   "open-sudoku"() {
     openSudoku();
