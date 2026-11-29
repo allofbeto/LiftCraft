@@ -2583,3 +2583,4 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
   margin:4px -18px -18px; padding:12px 18px 18px; background:linear-gradient(180deg, transparent, var(--card) 22%); }
 .rest-card.fin .fin-actions .big { display:inline-flex; align-items:center; justify-content:center; gap:8px; }
 .fin-hero .fin-date { justify-self:start; margin-top:2px; }
+.fin-blaze { animation:none; } /* Blaze stands still on the summary */
