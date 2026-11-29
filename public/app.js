@@ -3021,17 +3021,24 @@ function sudokuSolved() {
   const grid = $("#sudoku-grid");
   grid.querySelectorAll("button").forEach((el) => (el.disabled = true));
   sudokuSel = null;
+  // The whole grid lights up: a rainbow wave from the top-left corner, each digit hopping as it
+  // passes, a glowing frame, and a "Solved!" badge with the points.
+  grid.querySelectorAll(".scell").forEach((c, i) => c.style.setProperty("--i", ((i / S_N) | 0) + (i % S_N)));
+  grid.style.setProperty("--wave", `${(2 * S_N - 2) * (S_N === 9 ? 45 : 90)}ms`);
   grid.classList.add("solved");
-  burstFrom(grid);
-  setTimeout(() => burstFrom(grid), 180);
+  grid.insertAdjacentHTML("beforeend", `<div class="sudoku-win" aria-hidden="true"><b>Solved!</b><span>+${points}${newBest ? " · New top score!" : ""}</span></div>`);
+  try { navigator.vibrate?.([40, 60, 40, 60, 120]); } catch { /* no vibration */ }
+  const r = grid.getBoundingClientRect();
+  [[0, 0], [1, 0], [0.5, 0.5], [0, 1], [1, 1]].forEach(([x, y], k) => setTimeout(() => flameBurst(r.left + r.width * x, r.top + r.height * y), 120 + k * 150));
   setTimeout(() => {
+    grid.querySelector(".sudoku-win")?.remove();
     grid.classList.remove("solved");
     sudoku = sudokuNew();
     sudokuSave();
     drawSudoku();
     animateIn(grid);
     sudokuStatus("New puzzle ready.");
-  }, 1300);
+  }, 2600);
 }
 
 $("#sudoku-grid").addEventListener("click", onSudokuCell);

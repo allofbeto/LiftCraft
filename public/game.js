@@ -37,7 +37,8 @@ const GAME_PATHS = /^(exercises\/\d+\/sets|sets\/|meals|water|puzzles|coach\/pla
 
 function celebrateGame(prev, g) {
   if (g.level > g.levelSeen) {
-    squadBig({ moment: "blaze/level", title: `Level ${g.level}!`, vars: { title: g.title } });
+    // A first visit to the game starts at level 1 with nothing to celebrate; anything above is earned.
+    if (g.levelSeen > 0) celebrateLevelUp(g.levelSeen, g);
     api("game/seen", { body: { level: g.level } }).catch(() => {});
     g.levelSeen = g.level;
   }
@@ -46,6 +47,57 @@ function celebrateGame(prev, g) {
   if (before != null && before < t.quests.length && t.done === t.quests.length) {
     squadBig({ moment: "torch/quests", title: "Daily quests done!", value: "+50 XP" });
   }
+}
+
+/* ---------- level up: the whole screen celebrates ---------- */
+// Rays turning behind a giant level number that counts up and lands, "LEVEL UP!" stamping in,
+// the new title (a gold banner when it's a new rank), the squad jumping along the bottom, flame
+// bursts around the screen and the XP bar filling for the next level. Tap Let's go to carry on.
+
+const SQUAD_CHEERS = ["torch", "spark", "blaze", "ember", "sizzle"];
+function celebrateLevelUp(from, g) {
+  const motion = motionOK();
+  const newRank = Math.floor((from - 1) / 10) !== Math.floor((g.level - 1) / 10);
+  let dlg = $("#levelup");
+  if (!dlg) {
+    dlg = document.createElement("dialog");
+    dlg.id = "levelup";
+    dlg.className = "levelup";
+    dlg.setAttribute("aria-label", "Level up");
+    document.body.append(dlg);
+    dlg.addEventListener("click", (e) => { if (e.target.closest("[data-lvl-close]")) dlg.close(); });
+  }
+  dlg.innerHTML = `
+    <div class="lu-rays" aria-hidden="true"></div>
+    <div class="lu-glow" aria-hidden="true"></div>
+    <div class="lu-body">
+      <p class="lu-stamp">Level up!</p>
+      <div class="lu-num" aria-live="polite"><span class="lu-lvl">Level</span><b id="lu-n">${motion ? from : g.level}</b></div>
+      <p class="lu-title${newRank ? " rank" : ""}">${newRank ? "New rank: " : ""}${esc(g.title)}</p>
+      <div class="lu-bar" aria-hidden="true"><i style="--w:${Math.round((g.into / g.need) * 100)}%"></i></div>
+      <p class="lu-next">${g.need - g.into} XP to Level ${g.level + 1}</p>
+      <div class="lu-squad" aria-hidden="true">${SQUAD_CHEERS.map((w, i) => `<span style="--i:${i}">${idleSprite(w, { small: true })}</span>`).join("")}</div>
+      <p class="lu-line">${esc(squadLine("blaze/level", { title: g.title }) || "Another level. Keep climbing!")}</p>
+      <button type="button" class="primary lu-go" data-lvl-close>Let's go!</button>
+    </div>`;
+  dlg.showModal();
+  try { navigator.vibrate?.([60, 40, 60, 40, 160]); } catch { /* no vibration */ }
+  if (!motion) return;
+  // Count up to the new level, then land it.
+  const n = $("#lu-n");
+  const steps = g.level - from;
+  let k = 0;
+  const tick = setInterval(() => {
+    k++;
+    n.textContent = from + k;
+    if (k >= steps) {
+      clearInterval(tick);
+      n.parentElement.classList.add("landed");
+      // Bursts from around the screen.
+      const spots = [[0.5, 0.36], [0.18, 0.22], [0.82, 0.24], [0.25, 0.62], [0.75, 0.6], [0.5, 0.12]];
+      spots.forEach(([x, y], i) => setTimeout(() => dlg.open && flameBurst(innerWidth * x, innerHeight * y), i * 160));
+    }
+  }, Math.max(90, 700 / Math.max(1, steps)));
 }
 
 /* ---------- Home ---------- */
