@@ -834,13 +834,14 @@ function unassignedHtml(data) {
     .map((x) => `<button class="link" data-go="#/exercise/${x.id}">${esc(x.name)}</button>`).join(", ")}. Set it with ✏️ on the exercise.</p>`;
 }
 
-// Progress has three sections: Exercise (numbers, body focus, recent training, brain breaks),
-// Body (weight and body fat with their goals) and Nutrition (the plan and daily calorie and macro targets).
-const PROGRESS_SECTIONS = ["exercise", "body", "nutrition"];
+// Progress has four sections: Trophies (the medal case and the squad), Workouts (numbers, body
+// focus, recent training, brain breaks), Body (weight and body fat with their goals) and Nutrition
+// (the plan and daily calorie and macro targets).
+const PROGRESS_SECTIONS = ["trophies", "workouts", "body", "nutrition"];
 
 function progressTabs(section) {
-  const tab = (id, label) => `<button role="tab" aria-selected="${id === section}" class="${id === section ? "active" : ""}" data-go="#/progress${id === "exercise" ? "" : `/${id}`}">${label}</button>`;
-  return `<div class="pg-tabs" role="tablist" aria-label="Progress sections">${tab("exercise", "Exercise")}${tab("body", "Body")}${tab("nutrition", "Nutrition")}</div>`;
+  const tab = (id, label) => `<button role="tab" aria-selected="${id === section}" class="${id === section ? "active" : ""}" data-go="#/progress${id === "trophies" ? "" : `/${id}`}">${label}</button>`;
+  return `<div class="pg-tabs four" role="tablist" aria-label="Progress sections">${tab("trophies", "Trophies")}${tab("workouts", "Workouts")}${tab("body", "Body")}${tab("nutrition", "Nutrition")}</div>`;
 }
 
 async function renderProgress() {
@@ -851,18 +852,20 @@ async function renderProgress() {
     ${progressTabs(section)}
     ${section === "nutrition" ? bodyBox("nutrition", `<span class="skel skel-panel"></span><span class="skel skel-stat"></span>`)
       : section === "body" ? bodyBox("body", `<div class="stats">${`<span class="skel skel-stat"></span>`.repeat(2)}</div><span class="skel skel-panel"></span>`)
-      : `${trophyCaseHtml()}
+      : section === "trophies" ? `${trophyCaseHtml()}
          <button class="sq-card" data-go="#/squad"><span class="sq-card-art">${idleSprite("spark", { small: true })}${idleSprite("torch", { small: true })}</span>
-           <span><b>Your squad</b><small>Add friends with a code, see their workouts and medals</small></span><span class="item-chev">${CHEVRON}</span></button>
-         <div class="pf-kpis pf-kpis-card" id="pf-kpis">${`<span class="skel pf-kpi-skel"></span>`.repeat(4)}</div>
+           <span><b>Your squad</b><small>Add friends with a code, see their workouts and medals</small></span><span class="item-chev">${CHEVRON}</span></button>`
+      : `<div class="pf-kpis pf-kpis-card" id="pf-kpis">${`<span class="skel pf-kpi-skel"></span>`.repeat(4)}</div>
          <section class="pf-card" id="pf-focus">${focusShellHtml()}</section>
          <div id="pf-activity"></div>`}`;
-  if (section !== "exercise") return loadBody();
-  loadTrophies().then(() => {
-    if (current?.view === "progress" && $("#trophy-case")) $("#trophy-case").outerHTML = trophyCaseHtml();
-  });
+  if (section === "body" || section === "nutrition") return loadBody();
+  if (section === "trophies") {
+    return void loadTrophies().then(() => {
+      if (current?.view === "progress" && $("#trophy-case")) $("#trophy-case").outerHTML = trophyCaseHtml();
+    });
+  }
   const [progress] = await Promise.all([loadProgress(), loadFocus()]);
-  if (current?.view !== "progress" || current.section !== "exercise" || !$("#pf-kpis")) return; // navigated away while loading
+  if (current?.view !== "progress" || current.section !== "workouts" || !$("#pf-kpis")) return; // navigated away while loading
   $("#pf-kpis").innerHTML = progress.kpis;
   $("#pf-activity").innerHTML = progress.activity;
   animateIn($("#pf-activity"));
@@ -1622,7 +1625,7 @@ function route() {
   const id = Number(rawId);
   const from = current;
   const recipes = view === "meals" && rawId === "recipes";
-  current = { view, id, stats: rawId === "stats" || sub === "stats", recipes, recipe: recipes ? sub || null : null, section: view === "progress" && ["body", "nutrition"].includes(rawId) ? rawId : "exercise" };
+  current = { view, id, stats: rawId === "stats" || sub === "stats", recipes, recipe: recipes ? sub || null : null, section: view === "progress" && ["workouts", "body", "nutrition"].includes(rawId) ? rawId : "trophies" };
   keepExercise = from?.view === "exercise" && view === "exercise" && from.id === id;
   const to = current;
   setActiveTab(view);

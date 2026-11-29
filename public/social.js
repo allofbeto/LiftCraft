@@ -74,15 +74,152 @@ function trophyCaseHtml() {
       const medal = MEDALS[Math.min(t.tier, 5)].toLowerCase() || "locked";
       const prev = t.tier ? t.tiers[t.tier - 1] : 0;
       const pct = t.next ? Math.min(100, ((t.value - prev) / (t.next - prev)) * 100) : 100;
-      return `<div class="trophy ${medal}" title="${esc(t.name)}">
+      return `<button type="button" class="trophy ${medal}" data-medal="${esc(t.id)}" aria-label="${esc(t.tier ? t.label : t.name)}, ${t.tier ? MEDALS[Math.min(t.tier, 5)] : "locked"}. Open to spin it">
         <span class="trophy-medal"><img src="${TROPHY_ART[t.id]}" width="44" height="44" alt=""></span>
         <b>${esc(t.tier ? t.label : t.name)}</b>
         <small>${t.tier ? MEDALS[Math.min(t.tier, 5)] : "Locked"}${t.next ? ` · next ${esc(t.nextLabel)}` : " · maxed!"}</small>
         <span class="trophy-bar"><i style="width:${pct}%"></i></span>
-      </div>`;
+      </button>`;
     }).join("")}</div>
   </section>`;
 }
+
+/* ---------- a medal up close: tap one, it grows, and it spins ---------- */
+// A coin in CSS 3D: a front, a back and a stack of thin layers for the rim. Drag (or swipe) to spin
+// it; let go and it keeps turning, then slows. It arrives with a spin of its own.
+
+let medalSpin = null; // { ry, rx, vy, drag, raf }
+
+function openMedal(id, from) {
+  const t = trophyData?.trophies.find((x) => x.id === id);
+  if (!t) return;
+  const tier = Math.min(t.tier, 5);
+  const medal = MEDALS[tier].toLowerCase() || "locked";
+  const prev = t.tier ? t.tiers[t.tier - 1] : 0;
+  const pct = t.next ? Math.min(100, ((t.value - prev) / (t.next - prev)) * 100) : 100;
+  let dlg = $("#medal-dlg");
+  if (!dlg) {
+    dlg = document.createElement("dialog");
+    dlg.id = "medal-dlg";
+    dlg.className = "medal-dlg";
+    dlg.setAttribute("aria-label", "Medal");
+    document.body.append(dlg);
+    dlg.addEventListener("click", (e) => { if (e.target === dlg || e.target.closest("[data-medal-close]")) dlg.close(); });
+    dlg.addEventListener("close", () => { cancelAnimationFrame(medalSpin?.raf); medalSpin = null; });
+    // Arrow keys spin it too.
+    dlg.addEventListener("keydown", (e) => {
+      if (!medalSpin || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+      medalSpin.intro = false;
+      medalSpin.vy += e.key === "ArrowLeft" ? -12 : 12;
+    });
+  }
+  const rim = Array.from({ length: 14 }, (_, k) => `<i style="--z:${k - 6.5}"></i>`).join("");
+  dlg.innerHTML = `
+    <div class="medal-view ${medal}">
+      <button type="button" class="medal-x" data-medal-close aria-label="Close">✕</button>
+      <div class="coin-stage" aria-hidden="true">
+        <div class="coin">
+          <div class="coin-rim">${rim}</div>
+          <div class="coin-face coin-front">
+            <span class="coin-ring"></span>
+            <img src="${TROPHY_ART[t.id]}" width="150" height="150" alt="">
+            <span class="coin-tier">${t.tier ? MEDALS[tier] : "Locked"}</span>
+            <span class="coin-shine"></span>
+          </div>
+          <div class="coin-face coin-back">
+            <span class="coin-ring"></span>
+            <div class="coin-engrave">
+              <small>TorchRep</small>
+              <b>${esc(t.tier ? t.label : t.name)}</b>
+              <span class="coin-dots">${[1, 2, 3, 4, 5].slice(0, t.tiers.length).map((n) => `<i class="${n <= t.tier ? `on m${n}` : ""}"></i>`).join("")}</span>
+              <small>${t.tier ? `${MEDALS[tier]} medal` : "Not earned yet"}</small>
+            </div>
+            <span class="coin-shine"></span>
+          </div>
+        </div>
+      </div>
+      <p class="medal-hint">Drag to spin it</p>
+      <h2>${esc(t.tier ? t.label : t.name)}</h2>
+      <p class="medal-sub">${t.tier ? `${MEDALS[tier]} · ${esc(t.name)}` : `Locked · ${esc(t.name)}`}</p>
+      <div class="medal-next">
+        <span class="trophy-bar"><i style="width:${pct}%"></i></span>
+        <small>${t.next ? `Next: ${esc(t.nextLabel)}${t.tier < 5 && t.tiers.length > t.tier ? ` for ${MEDALS[Math.min(t.tier + 1, 5)]}` : ""}` : "Maxed out. Legend!"}</small>
+      </div>
+    </div>`;
+  // Grow out of the medal that was tapped.
+  const view = dlg.querySelector(".medal-view");
+  const r = from?.getBoundingClientRect();
+  if (r) {
+    view.style.setProperty("--from-x", `${r.left + r.width / 2 - innerWidth / 2}px`);
+    view.style.setProperty("--from-y", `${r.top + r.height / 2 - innerHeight / 2}px`);
+  }
+  dlg.showModal();
+  startMedalSpin(dlg.querySelector(".coin-stage"), dlg.querySelector(".coin"));
+}
+
+function startMedalSpin(stage, coin) {
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const st = (medalSpin = { ry: reduce ? 0 : -720, rx: 0, vy: 0, drag: false, intro: !reduce, lastX: 0, lastY: 0, lastT: 0, raf: 0 });
+  const draw = () => {
+    coin.style.setProperty("--ry", `${st.ry}deg`);
+    coin.style.setProperty("--rx", `${st.rx}deg`);
+    // The light catches the face as it turns.
+    const a = (((st.ry % 360) + 360) % 360) * (Math.PI / 180);
+    coin.style.setProperty("--shine", `${50 + Math.sin(a) * 60}%`);
+  };
+  const step = () => {
+    if (!st.drag) {
+      if (st.intro) {
+        st.ry += (0 - st.ry) * 0.06; // the arrival spin settles face up
+        if (Math.abs(st.ry) < 0.5) { st.ry = 0; st.intro = false; }
+      } else {
+        st.ry += st.vy;
+        st.vy *= 0.96;
+        if (Math.abs(st.vy) < 0.05) st.vy = 0;
+        st.rx += (0 - st.rx) * 0.08;
+      }
+    }
+    draw();
+    st.raf = requestAnimationFrame(step);
+  };
+  stage.parentElement.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button")) return;
+    st.drag = true;
+    st.intro = false;
+    st.vy = 0;
+    st.lastX = e.clientX;
+    st.lastY = e.clientY;
+    st.lastT = performance.now();
+    stage.parentElement.setPointerCapture(e.pointerId);
+    stage.classList.add("grab");
+  });
+  stage.parentElement.addEventListener("pointermove", (e) => {
+    if (!st.drag) return;
+    const now = performance.now();
+    const dx = e.clientX - st.lastX;
+    st.ry += dx * 0.8;
+    st.rx = Math.max(-30, Math.min(30, st.rx - (e.clientY - st.lastY) * 0.4));
+    st.vy = (dx * 0.8) / Math.max(1, (now - st.lastT) / 16.7); // degrees per frame, for the fling
+    st.lastX = e.clientX;
+    st.lastY = e.clientY;
+    st.lastT = now;
+  });
+  const up = () => {
+    if (!st.drag) return;
+    st.drag = false;
+    st.vy = Math.max(-40, Math.min(40, st.vy));
+    stage.classList.remove("grab");
+    if (Math.abs(st.vy) > 8) try { navigator.vibrate?.(10); } catch { /* no vibration */ }
+  };
+  stage.parentElement.addEventListener("pointerup", up);
+  stage.parentElement.addEventListener("pointercancel", up);
+  step();
+}
+
+document.addEventListener("click", (e) => {
+  const m = e.target.closest("[data-medal]");
+  if (m) openMedal(m.dataset.medal, m.querySelector(".trophy-medal") || m);
+});
 
 /* ---------- the squad zone ---------- */
 
