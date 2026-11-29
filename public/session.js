@@ -67,7 +67,6 @@ async function startSession(title, items, { challenge = false } = {}) {
   session.at = first.id;
   saveSession();
   holdScreenOn();
-  new Image().src = "/squad/finish-blaze.webp"; // ready for the Workout done screen
   location.hash = `#/exercise/${first.id}`;
 }
 
@@ -396,7 +395,7 @@ function finishHtml(s, sets, mins, did) {
         <span class="fin-sparks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
         <span class="fin-date">${esc(s.title)} · ${esc(new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))}</span>
         <button type="button" class="fin-share-top" data-sess="share" aria-label="Share your workout">${SHARE_GLYPH}<span>Share</span></button>
-        <div class="fin-blaze"><span class="fin-blaze-anim" role="img" aria-label="Blaze flexing as purple flames rise around him"></span><span class="fin-check" aria-hidden="true">✓</span></div>
+        <div class="fin-blaze">${idleSprite("blaze", { cls: "finish-art" })}<span class="fin-check" aria-hidden="true">✓</span></div>
         <h2 class="fin-title">Workout done!</h2>
         <p class="fin-say"><b>Blaze</b>${esc(cheer)}</p>
       </header>

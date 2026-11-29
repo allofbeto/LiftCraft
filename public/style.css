@@ -2584,13 +2584,3 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
 .rest-card.fin .fin-actions .big { display:inline-flex; align-items:center; justify-content:center; gap:8px; }
 .fin-hero .fin-date { justify-self:start; margin-top:2px; }
 .fin-blaze { animation:none; } /* Blaze stands still on the summary */
-/* Blaze's power-up on Workout done: 64 frames (public/squad/finish-blaze.webp, 215 x 104 each,
-   built by scripts/build-blaze-finish.py). He stands still; the flames do the moving. */
-.fin-blaze { width:min(300px, 86%); }
-.fin-blaze-anim { display:block; width:100%; aspect-ratio:215 / 104; background:url(/squad/finish-blaze.webp) 0 0 / 6400% 100% no-repeat;
-  animation:fin-power 4.6s steps(64, jump-none) infinite; filter:drop-shadow(0 8px 12px rgba(0,0,0,.4)); }
-@keyframes fin-power { to { background-position:100% 0; } }
-.fin-blaze .fin-check { right:18%; bottom:4px; }
-@media (prefers-reduced-motion: reduce) { .fin-blaze-anim { animation:none; background-position:calc(100% * 31 / 63) 0; } }
-.fin-hero .fin-blaze { width:calc(100% + 24px); max-width:400px; margin:-6px -12px -4px; }
-.fin-blaze .fin-check { right:24%; bottom:10px; width:34px; height:34px; font-size:18px; }
