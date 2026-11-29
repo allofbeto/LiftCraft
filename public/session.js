@@ -332,7 +332,13 @@ async function finishSession() {
   saveSession();
   clearInterval(sessTimer);
   letScreenSleep();
-  const mins = Math.max(1, Math.round((Date.now() - s.startedAt) / 60000));
+  // How long the workout took: first set to last, plus a couple of minutes for that last set,
+  // so a session left open for hours doesn't count the hours. Without set times, the time since
+  // starting, at most two hours.
+  const times = sets.map((x) => x.loggedAt && new Date(x.loggedAt).getTime()).filter((t) => Number.isFinite(t)).sort((a, b) => a - b);
+  const mins = times.length >= 2
+    ? Math.max(1, Math.round((times.at(-1) - times[0]) / 60000) + 2)
+    : Math.max(1, Math.min(120, Math.round((Date.now() - s.startedAt) / 60000)));
   const did = new Set(sets.map((x) => x.exerciseId)).size;
   if (sets.length) {
     // Friends see it in the squad zone; then any trophy it earned gets its moment.
