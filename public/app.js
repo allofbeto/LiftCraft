@@ -404,18 +404,51 @@ function idleSprite(who, { small = false, cls = "" } = {}) {
 /* ---------- Home's host: the whole squad takes turns ---------- */
 // Today's member starts, then every few seconds the next one hops in with a line of their own.
 // Tap to skip ahead. Only the one showing (and the next, preloaded) is downloaded.
-const HOST_ORDER = ["torch", "spark", "ember", "sizzle", "blaze"];
+let HOST_ORDER = ["torch", "spark", "ember", "sizzle", "blaze"]; // shuffled each time Home loads
 const HOST_LINES = {
-  torch: ["Let's lift something heavy!", "Strength is built one rep at a time.", "Beat last time by one rep."],
-  spark: ["Ten minutes of cardio counts!", "Let's get that heart pumping.", "A quick walk still counts!"],
-  ember: ["Brain break between sets?", "A sharp mind lifts better.", "Rest, breathe, puzzle."],
-  sizzle: ["Hit your protein today!", "Water first, then coffee.", "Fuel up, champ!"],
-  blaze: ["Show up. That's the secret.", "Consistency beats intensity.", "Stick to the plan today."],
+  torch: [
+    "Let's lift something heavy!", "Strength is built one rep at a time.", "Beat last time by one rep.", "Chest up, brace, push!",
+    "Big lifts first, while you're fresh.", "Add 5 lb or 1 rep. That's progress.", "Grip it like you mean it.", "Today we get stronger. Period.",
+    "Slow on the way down, strong on the way up.", "Warm up first. Future you says thanks.", "Every PR starts with showing up.", "Flex check! Looking strong.",
+  ],
+  spark: [
+    "Ten minutes of cardio counts!", "Let's get that heart pumping.", "A quick walk still counts!", "Race you to the treadmill!",
+    "Stairs over the elevator today?", "Easy pace, long breath, big smile.", "Your heart's a muscle too!", "Bike, row, run. Pick one and go!",
+    "Speed comes later. Today, just move.", "A brisk walk after dinner? I'm in!", "Zoom zoom! Cardio time!", "Every step's a little spark.",
+  ],
+  ember: [
+    "Brain break between sets?", "A sharp mind lifts better.", "Rest, breathe, puzzle.", "Count your breaths, not just your reps.",
+    "Focus on the muscle you're working.", "A 4×4 sudoku fits a rest perfectly.", "Clear head, clean reps.", "Stressed? A walk helps the mind too.",
+    "Sleep is when the gains happen.", "One thing at a time. This set.", "Curious what a 9×9 feels like?", "Think it, then lift it.",
+  ],
+  sizzle: [
+    "Hit your protein today!", "Water first, then coffee.", "Fuel up, champ!", "Protein at every meal, easy win.",
+    "Colorful plate, happy body.", "Don't train on empty!", "A snack after training? Yes, chef!", "Log your breakfast and I'll cheer.",
+    "Eight glasses. You've got this.", "Fruit counts as dessert. Mostly.", "Prep tomorrow's lunch tonight?", "Something's sizzling: your progress!",
+  ],
+  blaze: [
+    "Show up. That's the secret.", "Consistency beats intensity.", "Stick to the plan today.", "Small wins every day add up.",
+    "Motivation fades. Habits don't.", "Don't break the streak.", "Plan your week, then own it.", "Rest days are part of the plan.",
+    "Discipline is choosing what you want most.", "Do it tired. Do it anyway.", "You said you'd train. I'm holding you to it.", "Track it, beat it, repeat.",
+  ],
 };
+// A random line, never the one they said last.
+const lastHostLine = {};
 const hostLine = (who) => {
   const lines = HOST_LINES[who];
-  return lines[Math.floor(Date.now() / 6e4) % lines.length]; // a different line each minute or so
+  let i = Math.floor(Math.random() * lines.length);
+  if (i === lastHostLine[who]) i = (i + 1) % lines.length;
+  lastHostLine[who] = i;
+  return lines[i];
 };
+// A fresh random order each time Home loads; the first one is the host.
+function shuffleHosts() {
+  const a = Object.keys(HOST_LINES);
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  if (a[0] === hostAt && a.length > 1) [a[0], a[1]] = [a[1], a[0]]; // not the same face as last time
+  HOST_ORDER = a;
+  return a[0];
+}
 let hostTimer = null;
 let hostAt = null;
 function showHost(who) {
@@ -464,9 +497,8 @@ function renderHome() {
     : last ? `Last workout ${whenText(last.lastDay)}. Ready for more?` : "Let's light it up today.";
   const tile = (act, who, label) =>
     `<button class="duo-tile ${who}" data-act="${act}">${idleSprite(who, { small: true, cls: "duo-tile-art" })}<span>${label}</span></button>`;
-  // The greeting character changes each day, so the whole squad takes turns.
-  const dayNumber = Math.floor(keyToDate(today) / 864e5);
-  const host = Object.keys(IDLE)[dayNumber % 5];
+  // A random squad member greets each time Home loads, then the rest take turns.
+  const host = shuffleHosts();
   app.innerHTML = `
     <header class="duo-top">
       <span class="brand-bar"><img class="on-light" src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep"><img class="on-dark" src="/brand/logo-on-dark.webp" width="960" height="287" alt="TorchRep"></span>
