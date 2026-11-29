@@ -104,7 +104,11 @@ function openMedal(id, from) {
     dlg.className = "medal-dlg";
     dlg.setAttribute("aria-label", "Medal");
     document.body.append(dlg);
-    dlg.addEventListener("click", (e) => { if (e.target === dlg || e.target.closest("[data-medal-close]")) dlg.close(); });
+    dlg.addEventListener("click", (e) => {
+      if (e.target === dlg || e.target.closest("[data-medal-close]")) dlg.close();
+      const share = e.target.closest("[data-medal-share]");
+      if (share) { dlg.close(); location.hash = `#/share/medal/${share.dataset.medalShare}`; }
+    });
     dlg.addEventListener("close", () => { cancelAnimationFrame(medalSpin?.raf); medalSpin = null; });
     // Arrow keys spin it too.
     dlg.addEventListener("keydown", (e) => {
@@ -145,6 +149,7 @@ function openMedal(id, from) {
         <span class="trophy-bar"><i style="width:${pct}%"></i></span>
         <small>${t.next ? `Next: ${esc(t.nextLabel)}${t.tier < 5 && t.tiers.length > t.tier ? ` for ${MEDALS[Math.min(t.tier + 1, 5)]}` : ""}` : "Maxed out. Legend!"}</small>
       </div>
+      ${t.tier ? `<button type="button" class="medal-share" data-medal-share="${esc(t.id)}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0-4 4m4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg> Share this medal</button>` : ""}
     </div>`;
   // Grow out of the medal that was tapped.
   const view = dlg.querySelector(".medal-view");

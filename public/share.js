@@ -12,7 +12,7 @@ const SHARE_FORMATS = {
   post: { w: 1080, h: 1350, label: "Post", hint: "Instagram feed" },
   square: { w: 1080, h: 1080, label: "Square", hint: "Facebook · Instagram" },
 };
-const SHARE_KINDS = { workout: "Workout", level: "Level up", code: "Friend code" };
+const SHARE_KINDS = { workout: "Workout", level: "Level up", medal: "Medal", quests: "Quests", food: "Food log", goals: "Goals", code: "Friend code" };
 const SHARE_FORMAT_KEY = "torchrep-share-format";
 const CARD_FONT = 'ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, -apple-system, "Segoe UI", sans-serif';
 const SQUAD_POSES = ["torch-excited", "spark-excited", "blaze-confident", "ember-curious", "sizzle-delighted"];
@@ -22,21 +22,28 @@ const CAMERA_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none"
 let shareState = null; // { kind, format, day, sets, before, streak, game, code, photo, photoUrl }
 
 async function renderShare() {
-  const kind = { level: "level", code: "code" }[location.hash.split("/")[2]] || "workout";
+  const [, , part, arg] = location.hash.split("/");
+  const kind = SHARE_KINDS[part] && part !== "workout" ? part : "workout";
   let format = "story";
   try { format = localStorage.getItem(SHARE_FORMAT_KEY) || "story"; } catch { /* storage blocked */ }
   if (!SHARE_FORMATS[format]) format = "story";
   app.innerHTML = topbar("", { back: "#/" }) + `<span class="skel skel-panel"></span>`.repeat(2);
   const keep = shareState || {};
   // Everything the three cards need, so switching between them is instant.
-  const [data, progress, g, squad] = await Promise.all([
+  const today = localKey(new Date());
+  const [data, progress, g, squad, trophy, food] = await Promise.all([
     api("sets?day=latest").catch(() => ({ day: null, sets: [], before: {} })),
     loadProgress().catch(() => null),
     loadGame().catch(() => null),
     api("squad").catch(() => null),
+    loadTrophies({ celebrate: false }).catch(() => null),
+    api(`meals?day=${today}`).catch(() => ({ items: [] })),
+    userGoals == null ? loadGoals().catch(() => null) : null,
   ]);
   if (current?.view !== "share") return;
+  const earned = (trophy?.trophies || []).filter((t) => t.tier > 0).sort((a, b) => (b.earnedAt || 0) - (a.earnedAt || 0) || b.tier - a.tier);
   shareState = { ...data, kind, format, streak: progress?.streak || 0, game: g, code: squad?.code || "", friends: squad?.friends?.length || 0,
+    medals: earned, medal: earned.find((t) => t.id === arg)?.id || earned[0]?.id || null, meals: food?.items || [], today,
     photo: keep.photo || null, photoUrl: keep.photoUrl || null };
   drawShare();
 }
@@ -46,12 +53,19 @@ function drawShare() {
   const f = SHARE_FORMATS[s.format];
   const empty = s.kind === "workout" && !s.sets.length ? "Log a workout first, then share it here."
     : s.kind === "level" && !s.game ? "Your level couldn't load. Try again in a moment."
-    : s.kind === "code" && !s.code ? "Your friend code couldn't load. Try again in a moment." : "";
+    : s.kind === "code" && !s.code ? "Your friend code couldn't load. Try again in a moment."
+    : s.kind === "medal" && !s.medal ? "Earn your first medal, then show it off here. Ten workouts gets you Bronze!"
+    : s.kind === "quests" && !s.game?.today?.quests?.length ? "Today's quests couldn't load. Try again in a moment."
+    : s.kind === "food" && !s.meals.length ? "Log something you ate today, then share your food log."
+    : s.kind === "goals" && !(userGoals?.kcal || userGoals?.protein) ? "Set your calorie and macro targets with Sizzle first, then share them." : "";
   app.innerHTML = `
     ${topbar("", { back: "#/" })}
     <header class="page-head"><h1>Share</h1><p>Pick what to share and where it's going.</p></header>
     <div class="sh-kinds" role="tablist" aria-label="What to share">${Object.entries(SHARE_KINDS).map(([k, label]) =>
       `<button type="button" role="tab" data-share-kind="${k}" aria-selected="${k === s.kind}" class="${k === s.kind ? "active" : ""}">${label}</button>`).join("")}</div>
+    ${s.kind === "medal" && s.medals.length > 1 ? `<div class="sh-medals" role="radiogroup" aria-label="Which medal">${s.medals.map((t) =>
+      `<button type="button" role="radio" data-share-medal="${esc(t.id)}" aria-checked="${t.id === s.medal}" class="${t.id === s.medal ? "active" : ""} m${Math.min(t.tier, 5)}">
+        <img src="${TROPHY_ART[t.id]}" width="28" height="28" alt="">${esc(t.label)}</button>`).join("")}</div>` : ""}
     <div class="sh-formats" role="radiogroup" aria-label="Size">${Object.entries(SHARE_FORMATS).map(([k, x]) =>
       `<button type="button" role="radio" data-share-format="${k}" aria-checked="${k === s.format}" class="${k === s.format ? "active" : ""}">
         <i class="sh-shape ${k}" aria-hidden="true"></i><b>${x.label}</b><small>${x.hint}</small></button>`).join("")}</div>
@@ -59,10 +73,10 @@ function drawShare() {
     <div class="share-preview ${s.format}"><canvas id="share-canvas" width="${f.w}" height="${f.h}" role="img" aria-label="Your ${SHARE_KINDS[s.kind].toLowerCase()} card, ${f.label.toLowerCase()} size"></canvas></div>
     <div class="share-actions">
       <button class="primary" data-share="share">Share</button>
-      ${s.kind === "code" ? "" : `<label class="ghost share-photo-btn">${CAMERA_ICON}<span>${s.photo ? "Change photo" : "Add a photo"}</span>
+      ${!SHARE_PHOTO_KINDS.includes(s.kind) ? "" : `<label class="ghost share-photo-btn">${CAMERA_ICON}<span>${s.photo ? "Change photo" : "Add a photo"}</span>
         <input type="file" accept="image/*" id="share-photo" hidden></label>`}
       <button class="ghost" data-share="save">Save image</button>
-      ${s.photo && s.kind !== "code" ? `<button class="share-link" data-share="no-photo">Remove photo</button>` : ""}
+      ${s.photo && SHARE_PHOTO_KINDS.includes(s.kind) ? `<button class="share-link" data-share="no-photo">Remove photo</button>` : ""}
     </div>
     <p class="sh-caption"><b>Caption</b><span id="share-caption">${esc(shareCaption())}</span><button class="link" data-share="copy">Copy</button></p>
     <p class="error" id="share-error" role="alert"></p>
@@ -70,9 +84,16 @@ function drawShare() {
   if (!empty) paintShareCard();
 }
 
+const SHARE_PHOTO_KINDS = ["workout", "level", "medal"]; // cards that can sit on their own photo
+
 // The words that go with the picture, with hashtags.
 function shareCaption() {
   const s = shareState;
+  const medal = s.medals?.find((t) => t.id === s.medal);
+  if (s.kind === "medal" && medal) return `${MEDALS[Math.min(medal.tier, 5)]} medal unlocked on TorchRep: ${medal.label}! 🏅 #TorchRep #fitness`;
+  if (s.kind === "quests") { const t = s.game.today; return `Daily quests on TorchRep: ${t.done} of ${t.quests.length} done${t.xp ? `, +${t.xp} XP` : ""} 🔥 #TorchRep #dailyquest`; }
+  if (s.kind === "food") { const k = Math.round(s.meals.reduce((n, m) => n + (m.kcal || 0), 0)); return `Today's fuel: ${fmtNumber(k)} calories logged with Sizzle on TorchRep 🥗 #TorchRep #mealprep #macros`; }
+  if (s.kind === "goals") { const g = userGoals; return `My fuel plan: ${fmtNumber(g.kcal || 0)} calories, ${g.protein || 0} g protein a day. Built with Sizzle on TorchRep 🥗 #TorchRep #macros`; }
   if (s.kind === "level") return `Just hit Level ${s.game?.level} (${s.game?.title}) on TorchRep! 🔥 #TorchRep #fitness #levelup`;
   if (s.kind === "code") return `Join my squad on TorchRep! My friend code is ${s.code} 🔥 torchrep.com #TorchRep`;
   const sum = shareSummary(s);
@@ -205,6 +226,10 @@ async function paintShareCard() {
   if ($("#share-canvas") !== canvas || shareState.kind !== kind) return; // switched meanwhile
   ctx.clearRect(0, 0, W, H);
   if (kind === "level") paintLevel(ctx, W, H, s, logo, poses);
+  else if (kind === "medal") await paintMedal(ctx, W, H, s, logo);
+  else if (kind === "quests") await paintQuests(ctx, W, H, s, logo);
+  else if (kind === "food") await paintFood(ctx, W, H, s, logo);
+  else if (kind === "goals") await paintGoals(ctx, W, H, s, logo);
   else if (kind === "code") paintCode(ctx, W, H, s, logo, poses);
   else await paintWorkout(ctx, W, H, s, logo);
 }
@@ -416,6 +441,213 @@ function paintCode(ctx, W, H, s, logo, poses) {
   footer(ctx, W, H, fmt, "torchrep.com");
 }
 
+/* ---------- medal, quests, food log, goals ---------- */
+
+const MEDAL_METAL = { 1: ["#ffd0a8", "#e0955c", "#9c5a2b"], 2: ["#ffffff", "#c9d1d9", "#7d8893"], 3: ["#fff4b8", "#ffcf2e", "#c48e00"], 4: ["#e8fdff", "#8fe3f2", "#3e9cb0"], 5: ["#f6e8ff", "#d49bff", "#8f4fd1"] };
+
+// A heading in the middle, a little label above it.
+function centerTitle(ctx, W, y, kicker, title, size = 92) {
+  ctx.textAlign = "center";
+  ctx.font = `900 30px ${CARD_FONT}`;
+  ctx.fillStyle = "rgba(255,255,255,.7)";
+  ctx.fillText(kicker.toUpperCase(), W / 2, y);
+  ctx.font = `900 ${size}px ${CARD_FONT}`;
+  ctx.fillStyle = "#fff";
+  ctx.fillText(fitText(ctx, title, W - 128), W / 2, y + size * 0.95);
+  ctx.textAlign = "left";
+  return y + size * 0.95;
+}
+
+async function paintMedal(ctx, W, H, s, logo) {
+  const fmt = s.format;
+  const t = s.medals.find((x) => x.id === s.medal);
+  const tier = Math.min(t.tier, 5);
+  const [hi, mid, lo] = MEDAL_METAL[tier];
+  const art = await loadImage(TROPHY_ART[t.id]);
+  if (s.photo) photoBackground(ctx, W, H, s.photo);
+  else nightBackground(ctx, W, H, [0.5, 0.42], tier === 5 ? "206,130,255" : tier === 4 ? "120,220,240" : "255,190,40");
+  const top = safeTop(fmt);
+  const r = { story: 300, post: 250, square: 200 }[fmt];
+  const cy = top + (fmt === "square" ? 150 : 210) + r;
+  rays(ctx, W / 2, cy, Math.max(W, H) * 0.7, "rgba(255,255,255,.14)", 22);
+  topBar(ctx, W, fmt, logo, "");
+  // The coin: a rim, the face, the character, a ribbon with the metal.
+  ctx.fillStyle = lo;
+  ctx.beginPath(); ctx.arc(W / 2, cy + 14, r, 0, Math.PI * 2); ctx.fill();
+  const face = ctx.createRadialGradient(W / 2 - r * 0.35, cy - r * 0.45, 10, W / 2, cy, r);
+  face.addColorStop(0, hi); face.addColorStop(0.45, mid); face.addColorStop(1, lo);
+  ctx.fillStyle = face;
+  ctx.beginPath(); ctx.arc(W / 2, cy, r, 0, Math.PI * 2); ctx.fill();
+  ctx.setLineDash([14, 12]);
+  ctx.strokeStyle = lo;
+  ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.arc(W / 2, cy, r * 0.86, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  if (art) ctx.drawImage(art, W / 2 - r * 0.62, cy - r * 0.7, r * 1.24, r * 1.24);
+  ctx.font = `900 ${Math.round(r * 0.16)}px ${CARD_FONT}`;
+  const label = MEDALS[tier].toUpperCase();
+  const lw = ctx.measureText(label).width + 50;
+  roundRect(ctx, W / 2 - lw / 2, cy + r * 0.52, lw, r * 0.26, r * 0.13);
+  ctx.fillStyle = lo; ctx.fill();
+  ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+  ctx.fillText(label, W / 2, cy + r * 0.71);
+  let y = centerTitle(ctx, W, cy + r + 90, `${MEDALS[tier]} medal · ${t.name}`, t.label, fmt === "square" ? 76 : 88);
+  ctx.textAlign = "center";
+  ctx.font = `800 34px ${CARD_FONT}`;
+  ctx.fillStyle = "rgba(255,255,255,.8)";
+  ctx.fillText(t.next ? `Next up: ${t.nextLabel}` : "Maxed out. Legend!", W / 2, y + 64);
+  ctx.textAlign = "left";
+  footer(ctx, W, H, fmt, "Earned on TorchRep · torchrep.com");
+}
+
+async function paintQuests(ctx, W, H, s, logo) {
+  const fmt = s.format;
+  const t = s.game.today;
+  const faces = await Promise.all(t.quests.map((q) => loadImage(QUEST_FACE[q.who] || QUEST_FACE.torch)));
+  const torch = await loadImage("/squad/torch-excited.webp");
+  nightBackground(ctx, W, H, [0.5, 0.22]);
+  const top = safeTop(fmt), bottom = H - safeBottom(fmt);
+  topBar(ctx, W, fmt, logo, keyToDate(s.today).toLocaleDateString("en-US", { month: "short", day: "numeric" }));
+  let y = top + (fmt === "square" ? 110 : 160);
+  if (torch && fmt !== "square") { const sz = fmt === "story" ? 360 : 240; ctx.drawImage(torch, (W - sz) / 2, y, sz, sz); y += sz + 20; }
+  const all = t.done === t.quests.length;
+  y = centerTitle(ctx, W, y + 30, all ? "All done!" : `${t.done} of ${t.quests.length} done`, "Daily quests", fmt === "square" ? 80 : 96) + 50;
+  const rowH = fmt === "square" ? 128 : 150;
+  for (const [i, q] of t.quests.entries()) {
+    const ry = y + i * (rowH + 18);
+    roundRect(ctx, 64, ry, W - 128, rowH, 28);
+    ctx.fillStyle = q.done ? "rgba(88,204,2,.22)" : "rgba(255,255,255,.09)";
+    ctx.fill();
+    if (faces[i]) ctx.drawImage(faces[i], 86, ry + (rowH - 96) / 2, 96, 96);
+    ctx.fillStyle = "#fff";
+    ctx.font = `900 40px ${CARD_FONT}`;
+    ctx.fillText(fitText(ctx, q.title, W - 128 - 260), 204, ry + rowH * 0.42);
+    // progress bar
+    const bx = 204, bw = W - 128 - 260, by = ry + rowH * 0.6;
+    roundRect(ctx, bx, by, bw, 18, 9); ctx.fillStyle = "rgba(255,255,255,.15)"; ctx.fill();
+    roundRect(ctx, bx, by, Math.max(18, bw * (q.goal ? Math.min(1, q.progress / q.goal) : 0)), 18, 9);
+    ctx.fillStyle = q.done ? "#58cc02" : "#ff9600"; ctx.fill();
+    // check
+    ctx.beginPath(); ctx.arc(W - 120, ry + rowH / 2, 34, 0, Math.PI * 2);
+    ctx.fillStyle = q.done ? "#58cc02" : "rgba(255,255,255,.12)"; ctx.fill();
+    if (q.done) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 9; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(W - 136, ry + rowH / 2); ctx.lineTo(W - 124, ry + rowH / 2 + 13); ctx.lineTo(W - 102, ry + rowH / 2 - 13); ctx.stroke(); }
+  }
+  y += t.quests.length * (rowH + 18) + 40;
+  const chips = [t.xp ? `+${fmtNumber(t.xp)} XP today` : "", s.game.streak > 1 ? `🔥 ${s.game.streak}-day streak` : "", `Level ${s.game.level}`].filter(Boolean);
+  ctx.font = `800 32px ${CARD_FONT}`;
+  const widths = chips.map((c) => ctx.measureText(c).width + 44);
+  let x = (W - widths.reduce((a, b) => a + b + 14, -14)) / 2;
+  if (y + 62 < bottom - 40) chips.forEach((c, i) => { roundRect(ctx, x, y, widths[i], 62, 31); ctx.fillStyle = i === 0 ? "#ffc800" : "rgba(255,255,255,.16)"; ctx.fill(); ctx.fillStyle = i === 0 ? "#3b1600" : "#fff"; ctx.fillText(c, x + 22, y + 42); x += widths[i] + 14; });
+  footer(ctx, W, H, fmt, "Daily quests on TorchRep · torchrep.com");
+}
+
+// Today's calories as a ring, with the macros under it.
+function calorieRing(ctx, cx, cy, r, value, goal) {
+  ctx.lineWidth = r * 0.2;
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "rgba(255,255,255,.14)";
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+  const p = goal ? Math.min(1, value / goal) : 0;
+  ctx.strokeStyle = goal && value > goal * 1.1 ? "#ff4b4b" : "#58cc02";
+  ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(p, 0.01)); ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#fff";
+  ctx.font = `900 ${Math.round(r * 0.5)}px ${CARD_FONT}`;
+  ctx.fillText(fmtNumber(Math.round(value)), cx, cy + r * 0.12);
+  ctx.font = `800 ${Math.round(r * 0.17)}px ${CARD_FONT}`;
+  ctx.fillStyle = "rgba(255,255,255,.7)";
+  ctx.fillText(goal ? `of ${fmtNumber(goal)} kcal` : "kcal", cx, cy + r * 0.38);
+  ctx.textAlign = "left";
+}
+
+const MACRO_COLORS = { protein: "#ff9600", carbs: "#2bd9c5", fat: "#ce82ff" };
+
+async function paintFood(ctx, W, H, s, logo) {
+  const fmt = s.format;
+  const g = userGoals || {};
+  const sizzle = await loadImage("/squad/sizzle-delighted.webp");
+  nightBackground(ctx, W, H, [0.5, 0.3], "88,204,2");
+  const top = safeTop(fmt), bottom = H - safeBottom(fmt);
+  topBar(ctx, W, fmt, logo, keyToDate(s.today).toLocaleDateString("en-US", { month: "short", day: "numeric" }));
+  const tot = s.meals.reduce((t, m) => ({ kcal: t.kcal + (m.kcal || 0), protein: t.protein + (m.protein || 0), carbs: t.carbs + (m.carbs || 0), fat: t.fat + (m.fat || 0) }), { kcal: 0, protein: 0, carbs: 0, fat: 0 });
+  let y = top + (fmt === "square" ? 100 : 150);
+  const r = { story: 190, post: 150, square: 120 }[fmt];
+  const art = Math.min(r * 1.4, 210); // beside the heading, clear of the macros below
+  if (sizzle) ctx.drawImage(sizzle, W - 64 - art, y - 50, art, art);
+  ctx.font = `900 30px ${CARD_FONT}`; ctx.fillStyle = "#58cc02"; ctx.fillText("SIZZLE'S FOOD LOG", 64, y + 10);
+  ctx.font = `900 ${fmt === "square" ? 72 : 88}px ${CARD_FONT}`; ctx.fillStyle = "#fff"; ctx.fillText("Today's fuel", 64, y + 92);
+  y += fmt === "square" ? 150 : 200;
+  calorieRing(ctx, 64 + r, y + r, r, tot.kcal, g.kcal);
+  // Macro bars beside the ring.
+  const mx = 64 + r * 2 + 50, mw = W - 64 - mx;
+  ["protein", "carbs", "fat"].forEach((k, i) => {
+    const my = y + r * 0.25 + i * r * 0.6;
+    ctx.font = `800 32px ${CARD_FONT}`; ctx.fillStyle = "rgba(255,255,255,.8)";
+    ctx.fillText(k[0].toUpperCase() + k.slice(1), mx, my);
+    ctx.textAlign = "right"; ctx.fillStyle = "#fff";
+    ctx.fillText(`${Math.round(tot[k])}${g[k] ? ` / ${g[k]}` : ""} g`, W - 64, my); ctx.textAlign = "left";
+    roundRect(ctx, mx, my + 14, mw, 16, 8); ctx.fillStyle = "rgba(255,255,255,.14)"; ctx.fill();
+    roundRect(ctx, mx, my + 14, Math.max(16, mw * (g[k] ? Math.min(1, tot[k] / g[k]) : 0.5)), 16, 8); ctx.fillStyle = MACRO_COLORS[k]; ctx.fill();
+  });
+  y += r * 2 + 60;
+  // The meals, grouped.
+  const order = ["breakfast", "lunch", "dinner", "snack"];
+  const groups = order.map((m) => ({ m, items: s.meals.filter((x) => x.meal === m) })).filter((x) => x.items.length);
+  const rowH = 76;
+  for (const { m, items } of groups) {
+    if (y + rowH > bottom - 50) break;
+    roundRect(ctx, 64, y, W - 128, rowH - 12, 20); ctx.fillStyle = "rgba(255,255,255,.09)"; ctx.fill();
+    ctx.font = `900 34px ${CARD_FONT}`; ctx.fillStyle = "#fff";
+    const kcal = Math.round(items.reduce((n, x) => n + (x.kcal || 0), 0));
+    const names = items.map((x) => x.name).join(", ");
+    ctx.fillText(m[0].toUpperCase() + m.slice(1), 92, y + 44);
+    ctx.font = `700 30px ${CARD_FONT}`; ctx.fillStyle = "rgba(255,255,255,.7)";
+    ctx.fillText(fitText(ctx, names, W - 128 - 320 - 180), 300, y + 44);
+    ctx.textAlign = "right"; ctx.font = `900 32px ${CARD_FONT}`; ctx.fillStyle = "#fff";
+    ctx.fillText(`${fmtNumber(kcal)} kcal`, W - 92, y + 44); ctx.textAlign = "left";
+    y += rowH;
+  }
+  footer(ctx, W, H, fmt, "Logged with Sizzle on TorchRep · torchrep.com");
+}
+
+async function paintGoals(ctx, W, H, s, logo) {
+  const fmt = s.format;
+  const g = userGoals || {};
+  const plan = PLAN_GOALS[g.plan];
+  const sizzle = await loadImage("/squad/sizzle-proud.webp");
+  nightBackground(ctx, W, H, [0.5, 0.3], "88,204,2");
+  const top = safeTop(fmt);
+  topBar(ctx, W, fmt, logo, "");
+  let y = top + (fmt === "square" ? 90 : 140);
+  const art = { story: 420, post: 300, square: 220 }[fmt];
+  if (sizzle) ctx.drawImage(sizzle, (W - art) / 2, y, art, art);
+  y += art + 10;
+  y = centerTitle(ctx, W, y + 20, "My fuel plan with Sizzle", plan ? plan.plan : "Daily targets", fmt === "square" ? 72 : 88);
+  ctx.textAlign = "center";
+  ctx.font = `900 ${fmt === "square" ? 110 : 140}px ${CARD_FONT}`;
+  ctx.fillStyle = "#58cc02";
+  ctx.fillText(fmtNumber(g.kcal || 0), W / 2, y + (fmt === "square" ? 120 : 160));
+  ctx.font = `800 36px ${CARD_FONT}`; ctx.fillStyle = "rgba(255,255,255,.8)";
+  ctx.fillText("calories a day", W / 2, y + (fmt === "square" ? 168 : 214));
+  ctx.textAlign = "left";
+  y += fmt === "square" ? 210 : 270;
+  // Three macro tiles.
+  const kcalOf = { protein: (g.protein || 0) * 4, carbs: (g.carbs || 0) * 4, fat: (g.fat || 0) * 9 };
+  const total = kcalOf.protein + kcalOf.carbs + kcalOf.fat || 1;
+  const tw = (W - 128 - 2 * 20) / 3, th = fmt === "square" ? 150 : 190;
+  ["protein", "carbs", "fat"].forEach((k, i) => {
+    const x = 64 + i * (tw + 20);
+    roundRect(ctx, x, y, tw, th, 28); ctx.fillStyle = MACRO_COLORS[k]; ctx.fill();
+    ctx.textAlign = "center"; ctx.fillStyle = k === "carbs" ? "#06302b" : "#fff";
+    ctx.font = `900 ${fmt === "square" ? 58 : 70}px ${CARD_FONT}`;
+    ctx.fillText(`${g[k] || 0}g`, x + tw / 2, y + th * 0.48);
+    ctx.font = `800 30px ${CARD_FONT}`;
+    ctx.fillText(`${k[0].toUpperCase() + k.slice(1)} · ${Math.round((kcalOf[k] / total) * 100)}%`, x + tw / 2, y + th * 0.78);
+    ctx.textAlign = "left";
+  });
+  footer(ctx, W, H, fmt, "Built with Sizzle on TorchRep · torchrep.com");
+}
+
 /* ---------- sharing ---------- */
 
 const shareBlob = () => new Promise((resolve) => $("#share-canvas").toBlob(resolve, "image/png"));
@@ -477,6 +709,12 @@ document.addEventListener("click", async (ev) => {
   if (kind && shareState) {
     shareState.kind = kind.dataset.shareKind;
     history.replaceState(null, "", `#/share${shareState.kind === "workout" ? "" : `/${shareState.kind}`}`);
+    return drawShare();
+  }
+  const md = ev.target.closest("[data-share-medal]");
+  if (md && shareState) {
+    shareState.medal = md.dataset.shareMedal;
+    history.replaceState(null, "", `#/share/medal/${shareState.medal}`);
     return drawShare();
   }
   const fmt = ev.target.closest("[data-share-format]");

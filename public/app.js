@@ -3182,7 +3182,7 @@ const emptyHero = (text, art = "torch-confused") => `<div class="empty-hero"><im
 const mealLogShown = () => current?.view === "meals" && !current.stats && !current.recipes;
 
 const mealTabs = (on) => `
-  <header class="page-head"><h1>Meals</h1></header>
+  <header class="page-head page-head-row"><h1>Meals</h1>${on === "log" ? `<button type="button" class="head-share" data-go="#/share/food" aria-label="Share today's food log"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0-4 4m4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg><span>Share</span></button>` : ""}</header>
   <div class="pg-tabs" role="tablist" aria-label="Meals sections">
     <button role="tab" data-go="#/meals" aria-selected="${on === "log"}" class="${on === "log" ? "active" : ""}">Log</button>
     <button role="tab" data-go="#/meals/stats" aria-selected="${on === "stats"}" class="${on === "stats" ? "active" : ""}">Stats</button>
