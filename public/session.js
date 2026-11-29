@@ -390,10 +390,14 @@ function finishHtml(s, sets, mins, did) {
     : did >= s.items.length ? "Every exercise done. That's discipline." : "You showed up and put in the work. That counts.";
   return `
     <div class="rest-card finish fin">
-      <div class="rest-head">${idleSprite("blaze", { cls: "finish-art" })}</div>
-      <p class="rest-k">${esc(s.title)} · ${esc(new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }))}</p>
-      <h2>Workout done!</h2>
-      <p class="fin-cheer"><b>Blaze</b> ${esc(cheer)}</p>
+      <header class="fin-hero">
+        <span class="fin-rays" aria-hidden="true"></span>
+        <span class="fin-sparks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+        <span class="fin-date">${esc(s.title)} · ${esc(new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))}</span>
+        <div class="fin-blaze">${idleSprite("blaze", { cls: "finish-art" })}<span class="fin-check" aria-hidden="true">✓</span></div>
+        <h2 class="fin-title">Workout done!</h2>
+        <p class="fin-say"><b>Blaze</b>${esc(cheer)}</p>
+      </header>
       <div class="finish-stats">
         <div><b>${did}</b><small>exercise${did === 1 ? "" : "s"}</small></div>
         <div><b>${sets.length}</b><small>set${sets.length === 1 ? "" : "s"}</small></div>

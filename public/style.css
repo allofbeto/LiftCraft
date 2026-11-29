@@ -2545,3 +2545,33 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
 .fin-level small { font-size:12px; color:var(--muted); font-weight:700; }
 .fin-next { margin:0; font-size:14px; color:var(--muted); font-weight:600; }
 .fin-next b { color:var(--text); }
+
+/* ---------- workout done: Blaze's header ---------- */
+.fin-hero { position:relative; display:grid; justify-items:center; gap:6px; width:calc(100% + 36px); margin:-22px -18px 4px; padding:22px 20px 18px; overflow:hidden;
+  border-radius:22px 22px 28px 28px; background:radial-gradient(circle at 50% 40%, #7a3bb8 0%, #4a1f6b 45%, #2a1238 100%); color:#fff; isolation:isolate; }
+.fin-rays { position:absolute; z-index:-1; left:50%; top:42%; width:700px; height:700px; translate:-50% -50%; opacity:.5;
+  background:repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--blaze) 70%, transparent) 0deg 9deg, transparent 9deg 22deg);
+  -webkit-mask:radial-gradient(circle, #000 0%, transparent 45%); mask:radial-gradient(circle, #000 0%, transparent 45%); animation:lu-spin 22s linear infinite; }
+.fin-sparks i { position:absolute; z-index:-1; width:8px; height:8px; border-radius:2px; background:var(--spark); animation:fin-fall 2.6s linear infinite; }
+.fin-sparks i:nth-child(1) { left:12%; animation-delay:0s; background:var(--spark); }
+.fin-sparks i:nth-child(2) { left:28%; animation-delay:.9s; background:var(--ember); }
+.fin-sparks i:nth-child(3) { left:46%; animation-delay:1.7s; background:var(--sizzle); }
+.fin-sparks i:nth-child(4) { left:64%; animation-delay:.4s; background:var(--torch); }
+.fin-sparks i:nth-child(5) { left:80%; animation-delay:1.3s; background:#fff; }
+.fin-sparks i:nth-child(6) { left:90%; animation-delay:2.1s; background:var(--blaze); }
+@keyframes fin-fall { from { top:-10px; rotate:0deg; opacity:1; } to { top:105%; rotate:540deg; opacity:.2; } }
+.fin-date { padding:3px 12px; border-radius:999px; background:rgba(255,255,255,.14); font-size:11.5px; font-weight:900; letter-spacing:.06em; text-transform:uppercase; }
+.fin-blaze { position:relative; width:128px; animation:fin-hop 1.6s var(--ease) infinite; }
+.fin-blaze .finish-art { width:100%; height:auto; filter:drop-shadow(0 10px 14px rgba(0,0,0,.45)); }
+@keyframes fin-hop { 0%, 100% { transform:none; } 20% { transform:translateY(-12px) rotate(-4deg); } 35% { transform:translateY(0) scale(1.05, .95); } 45% { transform:none; } }
+.fin-check { position:absolute; right:-6px; bottom:12px; display:grid; place-items:center; width:38px; height:38px; border-radius:50%; background:var(--sizzle); color:#fff;
+  font-size:20px; font-weight:900; border:3px solid #fff; box-shadow:0 4px 0 var(--sizzle-edge); animation:fin-stamp 600ms var(--ease-spring) 400ms both; }
+@keyframes fin-stamp { from { transform:scale(0) rotate(-90deg); } }
+.fin-title { margin:0; font-size:30px; font-weight:900; letter-spacing:-.02em; background:linear-gradient(180deg, #fff, #f0d9ff 55%, var(--blaze));
+  -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 3px 0 rgba(40,10,60,.6)); animation:lu-stamp 600ms var(--ease-spring) 150ms both; }
+.fin-say { position:relative; margin:6px 0 0; padding:10px 14px; max-width:300px; border-radius:16px; background:#fff; color:#2a1238; font-size:14px; font-weight:700; line-height:1.35;
+  box-shadow:0 4px 0 rgba(40,10,60,.5); animation:rise 400ms var(--ease) 500ms both; }
+.fin-say::before { content:""; position:absolute; top:-7px; left:50%; width:14px; height:14px; translate:-50% 0; rotate:45deg; background:#fff; }
+.fin-say b { display:block; font-size:10.5px; font-weight:900; letter-spacing:.1em; text-transform:uppercase; color:#8f4fd1; }
+.rest-card.fin .finish-stats { margin-top:4px; }
+@media (prefers-reduced-motion: reduce) { .fin-rays, .fin-sparks i, .fin-blaze, .fin-check, .fin-title, .fin-say { animation:none; } .fin-sparks { display:none; } }
