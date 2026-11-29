@@ -129,24 +129,131 @@ function bodySectionHtml(part = "body") {
     }`;
 }
 
+// Progress › Nutrition: Sizzle's fuel plan, today against it, how the targets split, and the
+// last 7 days (filled in by loadNutritionLive once the meals arrive).
 function nutritionGoalsHtml(g) {
+  const plan = g.plan && PLAN_GOALS[g.plan];
+  const level = ACTIVITY_LEVELS.find((a) => a.id === g.activity);
+  const age = g.birthYear ? new Date().getFullYear() - g.birthYear : null;
+  const p = plan ? savedPlanAnswers() : null;
+  const hasTargets = g.kcal || g.protein || g.carbs || g.fat;
+  // Calories from each macro: 4 per gram of protein and carbs, 9 per gram of fat.
+  const split = [["protein", "Protein", g.protein, 4], ["carbs", "Carbs", g.carbs, 4], ["fat", "Fat", g.fat, 9]].map(([k, label, grams, per]) => ({ k, label, grams: grams || 0, kcal: (grams || 0) * per }));
+  const splitTotal = split.reduce((t, m) => t + m.kcal, 0);
+  let at = 0;
+  const stops = split.map((m) => { const from = at; at += splitTotal ? (m.kcal / splitTotal) * 100 : 0; return `var(--m-${m.k}) ${from}% ${at}%`; }).join(", ");
   return `
-    ${planCardHtml()}
-    <h2 class="section">Calories & macros</h2>
-    <section class="panel report-card goals-panel">
-      <div class="chart-head goals-head"><h3>Daily targets</h3><button class="link" data-act="edit-macro-goals">${g.kcal || g.protein || g.carbs || g.fat ? "Edit" : "Set"}</button></div>
-      <div class="macro-goals">
-        ${[["Calories", g.kcal, ""], ["Protein", g.protein, " g"], ["Carbs", g.carbs, " g"], ["Fat", g.fat, " g"]]
-          .map(([label, v, u]) => `<div class="macro-goal"><div class="n">${v ? `${fmtNumber(v)}${u}` : "–"}</div><div class="l">${label}</div></div>`)
-          .join("")}
+    <section class="nu-hero">
+      <img class="nu-hero-art" src="/squad/sizzle-delighted.webp" width="512" height="512" alt="">
+      <div class="nu-hero-text">
+        <span class="nu-kicker">Sizzle's fuel plan</span>
+        <h2>${plan ? esc(plan.plan) : "No plan yet"}</h2>
+        ${g.kcal ? `<p class="nu-hero-kcal"><b>${fmtNumber(g.kcal)}</b> calories a day</p>` : `<p class="nu-hero-kcal">Let Sizzle work out your calories and macros.</p>`}
+        ${plan ? `<p class="nu-hero-meta">${[age ? `Age ${age}` : "", level?.name || ""].filter(Boolean).map(esc).join(" · ")}</p>` : ""}
+        <button class="${plan ? "ghost" : "primary"} nu-hero-btn" data-act="open-plan">${plan ? "Update my plan" : "Build my plan"}</button>
       </div>
     </section>
+
+    <section class="nu-card" id="nu-today"><span class="skel skel-panel"></span></section>
+
+    <section class="nu-card nu-split">
+      <header class="nu-head"><h3>Daily targets</h3><button class="link" data-act="edit-macro-goals">${hasTargets ? "Edit" : "Set"}</button></header>
+      ${hasTargets ? `<div class="nu-split-body">
+        <div class="nu-donut" style="background:conic-gradient(${stops || "var(--line) 0 100%"})"><span><b>${g.kcal ? fmtNumber(g.kcal) : "–"}</b><small>kcal</small></span></div>
+        <ul class="nu-split-list">${split.map((m) => `<li data-k="${m.k}"><i></i><span>${m.label}</span><b>${fmtNumber(m.grams)} g</b><small>${splitTotal ? Math.round((m.kcal / splitTotal) * 100) : 0}%</small></li>`).join("")}</ul>
+      </div>` : `<p class="muted">No targets yet. Set them yourself, or let Sizzle work them out.</p>`}
+      ${p ? `<details class="nu-how"><summary>How Sizzle worked it out</summary>${calorieBreakdownHtml(p, g.kcal || 0)}</details>` : ""}
+    </section>
+
+    <section class="nu-card" id="nu-week"><span class="skel skel-panel"></span></section>
+    <div class="nu-tip" id="nu-tip" hidden></div>
     <button class="pf-card pf-setting pf-link pg-meal-stats" data-go="#/meals/stats"><span>See what you've been eating</span><span class="item-chev">${CHEVRON}</span></button>`;
+}
+
+async function loadNutritionLive() {
+  const g = userGoals || {};
+  const today = new Date();
+  const days = Array.from({ length: 7 }, (_, i) => { const d = new Date(today); d.setDate(d.getDate() - 6 + i); return localKey(d); });
+  let data, water;
+  try {
+    [data, water] = await Promise.all([api(`nutrition?from=${days[0]}&to=${days[6]}`), api(`water?day=${days[6]}`).catch(() => null)]);
+  } catch {
+    if ($("#nu-today")) $("#nu-today").innerHTML = `<p class="muted">Couldn't load your meals just now.</p>`;
+    return;
+  }
+  if (!$("#nu-today")) return; // left the tab
+  const per = Object.fromEntries(days.map((d) => [d, { kcal: 0, protein: 0, carbs: 0, fat: 0, meals: 0 }]));
+  for (const m of data.meals) {
+    const t = per[m.day];
+    if (!t) continue;
+    t.kcal += m.kcal || 0; t.protein += m.protein || 0; t.carbs += m.carbs || 0; t.fat += m.fat || 0; t.meals += 1;
+  }
+  const now = per[days[6]];
+  const pct = (v, goal) => (goal ? Math.min(100, (v / goal) * 100) : 0);
+  const left = g.kcal ? g.kcal - now.kcal : null;
+  const macroRow = (k, label, v, goal) => `<div class="nu-macro" data-k="${k}">
+      <div class="nu-macro-head"><span><i></i>${label}</span><b>${fmtNumber(Math.round(v))}${goal ? `<small> / ${fmtNumber(goal)} g</small>` : " g"}</b></div>
+      <span class="nu-track"><i style="width:${pct(v, goal)}%"></i></span></div>`;
+  $("#nu-today").innerHTML = `
+    <header class="nu-head"><h3>Today</h3><button class="link" data-go="#/meals">Log food</button></header>
+    <div class="nu-today-body">
+      <div class="nu-ring${left !== null && left < 0 ? " over" : ""}" style="--p:${g.kcal ? pct(now.kcal, g.kcal) : 0}">
+        <span><b>${fmtNumber(Math.round(now.kcal))}</b><small>${g.kcal ? `of ${fmtNumber(g.kcal)}` : "kcal"}</small></span>
+      </div>
+      <div class="nu-macros">
+        ${macroRow("protein", "Protein", now.protein, g.protein)}${macroRow("carbs", "Carbs", now.carbs, g.carbs)}${macroRow("fat", "Fat", now.fat, g.fat)}
+      </div>
+    </div>
+    <div class="nu-chips">
+      ${left !== null ? `<span class="nu-chip${left < 0 ? " warn" : ""}">${left >= 0 ? `${fmtNumber(Math.round(left))} kcal left` : `${fmtNumber(Math.round(-left))} kcal over`}</span>` : ""}
+      ${g.protein ? `<span class="nu-chip${now.protein >= g.protein ? " ok" : ""}">${now.protein >= g.protein ? "Protein hit ✓" : `${fmtNumber(Math.round(g.protein - now.protein))} g protein to go`}</span>` : ""}
+      ${water ? `<span class="nu-chip water">\u{1F4A7} ${water.glasses} of ${water.goal} glasses</span>` : ""}
+    </div>`;
+
+  // The week: each day's calories against the target, and protein days.
+  const max = Math.max(g.kcal || 0, ...days.map((d) => per[d].kcal)) * 1.1 || 1;
+  const logged = days.filter((d) => per[d].meals);
+  const proteinDays = g.protein ? days.filter((d) => per[d].protein >= g.protein).length : null;
+  const onTarget = g.kcal ? days.filter((d) => per[d].meals && Math.abs(per[d].kcal - g.kcal) <= g.kcal * 0.1).length : null;
+  const avg = logged.length ? Math.round(logged.reduce((t, d) => t + per[d].kcal, 0) / logged.length) : 0;
+  const WD = ["S", "M", "T", "W", "T", "F", "S"];
+  $("#nu-week").innerHTML = `
+    <header class="nu-head"><h3>Last 7 days</h3><span class="muted">${logged.length ? `avg ${fmtNumber(avg)} kcal` : "Nothing logged yet"}</span></header>
+    <div class="nu-bars" style="--goal-n:${g.kcal ? g.kcal / max : 0}">
+      ${g.kcal ? `<span class="nu-goal-line"><em>${fmtNumber(g.kcal)}</em></span>` : ""}
+      ${days.map((d) => {
+        const t = per[d];
+        const near = g.kcal && t.meals && Math.abs(t.kcal - g.kcal) <= g.kcal * 0.1;
+        const over = g.kcal && t.kcal > g.kcal * 1.1;
+        return `<div class="nu-bar${d === days[6] ? " today" : ""}${near ? " near" : ""}${over ? " over" : ""}" title="${fmtNumber(Math.round(t.kcal))} kcal">
+          <span style="height:${(t.kcal / max) * 100}%">${g.protein && t.protein >= g.protein ? `<i class="nu-p" aria-label="Protein hit"></i>` : ""}</span>
+          <small>${WD[keyToDate(d).getDay()]}</small></div>`;
+      }).join("")}
+    </div>
+    <div class="nu-stats">
+      ${onTarget !== null ? `<div><b>${onTarget}<small>/7</small></b><span>days on target</span></div>` : ""}
+      ${proteinDays !== null ? `<div><b>${proteinDays}<small>/7</small></b><span>protein days</span></div>` : ""}
+      <div><b>${logged.length}<small>/7</small></b><span>days logged</span></div>
+    </div>`;
+
+  // Sizzle's tip, from the week.
+  const tip = !logged.length ? "Log your first meal and I'll start keeping score. Breakfast counts!"
+    : proteinDays !== null && proteinDays < 4 ? `Protein's the one to chase: ${proteinDays} of 7 days so far. A shake or Greek yogurt after training makes it easy.`
+    : onTarget !== null && onTarget >= 5 ? `${onTarget} of 7 days right on target. That's how plans turn into results!`
+    : logged.length < 5 ? `You logged ${logged.length} of the last 7 days. The more you log, the better I can help.`
+    : g.kcal && avg > g.kcal * 1.1 ? "You're running a bit over most days. Try swapping one snack for something lighter."
+    : g.kcal && avg < g.kcal * 0.85 ? "You're under your target most days. Don't under-fuel your training!"
+    : "Nice and steady this week. Keep it sizzling!";
+  const tipEl = $("#nu-tip");
+  tipEl.hidden = false;
+  tipEl.innerHTML = `<img src="/squad/sizzle-proud.webp" width="48" height="48" alt=""><p><b>Sizzle</b>${esc(tip)}</p>`;
+  animateIn($("#nu-week"));
 }
 
 function drawBody() {
   const box = $("#profile-body");
   if (box && bodyLogs) box.innerHTML = bodySectionHtml(box.dataset.part);
+  if (box?.dataset.part === "nutrition") loadNutritionLive();
 }
 
 async function loadBody() {

@@ -2191,3 +2191,88 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
 .pf-pick-main { flex:1; min-width:0; }
 #pf-focus .pf-score { border-width:2px; }
 #pf-focus .pf-ring { filter:drop-shadow(0 0 8px color-mix(in srgb, var(--torch) 40%, transparent)); }
+
+/* ---------- Progress › Nutrition: Sizzle's corner ---------- */
+#profile-body[data-part="nutrition"] { --m-protein:var(--viz-1); --m-carbs:var(--viz-2); --m-fat:var(--viz-3); display:grid; gap:14px; }
+.nu-hero { position:relative; display:flex; align-items:center; gap:10px; padding:16px 16px 16px 8px; border-radius:22px; overflow:hidden;
+  border:2px solid color-mix(in srgb, var(--sizzle) 60%, var(--line)); box-shadow:0 4px 0 var(--sizzle-edge);
+  background:radial-gradient(130% 120% at 0% 0%, color-mix(in srgb, var(--sizzle) 26%, transparent), transparent 60%), var(--card); }
+.nu-hero-art { flex:none; width:112px; height:112px; object-fit:contain; filter:drop-shadow(0 6px 10px rgba(0,0,0,.3)); animation:nu-bob 3.2s ease-in-out infinite; }
+@keyframes nu-bob { 50% { transform:translateY(-4px) rotate(-2deg); } }
+.nu-hero-text { position:relative; z-index:1; display:grid; gap:2px; min-width:0; }
+.nu-kicker { font-size:11px; font-weight:900; letter-spacing:.08em; text-transform:uppercase; color:var(--sizzle); }
+.nu-hero h2 { margin:0; font-size:22px; font-weight:900; line-height:1.15; }
+.nu-hero-kcal { margin:2px 0 0; font-size:14px; color:var(--muted); font-weight:700; }
+.nu-hero-kcal b { font-size:24px; font-weight:900; color:var(--text); font-variant-numeric:tabular-nums; }
+.nu-hero-meta { margin:0; font-size:12.5px; color:var(--muted); font-weight:600; }
+.nu-hero-btn { justify-self:start; margin-top:8px; padding:8px 14px; min-height:0; font-size:14px; }
+.nu-card { padding:16px; border-radius:22px; border:2px solid var(--line); background:var(--card); box-shadow:0 4px 0 var(--line); }
+.nu-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px; margin-bottom:12px; }
+.nu-head h3 { margin:0; font-size:18px; font-weight:900; }
+.nu-head .muted { font-size:13px; font-weight:700; }
+.nu-today-body { display:flex; align-items:center; gap:16px; }
+.nu-ring { --p:0; position:relative; flex:none; display:grid; place-items:center; width:112px; height:112px; border-radius:50%;
+  background:conic-gradient(var(--sizzle) calc(var(--p) * 1%), color-mix(in srgb, var(--line) 85%, transparent) 0); transition:--p 900ms var(--ease); }
+.nu-ring.over { background:conic-gradient(var(--go) calc(var(--p) * 1%), var(--line) 0); }
+.nu-ring::before { content:""; position:absolute; inset:11px; border-radius:50%; background:var(--card); }
+.nu-ring span { position:relative; display:grid; text-align:center; }
+.nu-ring b { font-size:24px; font-weight:900; font-variant-numeric:tabular-nums; line-height:1; }
+.nu-ring small { margin-top:3px; font-size:11px; font-weight:700; color:var(--muted); }
+.nu-macros { flex:1; min-width:0; display:grid; gap:10px; }
+.nu-macro { --m:var(--m-protein); }
+.nu-macro[data-k="carbs"] { --m:var(--m-carbs); } .nu-macro[data-k="fat"] { --m:var(--m-fat); }
+.nu-macro-head { display:flex; justify-content:space-between; gap:6px; margin-bottom:4px; font-size:13px; }
+.nu-macro-head span { display:flex; align-items:center; gap:6px; font-weight:700; color:var(--muted); }
+.nu-macro-head span i { width:9px; height:9px; border-radius:50%; background:var(--m); }
+.nu-macro-head b { font-weight:900; font-variant-numeric:tabular-nums; }
+.nu-macro-head small { color:var(--muted); font-weight:700; }
+.nu-track { display:block; height:9px; border-radius:999px; background:color-mix(in srgb, var(--line) 75%, transparent); overflow:hidden; }
+.nu-track i { display:block; height:100%; border-radius:inherit; background:var(--m); animation:nu-grow 900ms var(--ease) both; transform-origin:left; }
+@keyframes nu-grow { from { transform:scaleX(0); } }
+.nu-chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:14px; }
+.nu-chip { padding:5px 11px; border-radius:999px; font-size:12.5px; font-weight:800; background:color-mix(in srgb, var(--text) 7%, transparent); }
+.nu-chip.ok { background:color-mix(in srgb, var(--sizzle) 22%, transparent); color:var(--sizzle); }
+.nu-chip.warn { background:color-mix(in srgb, var(--go) 20%, transparent); color:var(--go); }
+.nu-chip.water { background:color-mix(in srgb, var(--ember) 18%, transparent); color:var(--ember); }
+.nu-split-body { display:flex; align-items:center; gap:18px; }
+.nu-donut { position:relative; flex:none; display:grid; place-items:center; width:104px; height:104px; border-radius:50%; animation:nu-spin-in 800ms var(--ease) both; }
+@keyframes nu-spin-in { from { transform:rotate(-120deg) scale(.7); opacity:0; } }
+.nu-donut::before { content:""; position:absolute; inset:16px; border-radius:50%; background:var(--card); }
+.nu-donut span { position:relative; display:grid; text-align:center; }
+.nu-donut b { font-size:19px; font-weight:900; line-height:1; }
+.nu-donut small { font-size:11px; color:var(--muted); font-weight:700; }
+.nu-split-list { flex:1; margin:0; padding:0; list-style:none; display:grid; gap:8px; }
+.nu-split-list li { display:grid; grid-template-columns:auto 1fr auto auto; align-items:center; gap:8px; font-size:14px; }
+.nu-split-list li i { width:12px; height:12px; border-radius:4px; background:var(--m-protein); }
+.nu-split-list li[data-k="carbs"] i { background:var(--m-carbs); } .nu-split-list li[data-k="fat"] i { background:var(--m-fat); }
+.nu-split-list li span { font-weight:700; color:var(--muted); }
+.nu-split-list li b { font-weight:900; font-variant-numeric:tabular-nums; }
+.nu-split-list li small { min-width:34px; text-align:right; font-size:12px; font-weight:800; color:var(--muted); }
+.nu-how { margin-top:12px; border-top:1px solid var(--line); padding-top:10px; }
+.nu-how summary { cursor:pointer; font-size:13px; font-weight:800; color:var(--sizzle); }
+.nu-bars { position:relative; display:grid; grid-template-columns:repeat(7, 1fr); gap:8px; height:150px; align-items:end; padding-bottom:20px; }
+.nu-goal-line { position:absolute; z-index:1; left:0; right:0; bottom:calc(20px + 130px * var(--goal-n, 0)); border-top:2px dashed color-mix(in srgb, var(--sizzle) 70%, transparent); pointer-events:none; }
+.nu-goal-line em { position:absolute; right:0; top:-18px; font-style:normal; font-size:10px; font-weight:800; color:var(--sizzle); }
+.nu-bar { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; }
+.nu-bar span { position:relative; width:100%; max-width:30px; min-height:4px; border-radius:8px 8px 4px 4px; background:color-mix(in srgb, var(--text) 18%, transparent);
+  transform-origin:bottom; animation:nu-rise 700ms var(--ease) both; }
+.nu-bar:nth-child(2) span { animation-delay:40ms; } .nu-bar:nth-child(3) span { animation-delay:80ms; } .nu-bar:nth-child(4) span { animation-delay:120ms; }
+.nu-bar:nth-child(5) span { animation-delay:160ms; } .nu-bar:nth-child(6) span { animation-delay:200ms; } .nu-bar:nth-child(7) span { animation-delay:240ms; } .nu-bar:nth-child(8) span { animation-delay:280ms; }
+@keyframes nu-rise { from { transform:scaleY(0); } }
+.nu-bar.near span { background:linear-gradient(180deg, var(--sizzle), var(--sizzle-edge)); }
+.nu-bar.over span { background:linear-gradient(180deg, var(--torch), var(--go)); }
+.nu-bar.today span { box-shadow:0 0 0 2px var(--card), 0 0 0 4px var(--sizzle); }
+.nu-bar small { position:absolute; bottom:-20px; font-size:11px; font-weight:800; color:var(--muted); }
+.nu-bar.today small { color:var(--sizzle); }
+.nu-p { position:absolute; top:-8px; left:50%; translate:-50% 0; width:10px; height:10px; border-radius:50%; background:var(--m-protein); box-shadow:0 0 0 2px var(--card); }
+.nu-stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(0,1fr)); gap:8px; margin-top:12px; }
+.nu-stats div { display:grid; justify-items:center; padding:8px 4px; border-radius:14px; background:color-mix(in srgb, var(--text) 5%, transparent); }
+.nu-stats b { font-size:20px; font-weight:900; }
+.nu-stats b small { font-size:12px; color:var(--muted); }
+.nu-stats span { font-size:11.5px; font-weight:700; color:var(--muted); }
+.nu-tip { display:flex; align-items:center; gap:10px; padding:12px 14px; border-radius:18px; border:2px dashed color-mix(in srgb, var(--sizzle) 55%, var(--line));
+  background:color-mix(in srgb, var(--sizzle) 8%, var(--card)); }
+.nu-tip img { flex:none; width:48px; height:48px; object-fit:contain; }
+.nu-tip p { margin:0; font-size:14px; line-height:1.4; }
+.nu-tip b { display:block; font-size:12px; font-weight:900; letter-spacing:.06em; text-transform:uppercase; color:var(--sizzle); }
+@media (prefers-reduced-motion: reduce) { .nu-hero-art, .nu-track i, .nu-donut, .nu-bar span { animation:none; } }
