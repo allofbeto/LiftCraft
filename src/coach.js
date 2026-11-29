@@ -103,6 +103,7 @@ const DOSE = {
   maintain: [[3, 6, 10, 120], [3, 10, 12, 60]],
 };
 const SLOTS_FOR_MINUTES = { 30: 4, 45: 5, 60: 6, 75: 7 };
+const REST_CHOICES = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300]; // rest between sets someone can pick
 
 /* ---------- answers ---------- */
 
@@ -121,9 +122,10 @@ export function parseAnswers(body) {
   const limits = Array.isArray(a.limits) ? [...new Set(a.limits)].filter((l) => l in LIMITS) : [];
   const care = Array.isArray(a.care) ? [...new Set(a.care)].filter((c) => CARE.includes(c)) : [];
   const age = Number(a.age);
+  const restSec = REST_CHOICES.includes(Number(a.restSec)) ? Number(a.restSec) : null; // null: Blaze picks per exercise
   return {
     answers: {
-      goal, experience, minutes, equipment, split, limits, care,
+      goal, experience, minutes, equipment, split, limits, care, restSec,
       weekdays: weekdays.sort((x, y) => ((x + 6) % 7) - ((y + 6) % 7)), // Monday first
       note: String(a.note || "").replace(/\s+/g, " ").trim().slice(0, NOTE_MAX),
       minor: Number.isFinite(age) && age > 0 && age < 18,
@@ -503,6 +505,8 @@ export async function handleCoach(request, env, user, { method, id, sub, section
     if (used >= DAILY_BUILDS) return json({ error: "That's a lot of plans for one day. Try again tomorrow." }, 429);
     const own = await lifterHistory(env, user.id);
     const { plan, source } = await buildPlan(env, answers, catalog, own);
+    // Their own rest between sets, when they picked one instead of Blaze's.
+    if (answers.restSec) for (const d of plan.days) for (const e of d.exercises) e.restSec = answers.restSec;
     // One draft at a time: an older one that was never started goes.
     await env.DB.prepare("DELETE FROM coach_plans WHERE user_id = ? AND status = 'draft'").bind(user.id).run();
     const r = await env.DB.prepare(
@@ -514,30 +518,54 @@ export async function handleCoach(request, env, user, { method, id, sub, section
   const row = id && (await env.DB.prepare("SELECT * FROM coach_plans WHERE id = ? AND user_id = ?").bind(id, user.id).first());
   if (!row) return json({ error: "Not found." }, 404);
 
-  // Start: every exercise becomes one in their library (new ones go in a "Coach plan" folder),
-  // Blaze's weekly goal becomes the plan's days, and any earlier plan ends.
+  // Start: each training day gets its own folder on Workouts (reused when one by that name is
+  // already there) scheduled on its weekday, every exercise becomes one in their library (new
+  // ones go in their day's folder), and any earlier plan ends, its folders' schedules cleared.
   if (method === "POST" && sub === "start") {
     if (row.status !== "draft") return json({ error: "This plan has already been started." }, 409);
     const plan = JSON.parse(row.plan);
     const byId = new Map(catalog.map((x) => [x.id, x]));
-    const { results: mine } = await env.DB.prepare("SELECT id, catalog_id AS catalogId FROM exercises WHERE user_id = ?").bind(user.id).all();
-    const owned = new Set(mine.map((x) => x.id));
+    const { results: mine } = await env.DB.prepare("SELECT id, catalog_id AS catalogId, folder_id AS folderId FROM exercises WHERE user_id = ?").bind(user.id).all();
+    const owned = new Map(mine.map((x) => [x.id, x]));
     const ownedByCatalog = new Map(mine.filter((x) => x.catalogId).map((x) => [x.catalogId, x.id]));
-    let folderId = null;
+
+    // One folder per day name ("Push", "Upper A"), on every weekday that name trains.
+    const dayFolders = new Map();
+    for (const day of plan.days) {
+      const name = String(day.name || "Workout").slice(0, 40);
+      if (!dayFolders.has(name)) dayFolders.set(name, { weekdays: [] });
+      dayFolders.get(name).weekdays.push(day.weekday);
+    }
+    const oldActive = await env.DB.prepare("SELECT plan FROM coach_plans WHERE user_id = ? AND status = 'active'").bind(user.id).first();
+    const oldFolderIds = new Set();
+    try { for (const d of JSON.parse(oldActive?.plan || "{}").days || []) if (d.folderId) oldFolderIds.add(d.folderId); } catch { /* an old plan without folders */ }
+    for (const [name, f] of dayFolders) {
+      const found = await env.DB.prepare("SELECT id FROM folders WHERE user_id = ? AND parent_id IS NULL AND name = ? COLLATE NOCASE ORDER BY id LIMIT 1").bind(user.id, name).first();
+      const days = [...new Set(f.weekdays)].sort((a, b) => a - b).join(",");
+      f.id = found?.id ?? (await env.DB.prepare(
+        "INSERT INTO folders (user_id, name, position, weekdays) SELECT ?, ?, COALESCE(MAX(position), 0) + 1, ? FROM folders WHERE user_id = ? RETURNING id",
+      ).bind(user.id, name, days, user.id).first()).id;
+      if (found) await env.DB.prepare("UPDATE folders SET weekdays = ? WHERE id = ?").bind(days, f.id).run();
+      oldFolderIds.delete(f.id);
+    }
+    for (const fid of oldFolderIds) await env.DB.prepare("UPDATE folders SET weekdays = '' WHERE id = ? AND user_id = ?").bind(fid, user.id).run();
+
     const made = new Map();
     for (const day of plan.days) {
+      const folderId = dayFolders.get(String(day.name || "Workout").slice(0, 40)).id;
+      day.folderId = folderId;
       for (const e of day.exercises) {
         const [kind, ref] = e.ref.split(/:(.+)/);
-        if (kind === "own" && owned.has(Number(ref))) e.exerciseId = Number(ref);
-        else if (kind === "cat" && ownedByCatalog.has(ref)) e.exerciseId = ownedByCatalog.get(ref);
+        if (kind === "own" && owned.has(Number(ref))) {
+          e.exerciseId = Number(ref);
+          // A loose exercise moves into its first day's folder; one already filed stays put.
+          if (owned.get(e.exerciseId).folderId == null) {
+            await env.DB.prepare("UPDATE exercises SET folder_id = ? WHERE id = ? AND user_id = ?").bind(folderId, e.exerciseId, user.id).run();
+            owned.get(e.exerciseId).folderId = folderId;
+          }
+        } else if (kind === "cat" && ownedByCatalog.has(ref)) e.exerciseId = ownedByCatalog.get(ref);
         else if (kind === "cat" && made.has(ref)) e.exerciseId = made.get(ref);
         else if (kind === "cat" && byId.has(ref)) {
-          if (folderId == null) {
-            const f = await env.DB.prepare("SELECT id FROM folders WHERE user_id = ? AND name = 'Coach plan' AND parent_id IS NULL").bind(user.id).first();
-            folderId = f?.id ?? (await env.DB.prepare(
-              "INSERT INTO folders (user_id, name, position) SELECT ?, 'Coach plan', COALESCE(MAX(position), 0) + 1 FROM folders WHERE user_id = ? RETURNING id",
-            ).bind(user.id, user.id).first()).id;
-          }
           e.exerciseId = await createFromCatalog(env, user.id, folderId, byId.get(ref));
           made.set(ref, e.exerciseId);
         }
@@ -551,6 +579,19 @@ export async function handleCoach(request, env, user, { method, id, sub, section
       env.DB.prepare("UPDATE users SET training_days = ? WHERE id = ?").bind(plan.days.length, user.id),
     ]);
     return json({ plan: planRow({ ...row, status: "active", started_at: now, plan: JSON.stringify(plan) }) });
+  }
+
+  // Change one exercise's rest between sets, everywhere it's in this plan: { exerciseId, restSec }.
+  if (method === "PUT" && sub === "rest") {
+    const exerciseId = Number(body?.exerciseId);
+    const restSec = Math.round(Number(body?.restSec));
+    if (!Number.isInteger(exerciseId) || !(restSec >= 0 && restSec <= 600)) return json({ error: "Pick a rest time." }, 400);
+    const plan = JSON.parse(row.plan);
+    let changed = 0;
+    for (const d of plan.days) for (const e of d.exercises) if (e.exerciseId === exerciseId) { e.restSec = restSec; changed++; }
+    if (!changed) return json({ error: "That exercise isn't in this plan." }, 404);
+    await env.DB.prepare("UPDATE coach_plans SET plan = ? WHERE id = ?").bind(JSON.stringify(plan), row.id).run();
+    return json({ plan: planRow({ ...row, plan: JSON.stringify(plan) }) });
   }
 
   // End a plan, or throw away a draft. The exercises and everything logged stay.

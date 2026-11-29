@@ -85,9 +85,15 @@ function startPlanSession() {
 // Any folder as a workout: 3 sets with 90 seconds' rest for lifts, one go at cardio.
 function startFolderSession(folderId) {
   const f = folders.find((y) => y.id === folderId);
-  const items = exercises.filter((x) => x.folderId === folderId).map((x) => ({
-    id: x.id, name: x.name, kind: x.kind, sets: x.kind === "cardio" ? 1 : 3, repsLow: 0, repsHigh: 0, restSec: x.kind === "cardio" ? 0 : 90,
-  }));
+  // A plan day's folder runs the plan's order, sets, reps and rest, plus anything else filed in it.
+  const day = folderPlanDay(folderId);
+  const plan = day ? day.exercises.map((e) => ({ e, x: exercises.find((y) => y.id === e.exerciseId) })).filter((p) => p.x) : [];
+  const items = [
+    ...plan.map(({ e, x }) => ({ id: x.id, name: x.name, kind: x.kind, sets: e.sets, repsLow: e.repsLow, repsHigh: e.repsHigh, restSec: e.restSec })),
+    ...exercises.filter((x) => x.folderId === folderId && !plan.some((p) => p.x.id === x.id)).map((x) => ({
+      id: x.id, name: x.name, kind: x.kind, sets: x.kind === "cardio" ? 1 : 3, repsLow: 0, repsHigh: 0, restSec: x.kind === "cardio" ? 0 : 90,
+    })),
+  ];
   startSession(f?.name || "Workout", items);
 }
 
@@ -119,7 +125,7 @@ function sessionBarHtml(x) {
       <button type="button" class="sess-chip" data-sess="list">Exercise ${idx + 1} of ${n}</button>
     </div>
     <div class="sess-dots" aria-hidden="true">${session.items.map((i) => `<i class="${i.state}${i.id === item.id ? " cur" : ""}"></i>`).join("")}</div>
-    <div class="sess-now"><b>${now}</b>${item.restSec && item.kind !== "cardio" && !allSets ? `<span>${fmtRest(item.restSec)} rest</span>` : ""}<span class="sess-resting" id="sess-rest"></span></div>
+    <div class="sess-now"><b>${now}</b>${item.kind !== "cardio" && !allSets ? `<button type="button" class="sess-rest-chip" data-sess="rest-pick" data-id="${item.id}" aria-label="Rest ${fmtRest(item.restSec || 90)} between sets. Change">${CLOCK_GLYPH}${fmtRest(item.restSec || 90)} rest</button>` : ""}<span class="sess-resting" id="sess-rest"></span></div>
     <div class="sess-actions">
       ${allSets ? "" : `<button type="button" class="sess-btn ghost" data-sess="later" data-id="${item.id}">Busy? Do it later</button>`}
       <button type="button" class="sess-btn${allSets ? " primary" : ""}" data-sess="next" data-id="${item.id}">${allSets ? "Next exercise ›" : "Skip ›"}</button>
@@ -174,6 +180,8 @@ function sessTick() {
     }
     const bar = $("#sess-rest");
     if (bar) bar.textContent = session.rest.up ? "Rest's up!" : `Resting ${fmtRest(left)}`;
+    drawRestPill();
+    sudokuRestTick?.();
   }, 250);
 }
 
@@ -210,14 +218,17 @@ function drawRest() {
   const item = sessItem(r.id);
   const lastSet = r.kind === "set" && detail?.exercise.id === r.id ? detail.sets.filter((s) => s.day === sessToday()).at(-1) : null;
   const ring = `<div class="rest-ring${r.up ? " up" : ""}" style="--p:${r.up ? 0 : left / r.total}">
-      <span><b>${r.up ? "Go!" : fmtRest(left)}</b><small>${r.up ? "rest's up" : "rest"}</small></span></div>`;
-  const more = r.up ? "" : `<button type="button" class="sess-btn ghost" data-sess="more">+30s</button>`;
+      <span><b>${r.up ? "Go!" : fmtRest(left)}</b><small>${r.up ? "rest's up" : "rest"}</small></span><span class="rest-bump" aria-hidden="true"></span></div>`;
+  const more = r.up ? "" : `<div class="rest-adj" role="group" aria-label="Change this rest">
+      <button type="button" data-sess="less" aria-label="15 seconds less">−15s</button><button type="button" data-sess="more" aria-label="30 seconds more">+30s</button></div>`;
   let body;
   if (r.kind === "set") {
     body = `
       <p class="rest-k">${r.up ? "Time for" : "Next up"}</p>
       <h2>Set ${r.setNo} of ${item.sets}</h2>
       <p class="rest-sub">${esc(item.name)}${sessReps(item) ? ` · ${sessReps(item)} reps` : ""}${lastSet ? `<br>Last set: ${esc(setText(lastSet))}` : ""}</p>
+      ${lastWinHtml(item.id)}
+      <button type="button" class="rest-pick-link" data-sess="rest-pick" data-id="${item.id}">${CLOCK_GLYPH} ${fmtRest(item.restSec || 90)} between sets · Change</button>
       <div class="rest-actions">
         <button type="button" class="sess-btn primary big" data-sess="go" data-id="${item.id}">${r.up ? `Start set ${r.setNo}` : "Skip rest"}</button>
         ${more}
@@ -247,7 +258,7 @@ function drawRest() {
   }
   // Ember's brain break, for people who said yes in the squad chat: a puzzle while the clock runs.
   const ember = coachProfile?.brainBreaks && !r.up
-    ? `<button type="button" class="rest-ember" data-sess="puzzle"><img src="/squad/ember-curious.webp" width="32" height="32" alt=""><span>Brain break while you rest</span></button>`
+    ? `<button type="button" class="rest-ember" data-sess="puzzle"><img src="/squad/ember-curious.webp" width="32" height="32" alt=""><span>Brain break while you rest<small>${restLeft() <= 150 ? "A quick 4×4 that fits your rest" : "Plenty of time for a puzzle"}</small></span><b aria-hidden="true">›</b></button>`
     : "";
   restDialog().innerHTML = `
     <div class="rest-card${r.up ? " up" : ""}">
@@ -266,6 +277,7 @@ function closeRest(clear = true) {
   const dlg = $("#rest-dlg");
   if (dlg?.open) dlg.close();
   redrawSessBar();
+  drawRestPill();
 }
 
 function redrawSessBar() {
@@ -276,7 +288,9 @@ function redrawSessBar() {
 function goToItem(id) {
   session.at = id;
   saveSession();
-  closeRest();
+  // Starting the set or exercise the rest was for ends the rest; picking another one keeps the
+  // countdown going in the pill at the bottom.
+  closeRest(!session.rest || session.rest.id === id);
   if (location.hash !== `#/exercise/${id}`) location.hash = `#/exercise/${id}`;
   else redrawSessBar();
 }
@@ -366,6 +380,119 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+/* ---------- changing the rest ---------- */
+
+const CLOCK_GLYPH = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/></svg>`;
+
+// +30s or −15s: the ring glides to its new spot and the change floats up, no redraw.
+function bumpRest(delta) {
+  const r = session?.rest;
+  if (!r) return;
+  const left = restLeft();
+  const change = delta < 0 ? -Math.min(-delta, Math.max(0, left - 5)) : delta; // never below 5 seconds
+  if (!change) return;
+  r.endAt += change * 1000;
+  r.total = Math.max(r.total + change, restLeft());
+  r.up = false;
+  saveSession();
+  const ring = $("#rest-dlg .rest-ring");
+  if (!ring || ring.classList.contains("up")) return drawRest();
+  ring.classList.remove("bumped");
+  void ring.offsetWidth; // restart the animation
+  ring.classList.add("bumped");
+  ring.style.setProperty("--p", restLeft() / r.total);
+  ring.querySelector("b").textContent = fmtRest(restLeft());
+  const pop = $("#rest-dlg .rest-bump");
+  if (pop) {
+    pop.textContent = change > 0 ? `+${change}s` : `${change}s`;
+    pop.className = `rest-bump ${change > 0 ? "add" : "cut"}`;
+    void pop.offsetWidth;
+    pop.classList.add("show");
+  }
+  try { navigator.vibrate?.(12); } catch { /* no vibration */ }
+}
+
+// Blaze's rest for this exercise, from the goal: longer for heavy, low-rep work.
+function blazeRestFor(item) {
+  const goal = activePlan()?.answers?.goal || coachProfile?.goal || "gain";
+  const [big, small] = COACH_REST[goal] || COACH_REST.gain;
+  return item.repsHigh && item.repsHigh <= 10 ? big : item.repsHigh ? small : big;
+}
+
+const REST_STEPS = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
+function showRestPicker(id) {
+  const item = sessItem(id);
+  if (!item) return;
+  const pick = blazeRestFor(item);
+  const goal = activePlan()?.answers?.goal || coachProfile?.goal || "gain";
+  const inPlan = activePlan()?.days.some((d) => d.exercises.some((e) => e.exerciseId === id));
+  const dlg = restDialog();
+  dlg.innerHTML = `
+    <div class="rest-card picker">
+      <button type="button" class="rest-hide" data-sess="${session.rest ? "back-rest" : "hide"}">${session.rest ? "Back" : "Close"}</button>
+      <div class="rest-head">${idleSprite("blaze", { small: true, cls: "rest-art" })}</div>
+      <p class="rest-k">Rest between sets</p>
+      <h2>${esc(item.name)}</h2>
+      <p class="rest-sub">Blaze's pick for ${esc((PLAN_GOALS[goal]?.plan || "your goal").toLowerCase())}: <b>${fmtRest(pick)}</b>. ${esc(COACH_REST_WHY[goal] ? COACH_REST_WHY[goal][0].toUpperCase() + COACH_REST_WHY[goal].slice(1) : "")}</p>
+      <div class="rest-grid">${REST_STEPS.map((v) => `<button type="button" class="rest-opt${v === (item.restSec || 90) ? " on" : ""}" data-sess="rest-set" data-item="${id}" data-v="${v}">
+        ${v === pick ? `<em>Blaze</em>` : ""}<b>${fmtRest(v)}</b></button>`).join("")}</div>
+      <p class="rest-sub small">${inPlan ? "Saved to your plan for every day with this exercise." : "Used for the rest of this workout."}</p>
+    </div>`;
+  openSessDialog(dlg);
+}
+
+async function setItemRest(id, sec) {
+  const item = sessItem(id);
+  if (!item) return;
+  const before = item.restSec;
+  item.restSec = sec;
+  // A rest that's running for this exercise starts over at the new length.
+  if (session.rest?.kind === "set" && session.rest.id === id && !session.rest.up) {
+    const started = session.rest.endAt - session.rest.total * 1000;
+    session.rest.total = sec;
+    session.rest.endAt = Math.max(Date.now() + 5000, started + sec * 1000);
+  }
+  saveSession();
+  session.rest ? drawRest() : closeRest(false);
+  redrawSessBar();
+  const plan = activePlan();
+  if (plan?.days.some((d) => d.exercises.some((e) => e.exerciseId === id))) {
+    try {
+      ({ plan: coachPlan } = await api(`coach/plans/${plan.id}/rest`, { method: "PUT", body: { exerciseId: id, restSec: sec } }));
+      toast(`${fmtRest(sec)} rest saved to your plan`);
+    } catch (e) {
+      item.restSec = before;
+      saveSession();
+      toast(e.message || "Couldn't save that rest.", { error: true });
+    }
+  }
+}
+
+/* ---------- the rest pill: the countdown, wherever they go ---------- */
+
+function drawRestPill() {
+  let pill = $("#rest-pill");
+  const r = session?.rest;
+  const show = r && !$("#rest-dlg")?.open && !$("#sudoku")?.open;
+  if (!show) return pill && (pill.hidden = true);
+  if (!pill) {
+    pill = document.createElement("button");
+    pill.type = "button";
+    pill.id = "rest-pill";
+    pill.className = "rest-pill";
+    pill.dataset.sess = "pill";
+    document.body.append(pill);
+  }
+  const left = restLeft();
+  const item = sessItem(r.id);
+  const what = r.kind === "set" ? `${item?.name ?? ""} · set ${r.setNo}` : `Next: ${item?.name ?? ""}`;
+  pill.hidden = false;
+  pill.classList.toggle("up", !!r.up);
+  pill.style.setProperty("--p", r.up ? 1 : left / r.total);
+  pill.setAttribute("aria-label", r.up ? `Rest's up. ${what}` : `Resting, ${fmtRest(left)} left. ${what}`);
+  pill.innerHTML = `<span class="rp-ring" aria-hidden="true"></span><b>${r.up ? "Go!" : fmtRest(left)}</b><span class="rp-what">${esc(what)}</span><span class="rp-open" aria-hidden="true">›</span>`;
+}
+
 /* ---------- wiring ---------- */
 
 document.addEventListener("click", async (ev) => {
@@ -383,17 +510,19 @@ document.addEventListener("click", async (ev) => {
     if (item && item.state !== "done") item.state = "todo"; // brought back from later or skipped
     goToItem(id);
   } else if (act === "puzzle") {
-    openSudoku(); // opens above the rest screen; the countdown keeps going
+    openSudoku({ rest: true }); // opens above the rest screen, sized to fit; the countdown keeps going
   } else if (act === "hide") {
     closeRest(false); // the countdown keeps going in the bar
   } else if (act === "back-rest") {
     drawRest();
-  } else if (act === "more") {
-    session.rest.endAt += 30000;
-    session.rest.total += 30;
-    session.rest.up = false;
-    saveSession();
-    drawRest();
+  } else if (act === "more" || act === "less") {
+    bumpRest(act === "more" ? 30 : -15);
+  } else if (act === "pill") {
+    showRest();
+  } else if (act === "rest-pick") {
+    showRestPicker(id);
+  } else if (act === "rest-set") {
+    setItemRest(Number(btn.dataset.item), Number(btn.dataset.v));
   } else if (act === "later") {
     // Equipment taken, or not ready: to the back of the line, and on to the next one.
     const item = sessItem(id);

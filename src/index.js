@@ -1107,6 +1107,13 @@ async function trainingFocus(env, user, url) {
 }
 
 // Adds a catalog exercise to someone's library, as picking it from the catalog would. Returns its id.
+// A folder's schedule: weekdays 0-6 (0 = Sunday), stored as "1,4".
+export const parseWeekdays = (v) => String(v || "").split(",").filter((d) => /^[0-6]$/.test(d)).map(Number);
+function cleanWeekdays(v) {
+  if (!Array.isArray(v) || v.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) return null;
+  return [...new Set(v)].sort((a, b) => a - b);
+}
+
 async function createFromCatalog(env, userId, folderId, entry) {
   const traits = catalogTraits(entry);
   const r = await env.DB.prepare(
@@ -1160,7 +1167,7 @@ async function handleData(request, env, url, user) {
   if (resource === "library" && method === "GET") {
     await convertNoteSets(env, { userId: user.id }); // set lines an older app wrote into notes
     const [f, x] = await Promise.all([
-      env.DB.prepare("SELECT id, name, parent_id AS parentId, color FROM folders WHERE user_id = ? ORDER BY position, name COLLATE NOCASE").bind(user.id).all(),
+      env.DB.prepare("SELECT id, name, parent_id AS parentId, color, weekdays FROM folders WHERE user_id = ? ORDER BY position, name COLLATE NOCASE").bind(user.id).all(),
       env.DB.prepare(
         `SELECT x.id, x.name, x.folder_id AS folderId, x.color, x.body_group AS bodyGroup, x.intensity, x.kind, x.icon, x.archived,
                 x.target_sec AS targetSec, x.target_distance AS targetDistance, x.target_unit AS targetUnit,
@@ -1170,7 +1177,7 @@ async function handleData(request, env, url, user) {
          FROM exercises x WHERE x.user_id = ? ORDER BY x.position, x.name COLLATE NOCASE`,
       ).bind(new Date(Date.now() - 63 * 864e5).toISOString().slice(0, 10), user.id).all(), // 9 weeks: which workout is usual on which weekday
     ]);
-    return json({ folders: f.results, exercises: x.results });
+    return json({ folders: f.results.map((r) => ({ ...r, weekdays: parseWeekdays(r.weekdays) })), exercises: x.results });
   }
 
   if (resource === "focus" && method === "GET") return json(await trainingFocus(env, user, url));
@@ -1397,15 +1404,24 @@ async function handleData(request, env, url, user) {
       const parentId = await ownedFolder(env, user.id, body.parentId ?? null);
       if (parentId === undefined) return json({ error: "Folder not found." }, 404);
       const pos = (await env.DB.prepare("SELECT COALESCE(MAX(position), 0) + 1 AS p FROM folders WHERE user_id = ?").bind(user.id).first()).p;
-      const r = await env.DB.prepare("INSERT INTO folders (user_id, name, parent_id, position) VALUES (?, ?, ?, ?)")
-        .bind(user.id, name, parentId, pos)
+      const weekdays = cleanWeekdays(body.weekdays ?? []) || [];
+      const r = await env.DB.prepare("INSERT INTO folders (user_id, name, parent_id, position, weekdays) VALUES (?, ?, ?, ?, ?)")
+        .bind(user.id, name, parentId, pos, weekdays.join(","))
         .run();
-      return json({ folder: { id: r.meta.last_row_id, name, parentId } }, 201);
+      return json({ folder: { id: r.meta.last_row_id, name, parentId, weekdays } }, 201);
     }
     if (method === "PUT" && id) {
-      const name = cleanName(body.name);
-      if (!name) return json({ error: "Name is required." }, 400);
-      await env.DB.prepare("UPDATE folders SET name = ? WHERE id = ? AND user_id = ?").bind(name, id, user.id).run();
+      // Rename, and/or set the weekly schedule.
+      if (body.weekdays !== undefined) {
+        const days = cleanWeekdays(body.weekdays);
+        if (days === null) return json({ error: "Pick days of the week." }, 400);
+        await env.DB.prepare("UPDATE folders SET weekdays = ? WHERE id = ? AND user_id = ?").bind(days.join(","), id, user.id).run();
+      }
+      if (body.name !== undefined) {
+        const name = cleanName(body.name);
+        if (!name) return json({ error: "Name is required." }, 400);
+        await env.DB.prepare("UPDATE folders SET name = ? WHERE id = ? AND user_id = ?").bind(name, id, user.id).run();
+      }
       return json({ ok: true });
     }
     if (method === "DELETE" && id) {

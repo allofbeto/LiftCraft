@@ -213,10 +213,14 @@ function homeFirstButtonHtml(last) {
   const day = plan?.days.find((d) => d.weekday === new Date().getDay());
   const today = localKey(new Date());
   const left = day ? day.exercises.filter((e) => exercises.find((x) => x.id === e.exerciseId)?.lastDay !== today).length : 0;
+  // Without a plan, a folder scheduled for today is today's workout.
+  const folder = !plan ? folders.find((f) => f.weekdays?.includes(new Date().getDay()) && exercises.some((x) => x.folderId === f.id && x.lastDay !== today)) : null;
   const main = day && left
     ? `<button class="duo-btn duo-btn-go duo-continue" data-sess="start-plan"><span class="k">Start today's workout</span><span class="v">${esc(day.name)}</span></button>`
+    : folder
+    ? `<button class="duo-btn duo-btn-go duo-continue" data-sess="start-folder" data-id="${folder.id}"><span class="k">Start today's workout</span><span class="v">${esc(folder.name)}</span></button>`
     : `<button class="duo-btn duo-btn-go duo-continue" data-social="challenge-ask"><span class="k">${day ? "Plan done! Want more?" : "Today's challenge"}</span><span class="v">Take on a challenge</span></button>`;
-  const also = last && !(day && left) ? `<button class="duo-link home-also" data-go="#/exercise/${last.id}">or continue ${esc(last.name)}</button>` : "";
+  const also = last && !(day && left) && !folder ? `<button class="duo-link home-also" data-go="#/exercise/${last.id}">or continue ${esc(last.name)}</button>` : "";
   return main + also;
 }
 

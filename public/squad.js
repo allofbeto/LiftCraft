@@ -215,6 +215,81 @@ function celebrateWeightPR({ weight, unit, previous }) {
   });
 }
 
+/* ---------- wins below a PR: more reps, a better est. 1RM, beating last time ---------- */
+
+const winReps = (s) => s.reps ?? (s.repsLeft != null ? Math.min(s.repsLeft, s.repsRight ?? s.repsLeft) : null);
+const e1rm = (lb, reps) => lb * (1 + reps / 30); // Epley
+
+// What this set beat, before it's saved: { kind, big, short, text } or null. Compares against
+// every earlier set (rep PRs, est. 1RM) and the same set number on the last day trained.
+function setWin(sets, { day, weight, unit, reps }) {
+  const w = Number(weight);
+  if (!(w > 0) || !(reps > 0)) return null;
+  const lb = toLb(w, unit);
+  const prior = sets.filter((s) => s.weight != null && winReps(s) != null && s.durationSec == null);
+  if (!prior.length) return null;
+  const nice = (x) => fmtW(x, unit);
+  // A rep PR: more reps than ever at this weight or heavier.
+  const atOrAbove = prior.filter((s) => toLb(s.weight, s.unit) >= lb - 0.01);
+  const bestReps = atOrAbove.length ? Math.max(...atOrAbove.map(winReps)) : null;
+  if (bestReps !== null && reps > bestReps) {
+    return { kind: "rep-pr", big: true, short: `+${reps - bestReps} rep PR`, text: `Rep PR! ${reps} reps at ${nice(w)}`, sub: `Your best there was ${bestReps}` };
+  }
+  // A better estimated one-rep max than ever.
+  const best1 = Math.max(...prior.map((s) => e1rm(toLb(s.weight, s.unit), winReps(s))));
+  const now1 = e1rm(lb, reps);
+  if (now1 > best1 + 0.5) {
+    const shown = unit === "kg" ? now1 / LB_PER_KG : now1;
+    return { kind: "e1rm", big: true, short: "Best 1RM", text: `New best est. 1RM: ${Math.round(shown)} ${unit}`, sub: `${reps} × ${nice(w)}` };
+  }
+  // Against the same set last time.
+  const lastDay = prior.filter((s) => s.day < day).reduce((m, s) => (s.day > m ? s.day : m), "");
+  if (!lastDay) return null;
+  const n = sets.filter((s) => s.day === day && s.durationSec == null).length; // this is set n + 1 today
+  const then = prior.filter((s) => s.day === lastDay)[n];
+  if (!then) return null;
+  const thenLb = toLb(then.weight, then.unit);
+  const thenReps = winReps(then);
+  if (lb > thenLb + 0.01) {
+    const plus = then.unit === unit ? `+${Number((w - then.weight).toFixed(2))} ${unit}` : "Heavier";
+    return { kind: "heavier", short: plus, text: `${plus} on set ${n + 1} vs last time`, sub: `Last time: ${thenReps} × ${fmtW(then.weight, then.unit)}` };
+  }
+  if (Math.abs(lb - thenLb) < 0.01 && reps > thenReps) {
+    return { kind: "more", short: `+${reps - thenReps} rep${reps - thenReps === 1 ? "" : "s"}`, text: `+${reps - thenReps} rep${reps - thenReps === 1 ? "" : "s"} on set ${n + 1} vs last time`, sub: `Last time: ${thenReps} × ${nice(w)}` };
+  }
+  if (Math.abs(lb - thenLb) < 0.01 && reps === thenReps) {
+    return { kind: "match", short: "Matched", text: `Matched last time on set ${n + 1}`, sub: "Add a rep next time and it's a win" };
+  }
+  return null;
+}
+
+const setWins = new Map(); // set id -> win, for the badge on the set list this visit
+const lastWins = new Map(); // exercise id -> { win, at }, for the rest screen
+
+const WIN_ICON = { "rep-pr": "\u{1F525}", e1rm: "\u{1F4AA}", heavier: "\u{2B06}\u{FE0F}", more: "\u{1F4C8}", match: "\u{1F91D}" };
+function showSetWin(win, set, exerciseId) {
+  setWins.set(set.id, win);
+  lastWins.set(exerciseId, { win, at: Date.now() });
+  const old = document.querySelector(".win-pop");
+  old?.remove();
+  const el = document.createElement("div");
+  el.className = `win-pop ${win.kind}${win.big ? " big" : ""}`;
+  el.setAttribute("role", "status");
+  el.innerHTML = `<span class="wp-icon" aria-hidden="true">${WIN_ICON[win.kind]}</span><span><b>${esc(win.text)}</b><small>${esc(win.sub || "")}</small></span>`;
+  document.body.append(el);
+  if (win.big) burstFrom(el);
+  try { navigator.vibrate?.(win.big ? [30, 50, 30] : 25); } catch { /* no vibration */ }
+  setTimeout(() => el.classList.add("out"), win.big ? 3200 : 2600);
+  setTimeout(() => el.remove(), win.big ? 3700 : 3100);
+}
+
+// The win on the rest screen, for a few minutes after the set.
+function lastWinHtml(exerciseId) {
+  const w = lastWins.get(exerciseId);
+  if (!w || Date.now() - w.at > 6 * 60000 || w.win.kind === "match") return "";
+  return `<p class="rest-win ${w.win.kind}">${WIN_ICON[w.win.kind]} ${esc(w.win.text)}</p>`;
+}
+
 // Consecutive trained days ending today (or yesterday, if today isn't trained yet).
 function streakFrom(days) {
   const set = new Set(days);

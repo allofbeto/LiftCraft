@@ -300,6 +300,25 @@ const archivedItem = (x) => `
     <button type="button" class="icon-btn danger" data-act="delete-archived" data-id="${x.id}" aria-label="Delete ${esc(x.name)} for good" title="Delete">${TRASH_ICON}</button>
   </div>`;
 
+// A folder's "Repeats" days: tap to schedule it on a weekday, or tap again to take it off.
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("[data-folder-day]");
+  if (!btn || current?.view !== "folder") return;
+  const f = folders.find((x) => x.id === current.id);
+  if (!f) return;
+  const wd = Number(btn.dataset.folderDay);
+  const before = f.weekdays || [];
+  f.weekdays = before.includes(wd) ? before.filter((d) => d !== wd) : [...before, wd].sort((a, b) => a - b);
+  renderFolder(f.id);
+  try {
+    await api(`folders/${f.id}`, { method: "PUT", body: { weekdays: f.weekdays } });
+  } catch (e) {
+    f.weekdays = before;
+    renderFolder(f.id);
+    toast(e.message || "Couldn't save the schedule.");
+  }
+});
+
 // The most recent activity across a folder's whole subtree (its exercises and any nested folders').
 function folderLastDay(fid) {
   const ids = new Set([fid]);
@@ -331,7 +350,7 @@ const folderItem = (f) => `
       ${swatch("folder", f.color)}
       <span class="item-text">
         <span class="name">${esc(f.name)}</span>
-        <span class="meta">${esc(folderContents(f.id))}<i class="sep">·</i>${touched(folderLastDay(f.id))}</span>
+        <span class="meta">${f.weekdays?.length ? `<span class="fd-days">${esc(daysShort(f.weekdays))}</span>` : ""}${esc(folderContents(f.id))}<i class="sep">·</i>${touched(folderLastDay(f.id))}</span>
       </span>
       <span class="item-chev">${CHEVRON}</span>
     </button>${grip}
@@ -463,6 +482,12 @@ function renderFolder(id) {
   const back = f.parentId != null ? `#/folder/${f.parentId}` : "#/workouts";
   const parentName = f.parentId != null ? folders.find((p) => p.id === f.parentId)?.name || "parent" : "Home";
   const lastDay = folderLastDay(f.id);
+  const planDay = folderPlanDay(f.id);
+  // The plan's exercises for this day that are filed in another folder still belong here.
+  const elsewhere = planDay ? planDay.exercises.map((e) => exercises.find((x) => x.id === e.exerciseId)).filter((x) => x && x.folderId !== id) : [];
+  const total = list.length + elsewhere.length;
+  const days = f.weekdays || [];
+  const todayWd = new Date().getDay();
   app.innerHTML = `
     ${topbar("", {
       back,
@@ -472,18 +497,37 @@ function renderFolder(id) {
     <header class="folder-hero" style="${f.color ? `--c:${f.color}` : ""}">
       <span class="folder-hero-icon">${FOLDER_ICON}</span>
       <div class="folder-hero-text">
-        <span class="home-kicker">In ${esc(parentName)}</span>
+        <span class="home-kicker">${planDay ? "From your plan" : `In ${esc(parentName)}`}</span>
         <h1>${esc(f.name)}</h1>
         <p class="home-line">${esc(folderContents(f.id))}${lastDay ? ` · last trained ${esc(whenText(lastDay))}` : ""}</p>
       </div>
     </header>
-    ${list.length ? `<button type="button" class="duo-btn duo-btn-go sess-start" data-sess="start-folder" data-id="${f.id}">
-      <span class="sess-play" aria-hidden="true">▶</span><span>Start guided workout</span><small>${list.length} exercise${list.length === 1 ? "" : "s"} · rest timer between sets</small></button>` : ""}
+    <section class="fd-sched" aria-label="Schedule">
+      <div class="fd-sched-head"><b>Repeats</b><span>${days.length ? esc(scheduleText(days)) : "Not scheduled. Pick its days."}</span></div>
+      <div class="fd-week" role="group" aria-label="Days this folder repeats on">${WEEK_ORDER.map((wd) =>
+        `<button type="button" class="wk${days.includes(wd) ? " on" : ""}${wd === todayWd ? " today" : ""}" data-folder-day="${wd}" aria-pressed="${days.includes(wd)}" aria-label="${DAY_LONG[wd]}">${DAY_LONG[wd][0]}</button>`).join("")}</div>
+      ${planDay ? `<p class="fd-note">Set by your plan: ${esc(DAY_LONG[planDay.weekday])} is ${esc(planDay.name)}.</p>` : ""}
+    </section>
+    ${total ? `<button type="button" class="duo-btn duo-btn-go sess-start" data-sess="start-folder" data-id="${f.id}">
+      <span class="sess-play" aria-hidden="true">▶</span><span>Start guided workout</span><small>${total} exercise${total === 1 ? "" : "s"} · rest timer between sets</small></button>` : ""}
     <div class="dropout" data-dropout="${f.parentId != null ? f.parentId : ""}">⬆ Move out to ${esc(parentName)}</div>
     ${subs.length ? `${sectionHead("Folders", subs.length)}<div class="list" data-reorder="folders">${subs.map(folderItem).join("")}</div>` : ""}
     ${sectionHead("Exercises", list.length)}
-    <div class="list" data-reorder="exercises">${list.length ? list.map(exerciseItem).join("") : (subs.length ? `<div class="empty">No exercises in this folder</div>` : emptyHero("This folder is empty. Add an exercise to fill it."))}</div>
+    <div class="list" data-reorder="exercises">${list.length ? list.map(exerciseItem).join("") : (subs.length || elsewhere.length ? `<div class="empty">No exercises filed in this folder</div>` : emptyHero("This folder is empty. Add an exercise to fill it."))}</div>
+    ${elsewhere.length ? `${sectionHead("Also on this day", elsewhere.length)}<p class="muted fd-note">In your plan for ${esc(planDay.name)}, filed in another folder.</p>
+      <div class="list">${elsewhere.map(exerciseItem).join("")}</div>` : ""}
     ${addButtons()}`;
+}
+
+// The active plan's day that lives in this folder, if any.
+const folderPlanDay = (fid) => activePlan()?.days.find((d) => d.folderId === fid) || null;
+const daysShort = (days) => WEEK_ORDER.filter((d) => days.includes(d)).map((d) => DAY_LONG[d].slice(0, 3)).join(" · ");
+function scheduleText(days) {
+  const order = WEEK_ORDER.filter((d) => days.includes(d));
+  if (order.length === 7) return "Every day";
+  if (order.length === 5 && !days.includes(0) && !days.includes(6)) return "Every weekday";
+  const names = order.map((d) => DAY_LONG[d]);
+  return `Every ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}`;
 }
 
 // Training stats shown on the Profile screen.
@@ -1061,7 +1105,7 @@ function setsHtml() {
     <li class="set-row">
       <button type="button" class="set-main" data-act="edit-set" data-id="${s.id}" aria-label="Set ${n}: ${esc(setText(s))}. Edit">
         <span class="set-n">${n}</span>
-        <span class="set-what">${esc(setText(s))}</span>
+        <span class="set-what">${esc(setText(s))}${setWins.has(s.id) && setWins.get(s.id).kind !== "match" ? `<em class="set-win ${setWins.get(s.id).kind}">${esc(setWins.get(s.id).short)}</em>` : ""}</span>
         <span class="set-when">${s.loggedAt ? fmtSetTime(s.loggedAt) : ""}${rest !== null ? `<em>rest ${fmtGap(rest)}</em>` : ""}</span>
       </button>
     </li>`)).join("")}</ol>`;
@@ -1784,6 +1828,7 @@ async function commitSet(explicit, { skipTypo = false } = {}) {
   }
   // Heaviest set before this one, to spot a likely typo now and a new personal best once it's saved.
   const previousBest = weight !== "" ? heaviestLogged(detail) : null;
+  const priorSets = detail.sets.slice(); // what this set gets compared with
   const fix = skipTypo ? null : likelyTypo(previousBest, weight, unit);
   if (fix !== null) {
     // Torch asks before saving, once: leaving the reps box and tapping Save both try to save.
@@ -1824,6 +1869,14 @@ async function commitSet(explicit, { skipTypo = false } = {}) {
     if (isWeightPR(previousBest, weight, unit)) {
       if (!celebrateWeightPR({ weight, unit, previous: previousBest, exerciseName })) burstFrom($(".save-btn"));
     } else {
+      // Not heavier than ever, but better: more reps, a better est. 1RM, or beating last time.
+      const reps = repsPart.reps ?? Math.min(repsPart.repsLeft, repsPart.repsRight);
+      const win = setWin(priorSets, { day: selDay, weight, unit, reps });
+      if (win) {
+        showSetWin(win, set, exerciseId);
+        drawExercise();
+        $(".sets-list .set-row")?.classList.add("just-logged");
+      }
       burstFrom($(".save-btn"));
     }
     if (firstToday) blazeAfterFirstSetToday();
@@ -2588,7 +2641,14 @@ function sudokuLoad() {
   return sudokuNew();
 }
 
-function openSudoku() {
+// Opened from the rest screen ({ rest: true }), the puzzle fits the rest: a quick 4×4 when the
+// rest is short, the countdown across the top, and a "rest's up" call when it's time to lift.
+let sudokuForRest = false;
+let sudokuCombo = 0; // right answers in a row, for the combo pop
+function openSudoku({ rest = false } = {}) {
+  sudokuForRest = rest && !!session?.rest;
+  if (sudokuForRest && restLeft() <= 150 && S_N !== 4) setSudokuSize(4);
+  sudokuCombo = 0;
   sudoku = sudokuLoad();
   sudokuSel = null;
   sudokuSave();
@@ -2599,8 +2659,38 @@ function openSudoku() {
   drawSudokuTimer();
   clearInterval(sudokuTick);
   sudokuTick = setInterval(drawSudokuTimer, 1000);
+  drawSudokuRest();
   $("#sudoku").showModal();
   fitSudokuGrid();
+  drawRestPill?.();
+}
+
+// The rest countdown inside the puzzle (session.js ticks it).
+function drawSudokuRest() {
+  let bar = $("#sudoku-rest");
+  if (!sudokuForRest || !session?.rest) return bar && bar.remove();
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "sudoku-rest";
+    bar.className = "sudoku-rest";
+    $("#sudoku .sudoku-play").prepend(bar);
+  }
+  const r = session.rest;
+  const item = sessItem(r.id);
+  const what = r.kind === "set" ? `${item?.name ?? ""} set ${r.setNo}` : item?.name ?? "";
+  bar.classList.toggle("up", !!r.up);
+  bar.style.setProperty("--p", r.up ? 1 : restLeft() / r.total);
+  bar.innerHTML = r.up
+    ? `<span class="sr-txt"><b>Rest's up!</b> ${esc(what)} is waiting</span><button type="button" class="sr-go" data-act="sudoku-back">Back to it ›</button>`
+    : `<span class="sr-track"><i></i></span><span class="sr-txt"><b>${fmtRest(restLeft())}</b> rest left · ${esc(what)}</span>`;
+}
+let sudokuRestUp = false;
+function sudokuRestTick() {
+  if (!$("#sudoku")?.open || !sudokuForRest) return;
+  const up = !!session?.rest?.up;
+  if (up && !sudokuRestUp) $("#sudoku").classList.add("rest-up-flash"); // a flash when it's time
+  sudokuRestUp = up;
+  drawSudokuRest();
 }
 
 // Switches between the 4×4 and 9×9 grids. Each size keeps its own puzzle in progress.
@@ -2638,11 +2728,11 @@ function drawSudoku() {
     if (r % S_BOX_R === S_BOX_R - 1 && r !== S_N - 1) cls.push("bb");
     if (c === S_N - 1) cls.push("re");
     if (puzzle[i] !== "0") {
-      html += `<div class="${cls.join(" ")}"><span class="given">${puzzle[i]}</span></div>`;
+      html += `<div class="${cls.join(" ")}" data-d="${puzzle[i]}"><span class="given">${puzzle[i]}</span></div>`;
     } else {
       const v = entries[i] === "0" ? "" : entries[i];
       if (i === sudokuSel) cls.push("sel");
-      html += `<div class="${cls.join(" ")}"><button type="button" class="sinput" data-i="${i}" aria-pressed="${i === sudokuSel}" aria-label="Row ${r + 1} column ${c + 1}${v ? `, ${v}` : ""}">${v}</button></div>`;
+      html += `<div class="${cls.join(" ")}"${v ? ` data-d="${v}"` : ""}><button type="button" class="sinput" data-i="${i}" aria-pressed="${i === sudokuSel}" aria-label="Row ${r + 1} column ${c + 1}${v ? `, ${v}` : ""}">${v}</button></div>`;
     }
   }
   grid.innerHTML = html;
@@ -2730,11 +2820,64 @@ function onSudokuPad(e) {
   sudoku.entries = entries.join("");
   const cell = $(`#sudoku-grid button[data-i="${i}"]`);
   cell.textContent = d === "0" ? "" : d;
+  const box = cell.parentElement;
+  if (d === "0") delete box.dataset.d;
+  else box.dataset.d = d;
   markSudoku();
-  if (d !== "0" && cell.parentElement.classList.contains("bad")) sudoku.mistakes = (sudoku.mistakes || 0) + 1; // a digit that clashes costs points
+  if (d !== "0" && box.classList.contains("bad")) {
+    sudoku.mistakes = (sudoku.mistakes || 0) + 1; // a digit that clashes costs points
+    sudokuCombo = 0;
+  } else if (d !== "0") {
+    replayClass(box, "placed");
+    if (d === sudoku.solution[i]) {
+      sudokuCombo += 1;
+      const lines = sudokuLightLines(i);
+      const combo = sudokuCombo;
+      if (combo >= 3) setTimeout(() => sudokuPop(box, `×${combo} combo!`), lines ? 420 : 0); // after the line's pop
+
+    } else sudokuCombo = 0;
+  }
   sudokuSave();
   if (sudoku.entries === sudoku.solution) sudokuSolved();
   else sudokuStatus();
+}
+
+const replayClass = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+
+// A row, column or box filled in right lights up in a rainbow sweep.
+function sudokuLightLines(i) {
+  const r = (i / S_N) | 0, c = i % S_N;
+  const r0 = Math.floor(r / S_BOX_R) * S_BOX_R, c0 = Math.floor(c / S_BOX_C) * S_BOX_C;
+  const units = [
+    [...Array(S_N)].map((_, k) => r * S_N + k),
+    [...Array(S_N)].map((_, k) => k * S_N + c),
+    [...Array(S_N)].map((_, k) => (r0 + ((k / S_BOX_C) | 0)) * S_N + c0 + (k % S_BOX_C)),
+  ];
+  const cells = $("#sudoku-grid").querySelectorAll(".scell");
+  let lit = 0;
+  for (const u of units) {
+    if (!u.every((x) => sudoku.entries[x] === sudoku.solution[x] || sudoku.puzzle[x] !== "0")) continue;
+    lit++;
+    u.forEach((x, k) => { cells[x].style.setProperty("--k", k); replayClass(cells[x], "lit"); });
+  }
+  if (lit) {
+    sudokuPop(cells[i], lit > 1 ? `${lit} lines!` : "Line!");
+    try { navigator.vibrate?.(lit > 1 ? [20, 40, 20] : 20); } catch { /* no vibration */ }
+  }
+  return lit;
+}
+
+// A word that pops up over the grid and floats away.
+function sudokuPop(anchor, text) {
+  const grid = $("#sudoku-grid");
+  const g = grid.getBoundingClientRect(), a = anchor.getBoundingClientRect();
+  const el = document.createElement("span");
+  el.className = "sudoku-pop";
+  el.textContent = text;
+  el.style.left = `${a.left - g.left + a.width / 2}px`;
+  el.style.top = `${a.top - g.top}px`;
+  grid.append(el);
+  setTimeout(() => el.remove(), 1000);
 }
 
 function sudokuSolved() {
@@ -2787,7 +2930,13 @@ $("#sudoku").addEventListener("close", () => {
   sudokuAccrue();
   sudokuOpenedAt = 0;
   clearInterval(sudokuTick);
+  $("#sudoku").classList.remove("rest-up-flash");
+  // Back from a brain break mid-workout: the rest screen, with the clock where it is.
+  if (sudokuForRest && session?.rest) showRest();
+  sudokuForRest = sudokuRestUp = false;
+  drawSudokuRest();
 });
+$("#sudoku").addEventListener("click", (e) => { if (e.target.closest('[data-act="sudoku-back"]')) $("#sudoku").close(); });
 $("#sudoku-close").addEventListener("click", () => $("#sudoku").close());
 $("#sudoku-new").addEventListener("click", async () => {
   if (!(await askConfirm({ title: "Start a new puzzle?", message: "Your current progress will be lost.", confirmLabel: "New puzzle" }))) return;
@@ -3885,7 +4034,10 @@ function dayExercises(wd) {
     const n = [...days].filter((d) => keyToDate(d).getDay() === wd).length;
     if (n && !planIds.includes(x.id)) times.push([x.id, n]);
   }
-  return { plan, ids: [...planIds, ...times.sort((a, b) => b[1] - a[1]).map(([id]) => id)] };
+  const sched = folders.filter((f) => f.weekdays?.includes(wd)).map((f) => f.id);
+  const scheduled = exercises.filter((x) => forMode(x) && sched.includes(x.folderId) && !planIds.includes(x.id)).map((x) => x.id);
+  const habit = times.sort((a, b) => b[1] - a[1]).map(([id]) => id).filter((id) => !scheduled.includes(id));
+  return { plan, ids: [...planIds, ...scheduled, ...habit] };
 }
 
 // The day strip and the folder badges above the list. The badge that's lit is where new exercises go.

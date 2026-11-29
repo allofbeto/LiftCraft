@@ -16,7 +16,7 @@ export async function collectUserData(env, user) {
     (await env.DB.batch([
       q(`SELECT public_id, email, first_name, last_name, created_at, last_active_at, password_changed_at, coach_profile FROM users WHERE id = ?`, id),
       q("SELECT * FROM user_goals WHERE user_id = ?", id),
-      q("SELECT id, parent_id, name, color, position, created_at FROM folders WHERE user_id = ?", id),
+      q("SELECT id, parent_id, name, color, position, weekdays, created_at FROM folders WHERE user_id = ?", id),
       q("SELECT * FROM exercises WHERE user_id = ?", id),
       q("SELECT * FROM sets WHERE user_id = ? ORDER BY day, logged_at, id", id),
       q("SELECT * FROM day_notes WHERE user_id = ?", id),

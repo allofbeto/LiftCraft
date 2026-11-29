@@ -3,7 +3,7 @@ import json, uuid, random, datetime, urllib.request, http.cookiejar, sys
 
 BASE = "http://localhost:8787"
 random.seed(7)
-TODAY = datetime.date(2026, 11, 28)
+TODAY = datetime.date(2026, 11, 29)
 START = TODAY - datetime.timedelta(days=42)
 
 
@@ -75,7 +75,7 @@ DAY_PLAN = {
     0: ("Push", ["Bench Press", "Incline Dumbbell Press", "Overhead Press", "Lateral Raise", "Triceps Pushdown"]),  # Mon
     1: ("Pull", ["Deadlift", "Pull-Ups", "Barbell Row", "Lat Pulldown", "Dumbbell Curl"]),  # Tue
     3: ("Legs", ["Back Squat", "Romanian Deadlift", "Leg Press", "Leg Curl"]),  # Thu
-    5: ("Upper", ["Bench Press", "Barbell Row", "Overhead Press", "Lat Pulldown", "Dumbbell Curl"]),  # Sat
+    6: ("Upper", ["Bench Press", "Barbell Row", "Overhead Press", "Lat Pulldown", "Dumbbell Curl"]),  # Sun
 }
 # app weekdays: 0 = Sunday
 plan_days = [{"weekday": (wd + 1) % 7, "name": nm,
@@ -113,7 +113,7 @@ for d in days():
                 minute += 3
                 if minute >= 60:
                     hour, minute = hour + 1, minute - 60
-    if wd in (2, 6):  # Wed, Sun runs
+    if wd in (2, 5):  # Wed, Sat runs
         call("POST", f"exercises/{run}/sets", {"day": d.isoformat(), "durationSec": random.choice([1500, 1680, 1800, 1920]), "distance": random.choice([2.6, 2.9, 3.1, 3.3]), "distanceUnit": "mi", "loggedAt": ms(d, 7)})
     call("PUT", "water", {"day": d.isoformat(), "glasses": random.choice([7, 8, 8, 9, 10])})
     if random.random() < 0.55:
