@@ -267,27 +267,38 @@ const setWins = new Map(); // set id -> win, for the badge on the set list this 
 const lastWins = new Map(); // exercise id -> { win, at }, for the rest screen
 
 const WIN_ICON = { "rep-pr": "\u{1F525}", e1rm: "\u{1F4AA}", heavier: "\u{2B06}\u{FE0F}", more: "\u{1F4C8}", match: "\u{1F91D}" };
+// Beating your reps is Torch's department: he brings the news, in his own words.
+const TORCH_WINS = {
+  "rep-pr": ["Bro, that's a new best!", "More reps than ever. I'm flexing for you!", "New rep record. Let's gooo!"],
+  e1rm: ["Strongest you've ever been, on paper!", "That 1RM just went up. Respect.", "Your strength's climbing. I see it!"],
+  heavier: ["More weight than last time. Love it!", "Heavier! That's how we grow.", "You added weight. Torch approves."],
+  more: ["Extra reps! Every one counts.", "Beat last time. That's progress!", "More reps, more gains. Keep it up!"],
+  match: ["Matched last time. Solid!", "Same as last time. Next time, one more.", "Holding steady. Now let's beat it."],
+};
+const TORCH_FACE = { "rep-pr": "torch-excited", e1rm: "torch-excited", heavier: "torch-excited", more: "torch-excited", match: "torch-confused" };
+
 function showSetWin(win, set, exerciseId) {
   setWins.set(set.id, win);
   lastWins.set(exerciseId, { win, at: Date.now() });
-  const old = document.querySelector(".win-pop");
-  old?.remove();
+  document.querySelector(".win-pop")?.remove();
+  const lines = TORCH_WINS[win.kind];
   const el = document.createElement("div");
-  el.className = `win-pop ${win.kind}${win.big ? " big" : ""}`;
+  el.className = `win-pop torch-win ${win.kind}${win.big ? " big" : ""}`;
   el.setAttribute("role", "status");
-  el.innerHTML = `<span class="wp-icon" aria-hidden="true">${WIN_ICON[win.kind]}</span><span><b>${esc(win.text)}</b><small>${esc(win.sub || "")}</small></span>`;
+  el.innerHTML = `<img class="wp-torch" src="/squad/${TORCH_FACE[win.kind]}.webp" width="64" height="64" alt="">
+    <span class="wp-text"><em>Torch ${WIN_ICON[win.kind]}</em><b>${esc(win.text)}</b><small>${esc(lines[Math.floor(Math.random() * lines.length)])}${win.sub ? ` · ${esc(win.sub)}` : ""}</small></span>`;
   document.body.append(el);
-  if (win.big) burstFrom(el);
+  if (win.big) burstFrom(el.querySelector(".wp-torch"));
   try { navigator.vibrate?.(win.big ? [30, 50, 30] : 25); } catch { /* no vibration */ }
-  setTimeout(() => el.classList.add("out"), win.big ? 3200 : 2600);
-  setTimeout(() => el.remove(), win.big ? 3700 : 3100);
+  setTimeout(() => el.classList.add("out"), win.big ? 3600 : 2800);
+  setTimeout(() => el.remove(), win.big ? 4100 : 3300);
 }
 
 // The win on the rest screen, for a few minutes after the set.
 function lastWinHtml(exerciseId) {
   const w = lastWins.get(exerciseId);
   if (!w || Date.now() - w.at > 6 * 60000 || w.win.kind === "match") return "";
-  return `<p class="rest-win ${w.win.kind}">${WIN_ICON[w.win.kind]} ${esc(w.win.text)}</p>`;
+  return `<p class="rest-win ${w.win.kind}"><img src="/squad/torch-excited.webp" width="22" height="22" alt="Torch:"> ${esc(w.win.text)}</p>`;
 }
 
 // Consecutive trained days ending today (or yesterday, if today isn't trained yet).

@@ -2430,3 +2430,20 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
 @media (prefers-reduced-motion: reduce) { #sudoku .sudoku-grid.solved, #sudoku .sudoku-grid.solved .scell, #sudoku .sudoku-grid.solved .scell > *, .sudoku-win { animation:none; } }
 .sudoku-win { white-space:nowrap; }
 .sudoku-win span { font-size:13px; }
+
+/* ---------- set wins are Torch's: his face, his words ---------- */
+.win-pop.torch-win { padding:10px 14px 10px 8px; gap:10px; border:2px solid rgba(255,255,255,.25);
+  background:radial-gradient(120% 140% at 0% 50%, #ffc800 0%, var(--torch) 40%, #e8590c 75%, #b34a00 100%); }
+.win-pop.torch-win.rep-pr, .win-pop.torch-win.e1rm { background:radial-gradient(120% 140% at 0% 50%, #fff1a8 0%, #ffc800 25%, var(--torch) 55%, var(--go) 100%);
+  box-shadow:0 6px 0 #8a3a00, 0 0 0 3px color-mix(in srgb, #ffc800 50%, transparent), 0 18px 40px rgba(0,0,0,.4); }
+.win-pop.torch-win.match { background:linear-gradient(120deg, #6b6276, #4a4152); }
+.wp-torch { flex:none; width:64px; height:64px; margin:-14px 0 -10px; object-fit:contain; filter:drop-shadow(0 4px 6px rgba(0,0,0,.35)); animation:wp-flex 900ms var(--ease-spring) 200ms both; }
+@keyframes wp-flex { 0% { transform:scale(.3) rotate(-20deg); } 50% { transform:scale(1.2) rotate(6deg); } 70% { transform:scale(.95); } 100% { transform:none; } }
+.win-pop.big .wp-torch { animation:wp-flex 900ms var(--ease-spring) 200ms both, wp-pump 600ms ease-in-out 1.2s 3; }
+@keyframes wp-pump { 50% { transform:scale(1.1) translateY(-3px); } }
+.wp-text { display:grid; min-width:0; }
+.wp-text em { font-style:normal; font-size:10.5px; font-weight:900; letter-spacing:.1em; text-transform:uppercase; opacity:.85; }
+.win-pop.torch-win b { font-size:16.5px; text-shadow:0 2px 0 rgba(0,0,0,.2); }
+.win-pop.torch-win small { opacity:.95; }
+@media (prefers-reduced-motion: reduce) { .wp-torch, .win-pop.big .wp-torch { animation:none; } }
+.rest-win { display:inline-flex; align-items:center; gap:6px; } .rest-win img { width:22px; height:22px; object-fit:contain; margin:-4px 0; }
