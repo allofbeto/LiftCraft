@@ -345,25 +345,72 @@ async function finishSession() {
     api("feed", { body: { kind: "workout", day: s.day, title: s.title, sets: sets.length, exercises: did, minutes: mins, challenge: !!s.challenge } })
       .then(() => loadTrophies()).catch(() => {});
   }
+  await loadGame().catch(() => null); // today's XP and the level, with this workout in them
   const dlg = restDialog();
-  dlg.innerHTML = `
-    <div class="rest-card finish">
+  dlg.innerHTML = finishHtml(s, sets, mins, did);
+  openSessDialog(dlg);
+  burstFrom(dlg.querySelector(".finish-stats"));
+  redrawSessBar();
+}
+
+// The summary: the numbers, what was beaten, each exercise with its best set, the level and
+// today's XP, and what's next on the plan.
+function finishHtml(s, sets, mins, did) {
+  const byEx = new Map();
+  for (const x of sets) (byEx.get(x.exerciseId) || byEx.set(x.exerciseId, []).get(x.exerciseId)).push(x);
+  const lb = (x) => (x.unit === "kg" ? x.weight * LB_PER_KG : x.weight || 0);
+  const bestOf = (list) => list.reduce((b, x) => {
+    if (x.durationSec != null) return !b || x.durationSec > b.durationSec ? x : b; // cardio: the longest
+    const r = x.reps ?? Math.min(x.repsLeft ?? 0, x.repsRight ?? 0);
+    const br = b ? b.reps ?? Math.min(b.repsLeft ?? 0, b.repsRight ?? 0) : -1;
+    return !b || lb(x) > lb(b) || (lb(x) === lb(b) && r > br) ? x : b;
+  }, null);
+  const wins = sets.filter((x) => setWins.has(x.id) && setWins.get(x.id).kind !== "match").map((x) => ({ set: x, win: setWins.get(x.id) }));
+  const rows = s.items.map((i) => {
+    const list = byEx.get(i.id) || [];
+    const best = bestOf(list);
+    const win = list.map((x) => setWins.get(x.id)).filter((w) => w && w.kind !== "match")[0];
+    if (!list.length) {
+      return `<li class="fin-ex skipped"><span class="fin-dot" aria-hidden="true">–</span><span class="fin-ex-main"><b>${esc(i.name)}</b><small>${i.state === "later" ? "Saved for later" : "Skipped"}</small></span></li>`;
+    }
+    return `<li class="fin-ex"><span class="fin-dot" aria-hidden="true">✓</span>
+      <span class="fin-ex-main"><b>${esc(i.name)}</b><small>${list.length} ${i.kind === "cardio" ? (list.length === 1 ? "entry" : "entries") : `set${list.length === 1 ? "" : "s"}`} · best ${esc(setText(best))}</small></span>
+      ${win ? `<em class="set-win ${win.kind}">${esc(win.short)}</em>` : ""}</li>`;
+  }).join("");
+  const g = typeof game !== "undefined" ? game : null;
+  const plan = activePlan();
+  let next = null;
+  if (plan) {
+    const wd = new Date().getDay();
+    for (let k = 1; k <= 7 && !next; k++) next = plan.days.find((d) => d.weekday === (wd + k) % 7) ? { d: plan.days.find((d) => d.weekday === (wd + k) % 7), k } : null;
+  }
+  const when = (k) => (k === 1 ? "tomorrow" : WEEKDAYS[(new Date().getDay() + k) % 7]);
+  const cheer = wins.length
+    ? wins.length === 1 ? "One new best today. That's how it's done!" : `${wins.length} new bests today. You were on fire!`
+    : did >= s.items.length ? "Every exercise done. That's discipline." : "You showed up and put in the work. That counts.";
+  return `
+    <div class="rest-card finish fin">
       <div class="rest-head">${idleSprite("blaze", { cls: "finish-art" })}</div>
-      <p class="rest-k">${esc(s.title)}</p>
+      <p class="rest-k">${esc(s.title)} · ${esc(new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" }))}</p>
       <h2>Workout done!</h2>
+      <p class="fin-cheer"><b>Blaze</b> ${esc(cheer)}</p>
       <div class="finish-stats">
         <div><b>${did}</b><small>exercise${did === 1 ? "" : "s"}</small></div>
         <div><b>${sets.length}</b><small>set${sets.length === 1 ? "" : "s"}</small></div>
         <div><b>${mins}</b><small>minute${mins === 1 ? "" : "s"}</small></div>
       </div>
+      ${g ? `<div class="fin-chips">${g.streak ? `<span class="fin-chip streak">🔥 ${g.streak}-day streak</span>` : ""}${g.today?.xp ? `<span class="fin-chip xp">+${fmtNumber(g.today.xp)} XP today</span>` : ""}</div>` : ""}
+      ${wins.length ? `<section class="fin-sec"><h3><img src="/squad/torch-excited.webp" width="22" height="22" alt="">Torch's highlights</h3>
+        <ul class="fin-wins">${wins.map(({ set, win }) => `<li class="${win.kind}"><span aria-hidden="true">${WIN_ICON[win.kind]}</span><span><b>${esc(set.name || "")}</b>${esc(win.text)}</span></li>`).join("")}</ul></section>` : ""}
+      <section class="fin-sec"><h3>Your workout</h3><ul class="fin-list">${rows}</ul></section>
+      ${g ? `<section class="fin-sec fin-level"><div><b>Level ${g.level}</b><small>${esc(g.title)}</small></div>
+        <span class="lvl-bar"><i style="width:${Math.round((g.into / g.need) * 100)}%"></i></span><small>${g.need - g.into} XP to Level ${g.level + 1}</small></section>` : ""}
+      ${next ? `<p class="fin-next">Next up: <b>${esc(next.d.name)}</b>, ${esc(when(next.k))}</p>` : ""}
       <div class="rest-actions col">
         <button type="button" class="sess-btn primary big" data-sess="share">Share it</button>
         <button type="button" class="sess-btn ghost" data-sess="home">Done</button>
       </div>
     </div>`;
-  openSessDialog(dlg);
-  burstFrom(dlg.querySelector(".finish-stats"));
-  redrawSessBar();
 }
 
 /* ---------- keep the screen on during a workout ---------- */

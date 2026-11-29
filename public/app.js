@@ -1981,6 +1981,10 @@ async function commitSet(explicit, { skipTypo = false } = {}) {
       // Their first entry ever on this exercise: a cheer from the squad.
       if (!celebrateFirstEntry(exerciseName, false)) burstFrom($(".save-btn"));
     } else if (isWeightPR(previousBest, weight, unit)) {
+      // Kept with the set too, for the badge on the list and the workout summary.
+      const prWin = { kind: "pr", big: true, short: "PR", text: `New PR: ${fmtW(weight, unit)}` };
+      setWins.set(set.id, prWin);
+      lastWins.set(exerciseId, { win: prWin, at: Date.now() });
       if (!celebrateWeightPR({ weight, unit, previous: previousBest, exerciseName })) burstFrom($(".save-btn"));
     } else {
       // Not heavier than ever, but better: more reps, a better est. 1RM, or beating last time.

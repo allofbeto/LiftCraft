@@ -306,7 +306,7 @@ function setWin(sets, { day, weight, unit, reps }) {
 const setWins = new Map(); // set id -> win, for the badge on the set list this visit
 const lastWins = new Map(); // exercise id -> { win, at }, for the rest screen
 
-const WIN_ICON = { "rep-pr": "\u{1F525}", e1rm: "\u{1F4AA}", heavier: "\u{2B06}\u{FE0F}", more: "\u{1F4C8}", match: "\u{1F91D}" };
+const WIN_ICON = { pr: "\u{1F3C6}", "rep-pr": "\u{1F525}", e1rm: "\u{1F4AA}", heavier: "\u{2B06}\u{FE0F}", more: "\u{1F4C8}", match: "\u{1F91D}" };
 // Beating your reps is Torch's department: he brings the news, in his own words.
 const TORCH_WINS = {
   "rep-pr": ["Bro, that's a new best!", "More reps than ever. I'm flexing for you!", "New rep record. Let's gooo!"],
