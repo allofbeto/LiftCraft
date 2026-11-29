@@ -477,7 +477,7 @@ function startHostCycle(first) {
   hostTimer = setInterval(() => {
     if (document.hidden) return;
     showHost(HOST_ORDER[(HOST_ORDER.indexOf(hostAt) + 1) % HOST_ORDER.length]);
-  }, 15000);
+  }, 60000);
 }
 function stopHostCycle() {
   clearInterval(hostTimer);
