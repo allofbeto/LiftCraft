@@ -555,13 +555,13 @@ async function loadProgress() {
   const thisWeek = days.filter((d) => d >= weekAgo).length;
   const active = exercises.filter((x) => x.lastDay).sort((a, b) => b.lastDay.localeCompare(a.lastDay));
 
-  const kpi = (n, l) => `<div class="pf-kpi"><div class="n">${n}</div><div class="l">${l}</div></div>`;
+  const kpi = (n, l, icon = "") => `<div class="pf-kpi${icon ? " has-icon" : ""}">${icon ? `<span class="pf-kpi-icon" aria-hidden="true">${icon}</span>` : ""}<div class="n">${n}</div><div class="l">${l}</div></div>`;
   return {
     streak,
     thisWeek,
     thisMonth,
     weekKpis: [kpi(`${streak}<span class="pf-fire">🔥</span>`, "Day streak"), kpi(thisWeek, "Days this week"), kpi(thisMonth, "This month")].join(""),
-    kpis: [kpi(`${streak}<span class="pf-fire">🔥</span>`, "Streak"), kpi(days.length, "Days trained"), kpi(thisMonth, "This month"), kpi(data.exerciseCount, "Exercises")].join(""),
+    kpis: [kpi(streak, "Streak", KPI_ICONS.flame), kpi(days.length, "Days trained", KPI_ICONS.dumbbell), kpi(thisMonth, "This month", KPI_ICONS.calendar), kpi(data.exerciseCount, "Exercises", KPI_ICONS.flex)].join(""),
     activity: `
       <h2 class="section">Recent activity</h2>
       ${active.length
@@ -600,10 +600,21 @@ function daysAgo(day, today = localKey(new Date()), mid = false) {
 let focusDays = [7, 30, 90].includes(Number(localStorage.getItem("focusDays"))) ? Number(localStorage.getItem("focusDays")) : 30;
 const WARN_ICON = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5"/><path d="M12 17.5v.01"/></svg>`;
 
+// TorchRep's marks for the Workouts tab: the stat icons and the flame on Body focus.
+const KPI_ICONS = {
+  flame: `<svg viewBox="0 0 24 24"><path fill="#ff9600" d="M12 22c-4.2 0-7.5-2.9-7.5-7 0-3.4 2.1-5.7 3.8-7.4.4 1.7 1.4 2.9 2.6 3.4.3-3.7 1.7-6.9 4.6-9.1-.2 3.2 1 5.1 2.6 7 1.1 1.4 1.9 3.1 1.9 5.2 0 4.7-3.3 7.9-8 7.9z"/><path fill="#ffc800" d="M12 22c-1.9 0-3.3-1.3-3.3-3.2 0-1.8 1.4-2.9 2.4-4 .3 1.1 1 1.6 1.8 1.8.4-1.1 1-1.8 1.6-2.4.7 1.3 1.9 2.3 1.9 4.3 0 2.1-1.8 3.5-4.4 3.5z"/></svg>`,
+  dumbbell: `<svg viewBox="0 0 24 24" fill="none" stroke="#ff9600" stroke-width="2.6" stroke-linecap="round"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>`,
+  calendar: `<svg viewBox="0 0 24 24" fill="none" stroke="#ff9600" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h2M12 14h2M8 17h2" stroke-width="2.6"/></svg>`,
+  flex: `<svg viewBox="0 0 24 24"><path fill="#ff9600" d="M7.2 3.5c1.6-.6 3.2.1 3.7 1.5l.5 1.6c.2.7-.3 1.4-1 1.5l-1.6.2-.1 2.4c1.3-1.4 3.3-2 5.4-1.5 2.9.7 5 3.3 5 6.4v.3c0 2.6-2.1 4.6-4.7 4.6H8.7c-2.4 0-4.2-2-4-4.4l.6-8.6c.1-1.7.5-3.3 1.9-4z"/><path fill="#ffc800" d="M14.2 12.2c1.9.2 3.4 1.7 3.6 3.6-1-.9-2.2-1.4-3.6-1.4-.9 0-1.8.2-2.5.6.4-1.6 1.2-2.6 2.5-2.8z"/></svg>`,
+};
+const FOCUS_FLAME = `<svg class="pf-title-flame" viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="pf-fl" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#e8590c"/><stop offset=".6" stop-color="#ff9600"/><stop offset="1" stop-color="#ffc800"/></linearGradient></defs><path fill="url(#pf-fl)" d="M20 38c-7.5 0-13-5-13-12.2 0-6 3.7-10 6.6-13 .7 3 2.4 5 4.5 6C18.6 12.2 21 6.6 26 2.8c-.3 5.6 1.8 9 4.5 12.3 1.9 2.4 3.4 5.4 3.4 9.1C33.9 32.4 28.2 38 20 38z"/></svg>`;
+// A big soft flame behind the figures.
+const FOCUS_WATERMARK = `<svg class="pf-map-flame" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 38c-7.5 0-13-5-13-12.2 0-6 3.7-10 6.6-13 .7 3 2.4 5 4.5 6C18.6 12.2 21 6.6 26 2.8c-.3 5.6 1.8 9 4.5 12.3 1.9 2.4 3.4 5.4 3.4 9.1C33.9 32.4 28.2 38 20 38z"/></svg>`;
+
 function focusShellHtml() {
   return `
     <div class="pf-focus-head">
-      <h2 class="pf-title">Body focus</h2>
+      <h2 class="pf-title pf-title-brand">${FOCUS_FLAME}<span>Body focus</span></h2>
       <div class="pf-seg" role="radiogroup" aria-label="Time range">
         ${[7, 30, 90].map((d) => `<button role="radio" data-act="focus-days" data-days="${d}" aria-checked="${d === focusDays}" class="${d === focusDays ? "active" : ""}">${d}D</button>`).join("")}
       </div>
@@ -640,7 +651,7 @@ function focusBodyHtml(data) {
   const mainShare = new Map(FOCUS_MAIN.map((name) => [name, ((groups.find((g) => g.group === name)?.load || 0) + fullShare) / total]));
   const entropy = [...mainShare.values()].reduce((h, p) => (p > 0 ? h - p * Math.log(p) : h), 0);
   const balance = Math.round((entropy / Math.log(FOCUS_MAIN.length)) * 100);
-  const balanceWord = balance >= 75 ? "Well balanced" : balance >= 50 ? "Leaning" : "Very focused";
+  const balanceWord = balance >= 75 ? "Well balanced" : balance >= 50 ? "Leaning one way" : "Very focused";
   const fair = 1 / FOCUS_MAIN.length;
   const flagged = new Map(
     FOCUS_MAIN.filter((name) => mainShare.get(name) < fair / 2).map((name) => {
@@ -690,7 +701,7 @@ function focusBodyHtml(data) {
         <span class="pf-ring-n">${balance}</span>
       </div>
       <div class="pf-score-text">
-        <div class="pf-score-word">${balanceWord} <span class="pf-score-of">balance</span></div>
+        <div class="pf-score-word">${balanceWord} <span class="pf-score-of">· balance score</span></div>
         <p>Mostly ${top.map((g) => `<strong>${esc(g.group.toLowerCase())}</strong> ${pct(g)}%`).join(", ")}${trend ? ` · ${trend.replace(/\.$/, "")}` : ""}</p>
       </div>
     </div>
@@ -737,14 +748,15 @@ function bodyMapHtml(data) {
     }).join("");
     return `<figure class="pf-fig" data-side="${side}" style="--ar:${m.w}/${m.h}">
         <img src="/body/${side}.png" width="${m.w}" height="${m.h}" alt="" draggable="false">${layers}
+        <span class="pf-plinth" aria-hidden="true"></span>
         <figcaption>${side === "front" ? "Front" : "Back"}</figcaption>
       </figure>`;
   };
   return `
     <div class="pf-map" role="img" aria-label="Body map. Most worked: ${esc(hottest.join(", ") || "nothing yet")}. The breakdown below lists every body group.">
-      ${fig("front")}${fig("back")}
+      ${FOCUS_WATERMARK}${fig("front")}${fig("back")}
     </div>
-    <div class="pf-legend" aria-hidden="true"><span>Less</span>${[1, 2, 3, 4, 5].map((l) => `<i data-level="${l}"></i>`).join("")}<span>More</span></div>
+    <div class="pf-legend" aria-hidden="true"><span>Less<br>attention</span>${[1, 2, 3, 4, 5].map((l) => `<i data-level="${l}"></i>`).join("")}<span>More<br>attention</span></div>
     <div class="pf-pick" id="pf-pick" aria-live="polite">${pickHtml(bodyMapPick, max) || `<span class="muted">${hottest.length ? `Hottest: <strong>${esc(hottest.join(", "))}</strong>. ` : ""}Tap a muscle for its numbers.</span>`}</div>`;
 }
 
@@ -753,10 +765,18 @@ function pickHtml(id, max) {
   if (!r) return "";
   const lvl = heatLevel(r.load, max);
   const when = r.lastDay ? `last trained ${daysAgo(r.lastDay, bodyMapData.today, true)}` : "not trained yet";
+  const side = BODY_MAP.front.regions.includes(id) ? "front" : "back";
+  const m = BODY_MAP[side];
   return `
-    <div class="pf-pick-head"><strong>${esc(REGION_NAMES[id])}</strong><span class="pf-pick-level" data-level="${lvl}">${HEAT_WORDS[lvl]}</span></div>
-    <div class="muted">${r.sets} direct set${r.sets === 1 ? "" : "s"} in ${bodyMapData.days} days · ${when}</div>
-    ${r.top.length ? `<div class="pf-pick-from">From ${r.top.map((n) => `<b>${esc(n)}</b>`).join(", ")}</div>` : ""}`;
+    <div class="pf-pick-row">
+      <span class="pf-pick-fig" style="--ar:${m.w}/${m.h}" aria-hidden="true"><img src="/body/${side}.png" width="${m.w}" height="${m.h}" alt="">
+        <span class="pf-heat sel" style="--mask:url(/body/masks/${side}-${id}.png)"></span></span>
+      <div class="pf-pick-main">
+        <div class="pf-pick-head"><strong>${esc(REGION_NAMES[id])}</strong><span class="pf-pick-level" data-level="${lvl}">${HEAT_WORDS[lvl]}</span></div>
+        <div class="muted">${r.sets} direct set${r.sets === 1 ? "" : "s"} in ${bodyMapData.days} days · ${when}</div>
+        ${r.top.length ? `<div class="pf-pick-from">From ${r.top.map((n) => `<b>${esc(n)}</b>`).join(", ")}</div>` : ""}
+      </div>
+    </div>`;
 }
 
 // Every tracked muscle, grouped, with its heat and direct sets. Tapping one selects it like a tap on the map.
