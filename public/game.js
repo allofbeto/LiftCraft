@@ -162,7 +162,6 @@ function drawQuests() {
       <div class="quest-card">
         <span class="duo-kicker">${t.restDay ? "Rest day" : t.planDay ? esc(t.planDay) : "Today"}</span>
         <h1>Daily Quest</h1>
-        <button type="button" class="quest-share" data-go="#/share/quests" aria-label="Share today's quests"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0-4 4m4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg><span>Share</span></button>
         <p>${all ? "All done. See you tomorrow!" : "Finish all 3 for a <b>+50 XP</b> bonus"}</p>
         <div class="quest-list">${t.quests.map(questRow).join("")}</div>
       </div>

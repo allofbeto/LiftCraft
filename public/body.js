@@ -150,8 +150,7 @@ function nutritionGoalsHtml(g) {
         <h2>${plan ? esc(plan.plan) : "No plan yet"}</h2>
         ${g.kcal ? `<p class="nu-hero-kcal"><b>${fmtNumber(g.kcal)}</b> calories a day</p>` : `<p class="nu-hero-kcal">Let Sizzle work out your calories and macros.</p>`}
         ${plan ? `<p class="nu-hero-meta">${[age ? `Age ${age}` : "", level?.name || ""].filter(Boolean).map(esc).join(" · ")}</p>` : ""}
-        <div class="nu-hero-actions"><button class="${plan ? "ghost" : "primary"} nu-hero-btn" data-act="open-plan">${plan ? "Update my plan" : "Build my plan"}</button>
-          ${g.kcal ? `<button class="ghost nu-hero-btn" data-go="#/share/goals" aria-label="Share my nutrition goals"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0-4 4m4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></button>` : ""}</div>
+        <button class="${plan ? "ghost" : "primary"} nu-hero-btn" data-act="open-plan">${plan ? "Update my plan" : "Build my plan"}</button>
       </div>
     </section>
 

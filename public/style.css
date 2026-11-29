@@ -2675,20 +2675,3 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
   animation:rise 400ms var(--ease) 1.3s both; }
 .share-preview.story canvas { max-height:50dvh; }
 .share-preview.post canvas { max-height:56dvh; width:auto; max-width:100%; }
-/* share studio: seven things to share, as a scrolling row */
-.sh-kinds { display:flex; max-width:none; overflow-x:auto; scrollbar-width:none; scroll-snap-type:x proximity; }
-.sh-kinds::-webkit-scrollbar { display:none; }
-.sh-kinds button { flex:none; padding:0 16px; white-space:nowrap; scroll-snap-align:start; }
-.sh-medals { display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; margin:0 auto 12px; padding:2px; }
-.sh-medals::-webkit-scrollbar { display:none; }
-.sh-medals button { flex:none; display:inline-flex; align-items:center; gap:6px; padding:5px 12px 5px 6px; border-radius:999px; border:2px solid var(--line); background:var(--card); color:var(--text); font-size:13px; font-weight:800; white-space:nowrap; cursor:pointer; }
-.sh-medals button img { width:28px; height:28px; object-fit:contain; }
-.sh-medals button.active { border-color:var(--torch); background:color-mix(in srgb, var(--torch) 14%, var(--card)); }
-/* share buttons around the app */
-.medal-share { display:inline-flex; align-items:center; gap:8px; margin-top:14px; padding:10px 18px; border-radius:999px; border:2px solid rgba(255,255,255,.35); background:rgba(255,255,255,.12); color:#fff; font-size:15px; font-weight:900; cursor:pointer; }
-.quest-card { position:relative; }
-.quest-share, .head-share { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; border:2px solid var(--line); background:var(--card); color:var(--text); font-size:13px; font-weight:800; cursor:pointer; }
-.quest-share { position:absolute; top:14px; right:14px; }
-.page-head-row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.nu-hero-actions { display:flex; gap:8px; align-items:center; }
-.nu-hero-actions .nu-hero-btn:last-child:not(:first-child) { padding:8px 12px; }
