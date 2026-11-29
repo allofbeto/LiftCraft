@@ -394,6 +394,7 @@ function finishHtml(s, sets, mins, did) {
         <span class="fin-rays" aria-hidden="true"></span>
         <span class="fin-sparks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
         <span class="fin-date">${esc(s.title)} · ${esc(new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }))}</span>
+        <button type="button" class="fin-share-top" data-sess="share" aria-label="Share your workout">${SHARE_GLYPH}<span>Share</span></button>
         <div class="fin-blaze">${idleSprite("blaze", { cls: "finish-art" })}<span class="fin-check" aria-hidden="true">✓</span></div>
         <h2 class="fin-title">Workout done!</h2>
         <p class="fin-say"><b>Blaze</b>${esc(cheer)}</p>
@@ -410,12 +411,13 @@ function finishHtml(s, sets, mins, did) {
       ${g ? `<section class="fin-sec fin-level"><div><b>Level ${g.level}</b><small>${esc(g.title)}</small></div>
         <span class="lvl-bar"><i style="width:${Math.round((g.into / g.need) * 100)}%"></i></span><small>${g.need - g.into} XP to Level ${g.level + 1}</small></section>` : ""}
       ${next ? `<p class="fin-next">Next up: <b>${esc(next.d.name)}</b>, ${esc(when(next.k))}</p>` : ""}
-      <div class="rest-actions col">
-        <button type="button" class="sess-btn primary big" data-sess="share">Share it</button>
+      <div class="rest-actions fin-actions">
+        <button type="button" class="sess-btn primary big" data-sess="share">${SHARE_GLYPH} Share it</button>
         <button type="button" class="sess-btn ghost" data-sess="home">Done</button>
       </div>
     </div>`;
 }
+const SHARE_GLYPH = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0-4 4m4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>`;
 
 /* ---------- keep the screen on during a workout ---------- */
 

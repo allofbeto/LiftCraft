@@ -2575,3 +2575,11 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
 .fin-say b { display:block; font-size:10.5px; font-weight:900; letter-spacing:.1em; text-transform:uppercase; color:#8f4fd1; }
 .rest-card.fin .finish-stats { margin-top:4px; }
 @media (prefers-reduced-motion: reduce) { .fin-rays, .fin-sparks i, .fin-blaze, .fin-check, .fin-title, .fin-say { animation:none; } .fin-sparks { display:none; } }
+/* Share stays in reach: a button in Blaze's header, and Share/Done pinned to the bottom. */
+.fin-share-top { position:absolute; top:12px; right:12px; display:inline-flex; align-items:center; gap:5px; padding:6px 11px; border-radius:999px; border:2px solid rgba(255,255,255,.35);
+  background:rgba(255,255,255,.14); color:#fff; font-size:12.5px; font-weight:900; cursor:pointer; backdrop-filter:blur(4px); }
+.fin-share-top:active { transform:scale(.95); }
+.rest-card.fin .fin-actions { position:sticky; bottom:-18px; z-index:2; display:grid; grid-template-columns:2fr 1fr; gap:8px; width:calc(100% + 36px);
+  margin:4px -18px -18px; padding:12px 18px 18px; background:linear-gradient(180deg, transparent, var(--card) 22%); }
+.rest-card.fin .fin-actions .big { display:inline-flex; align-items:center; justify-content:center; gap:8px; }
+.fin-hero .fin-date { justify-self:start; margin-top:2px; }
