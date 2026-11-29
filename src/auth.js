@@ -140,7 +140,8 @@ function passwordProblem(password, email) {
 }
 
 /* ---------- the app site and the admin site ---------- */
-// Production: APP_URL (torchrep.com) and ADMIN_URL (admin.torchrep.com).
+// Production: APP_URL (app.torchrep.com) and ADMIN_URL (admin.torchrep.com). The marketing site
+// on torchrep.com is src/site.js.
 // Local dev: localhost:<port> and admin.localhost:<port>. Browsers resolve *.localhost to this machine.
 // The request-origin fallback is safe on Workers because Cloudflare only routes your own hostnames here.
 

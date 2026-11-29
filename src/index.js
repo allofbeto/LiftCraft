@@ -5,6 +5,7 @@ import CATALOG from "./exercise-catalog.json";
 import { runDueJobs, cleanup } from "./jobs.js";
 import { json, toHex, normalizeName, currentUser, handleAuth, isAdminHost, adminUrl } from "./auth.js";
 import { handleAdmin } from "./admin.js";
+import { isSiteHost, handleWaitlist } from "./site.js";
 import { handleAccount } from "./account.js";
 import { withSecurityHeaders, rejectCrossSite } from "./security.js";
 import { setRow, convertNoteSets, createSet, updateSet, deleteSet } from "./sets.js";
@@ -1549,6 +1550,7 @@ const READ_ONLY = "You're viewing this account as an admin, so it's read-only.";
 async function handleApi(request, env, url, ctx) {
   const blocked = rejectCrossSite(request, url);
   if (blocked) return blocked;
+  if (url.pathname === "/api/waitlist") return handleWaitlist(request, env, ctx);
 
   const open = await handleAuth(request, env, url, ctx); // sign-up, log-in, reset, ...
   if (open) return open;
@@ -1574,10 +1576,17 @@ async function handleApi(request, env, url, ctx) {
   }
 }
 
-// Pages that reach the Worker (see run_worker_first in wrangler.jsonc): "/" on either site, and /admin.
-// On the admin site, "/" is the admin panel. On the app site, /admin moves to the admin site.
+// Pages that reach the Worker (see run_worker_first in wrangler.jsonc): "/" on every site, and /admin.
+// On the marketing site (torchrep.com), "/" is the landing page. On the admin site, "/" is the admin
+// panel. On the app site (app.torchrep.com), /admin moves to the admin site.
 async function servePage(request, env, url) {
   const adminPage = url.pathname === "/admin" || url.pathname === "/admin.html";
+  if (isSiteHost(env, url) && url.pathname === "/") {
+    const page = await env.ASSETS.fetch(new Request(new URL("/site/", url), request));
+    const res = new Response(page.body, page);
+    res.headers.set("cache-control", "public, max-age=0, must-revalidate");
+    return res;
+  }
   if (isAdminHost(url)) {
     if (url.pathname !== "/" && !adminPage) return env.ASSETS.fetch(request);
     const page = await env.ASSETS.fetch(new Request(new URL("/admin", url), request));

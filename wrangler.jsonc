@@ -9,11 +9,13 @@
     // "/" and /admin go through the Worker so admin.torchrep.com can serve the admin panel.
     "run_worker_first": ["/api/*", "/", "/admin", "/admin.html"]
   },
-  // The app on torchrep.com and www.torchrep.com, the admin panel on admin.torchrep.com.
-  // Deploying creates the DNS records and certificates. The original workers.dev address stays on too.
+  // The marketing site on torchrep.com (and www.), the app on app.torchrep.com, the admin panel
+  // on admin.torchrep.com. Deploying creates the DNS records and certificates.
+  // The original workers.dev address stays on too, and serves the app.
   "workers_dev": true,
   "routes": [
     { "pattern": "torchrep.com", "custom_domain": true },
+    { "pattern": "app.torchrep.com", "custom_domain": true },
     { "pattern": "admin.torchrep.com", "custom_domain": true }
     // TODO: add { "pattern": "www.torchrep.com", "custom_domain": true } back once the old
     // www DNS record is deleted in Cloudflare; while it exists, the deploy fails on it.
@@ -24,8 +26,12 @@
   // (ignored on localhost, where links point back at the local server).
   "vars": {
     "EMAIL_FROM": "TorchRep <no-reply@torchrep.com>",
-    "APP_URL": "https://torchrep.com",
-    "ADMIN_URL": "https://admin.torchrep.com"
+    "APP_URL": "https://app.torchrep.com",
+    "ADMIN_URL": "https://admin.torchrep.com",
+    // The marketing site; its "/" is the landing page (src/site.js).
+    "SITE_URL": "https://torchrep.com",
+    // Waitlist signups from the marketing site are emailed here.
+    "WAITLIST_TO": "carrazco2013@gmail.com"
   },
   // Every 5 minutes: retry failed jobs. 04:00 UTC daily: clean up old sessions, links and jobs.
   // The cleanup schedule must match CRON_CLEANUP in src/index.js.

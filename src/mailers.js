@@ -140,6 +140,28 @@ Welcome to TorchRep! Your account is ready. Log your first workout or meal whene
 ${appUrl}`,
     };
   },
+
+  // To the site owner (WAITLIST_TO) when someone joins the waitlist on torchrep.com.
+  waitlist_signup({ firstName, lastName, email, total }) {
+    const name = `${firstName} ${lastName}`.trim();
+    return {
+      subject: `New TorchRep waitlist signup: ${name}`,
+      html: layout({
+        preheader: `${name} (${email}) joined the waitlist.`,
+        body:
+          p("Someone just joined the TorchRep waitlist on torchrep.com.") +
+          p(`<strong>First name:</strong> ${esc(firstName)}<br><strong>Last name:</strong> ${esc(lastName)}<br><strong>Email:</strong> <a href="mailto:${esc(email)}">${esc(email)}</a>`) +
+          small(`That makes ${esc(total)} on the waitlist.`),
+      }),
+      text: `Someone just joined the TorchRep waitlist on torchrep.com.
+
+First name: ${firstName}
+Last name: ${lastName}
+Email: ${email}
+
+That makes ${total} on the waitlist.`,
+    };
+  },
 };
 
 export function renderEmail(template, data) {
