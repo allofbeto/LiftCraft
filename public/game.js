@@ -65,7 +65,10 @@ function celebrateLevelUp(from, g) {
     dlg.className = "levelup";
     dlg.setAttribute("aria-label", "Level up");
     document.body.append(dlg);
-    dlg.addEventListener("click", (e) => { if (e.target.closest("[data-lvl-close]")) dlg.close(); });
+    dlg.addEventListener("click", (e) => {
+      if (e.target.closest("[data-lvl-close]")) dlg.close();
+      if (e.target.closest("[data-lvl-share]")) { dlg.close(); location.hash = "#/share/level"; }
+    });
   }
   dlg.innerHTML = `
     <div class="lu-rays" aria-hidden="true"></div>
@@ -78,7 +81,10 @@ function celebrateLevelUp(from, g) {
       <p class="lu-next">${g.need - g.into} XP to Level ${g.level + 1}</p>
       <div class="lu-squad" aria-hidden="true">${SQUAD_CHEERS.map((w, i) => `<span style="--i:${i}">${idleSprite(w, { small: true })}</span>`).join("")}</div>
       <p class="lu-line">${esc(squadLine("blaze/level", { title: g.title }) || "Another level. Keep climbing!")}</p>
-      <button type="button" class="primary lu-go" data-lvl-close>Let's go!</button>
+      <div class="lu-actions">
+        <button type="button" class="primary lu-go" data-lvl-close>Let's go!</button>
+        <button type="button" class="lu-share" data-lvl-share>Share it</button>
+      </div>
     </div>`;
   dlg.showModal();
   try { navigator.vibrate?.([60, 40, 60, 40, 160]); } catch { /* no vibration */ }

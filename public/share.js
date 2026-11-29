@@ -1,60 +1,85 @@
-// Share card: a branded image of the latest workout, with an optional photo, for Instagram, TikTok
-// or a group chat. #/share. The picture is drawn here on a canvas and handed to the phone's share
-// sheet (or saved), so the photo never leaves the device and there's no feed to run.
-//
-// It shows the day's exercises with each one's best set, new PRs, the set count and the streak.
-// No volume totals, by design.
+// Share studio (#/share, #/share/level, #/share/code): a branded image to post on TikTok,
+// Instagram or Facebook, or send to a group chat. Three cards:
+//   - Workout: the latest workout's exercises with each one's best set, PRs, sets and the streak.
+//   - Level: the level and title, in a gold medallion with the squad.
+//   - Friend code: an invite to join their squad.
+// Each comes in three shapes: Story 9:16 (TikTok, Reels, Stories), Post 4:5 (Instagram feed) and
+// Square 1:1 (Facebook). The picture is drawn here on a canvas and handed to the phone's share
+// sheet (or saved), so a photo they add never leaves the device. No volume totals, by design.
 
-const CARD_W = 1080;
-const CARD_H = 1350; // 4:5, the tallest a feed post shows uncropped
+const SHARE_FORMATS = {
+  story: { w: 1080, h: 1920, label: "Story", hint: "TikTok · Reels · Stories" },
+  post: { w: 1080, h: 1350, label: "Post", hint: "Instagram feed" },
+  square: { w: 1080, h: 1080, label: "Square", hint: "Facebook · Instagram" },
+};
+const SHARE_KINDS = { workout: "Workout", level: "Level up", code: "Friend code" };
+const SHARE_FORMAT_KEY = "torchrep-share-format";
 const CARD_FONT = 'ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, -apple-system, "Segoe UI", sans-serif';
+const SQUAD_POSES = ["torch-excited", "spark-excited", "blaze-confident", "ember-curious", "sizzle-delighted"];
 
 const CAMERA_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>`;
 
-let shareState = null; // { day, sets, before, streak, photo: Image | null, photoUrl }
+let shareState = null; // { kind, format, day, sets, before, streak, game, code, photo, photoUrl }
 
 async function renderShare() {
+  const kind = { level: "level", code: "code" }[location.hash.split("/")[2]] || "workout";
+  let format = "story";
+  try { format = localStorage.getItem(SHARE_FORMAT_KEY) || "story"; } catch { /* storage blocked */ }
+  if (!SHARE_FORMATS[format]) format = "story";
   app.innerHTML = topbar("", { back: "#/" }) + `<span class="skel skel-panel"></span>`.repeat(2);
-  let data;
-  let progress;
-  try {
-    [data, progress] = await Promise.all([api("sets?day=latest"), loadProgress()]);
-  } catch {
-    data = { day: null, sets: [] };
-  }
+  const keep = shareState || {};
+  // Everything the three cards need, so switching between them is instant.
+  const [data, progress, g, squad] = await Promise.all([
+    api("sets?day=latest").catch(() => ({ day: null, sets: [], before: {} })),
+    loadProgress().catch(() => null),
+    loadGame().catch(() => null),
+    api("squad").catch(() => null),
+  ]);
   if (current?.view !== "share") return;
-  const photo = shareState?.photo || null; // keep a photo picked earlier
-  shareState = { ...data, streak: progress?.streak || 0, photo, photoUrl: shareState?.photoUrl || null };
+  shareState = { ...data, kind, format, streak: progress?.streak || 0, game: g, code: squad?.code || "", friends: squad?.friends?.length || 0,
+    photo: keep.photo || null, photoUrl: keep.photoUrl || null };
   drawShare();
 }
 
 function drawShare() {
   const s = shareState;
-  if (!s.sets.length) {
-    app.innerHTML = `${topbar("", { back: "#/" })}
-      <header class="page-head"><h1>Share your workout</h1></header>
-      ${emptyHero("Log a workout first, then share it here.", "torch-confused")}`;
-    return;
-  }
+  const f = SHARE_FORMATS[s.format];
+  const empty = s.kind === "workout" && !s.sets.length ? "Log a workout first, then share it here."
+    : s.kind === "level" && !s.game ? "Your level couldn't load. Try again in a moment."
+    : s.kind === "code" && !s.code ? "Your friend code couldn't load. Try again in a moment." : "";
   app.innerHTML = `
     ${topbar("", { back: "#/" })}
-    <header class="page-head"><h1>Share your workout</h1><p>${esc(shareDayLabel(s.day))}. Add a photo, or share it as is.</p></header>
-    <div class="share-preview"><canvas id="share-canvas" width="${CARD_W}" height="${CARD_H}" role="img" aria-label="Your workout card"></canvas></div>
+    <header class="page-head"><h1>Share</h1><p>Pick what to share and where it's going.</p></header>
+    <div class="sh-kinds" role="tablist" aria-label="What to share">${Object.entries(SHARE_KINDS).map(([k, label]) =>
+      `<button type="button" role="tab" data-share-kind="${k}" aria-selected="${k === s.kind}" class="${k === s.kind ? "active" : ""}">${label}</button>`).join("")}</div>
+    <div class="sh-formats" role="radiogroup" aria-label="Size">${Object.entries(SHARE_FORMATS).map(([k, x]) =>
+      `<button type="button" role="radio" data-share-format="${k}" aria-checked="${k === s.format}" class="${k === s.format ? "active" : ""}">
+        <i class="sh-shape ${k}" aria-hidden="true"></i><b>${x.label}</b><small>${x.hint}</small></button>`).join("")}</div>
+    ${empty ? emptyHero(empty, "torch-confused") : `
+    <div class="share-preview ${s.format}"><canvas id="share-canvas" width="${f.w}" height="${f.h}" role="img" aria-label="Your ${SHARE_KINDS[s.kind].toLowerCase()} card, ${f.label.toLowerCase()} size"></canvas></div>
     <div class="share-actions">
       <button class="primary" data-share="share">Share</button>
-      <label class="ghost share-photo-btn">${CAMERA_ICON}<span>${s.photo ? "Change photo" : "Add a photo"}</span>
-        <input type="file" accept="image/*" id="share-photo" hidden></label>
+      ${s.kind === "code" ? "" : `<label class="ghost share-photo-btn">${CAMERA_ICON}<span>${s.photo ? "Change photo" : "Add a photo"}</span>
+        <input type="file" accept="image/*" id="share-photo" hidden></label>`}
       <button class="ghost" data-share="save">Save image</button>
-      ${s.photo ? `<button class="share-link" data-share="no-photo">Remove photo</button>` : ""}
+      ${s.photo && s.kind !== "code" ? `<button class="share-link" data-share="no-photo">Remove photo</button>` : ""}
     </div>
+    <p class="sh-caption"><b>Caption</b><span id="share-caption">${esc(shareCaption())}</span><button class="link" data-share="copy">Copy</button></p>
     <p class="error" id="share-error" role="alert"></p>
-    <p class="muted share-note">Your photo stays on this device. TorchRep never uploads it.</p>`;
-  paintShareCard();
+    <p class="muted share-note">Your photo stays on this device. TorchRep never uploads it.</p>`}`;
+  if (!empty) paintShareCard();
 }
 
-const shareDayLabel = (day) => (day === localKey(new Date()) ? "Today's workout" : `Your workout on ${fmtShort(day)}`);
+// The words that go with the picture, with hashtags.
+function shareCaption() {
+  const s = shareState;
+  if (s.kind === "level") return `Just hit Level ${s.game?.level} (${s.game?.title}) on TorchRep! 🔥 #TorchRep #fitness #levelup`;
+  if (s.kind === "code") return `Join my squad on TorchRep! My friend code is ${s.code} 🔥 torchrep.com #TorchRep`;
+  const sum = shareSummary(s);
+  return `${sum.title}: ${sum.rows.length} exercises, ${sum.sets} sets${sum.prs ? `, ${sum.prs} PR${sum.prs === 1 ? "" : "s"}` : ""}${s.streak > 1 ? `, ${s.streak}-day streak` : ""} 💪 #TorchRep #workout #gymtok`;
+}
 
-/* ---------- what goes on the card ---------- */
+/* ---------- what goes on the workout card ---------- */
 
 function shareSummary(s) {
   const byExercise = new Map();
@@ -71,12 +96,9 @@ function shareSummary(s) {
       return { name: e.name, best: dist + fmtCardioTime(best.durationSec), pr: false };
     }
     const weighted = e.sets.filter((x) => x.weight != null);
-    if (!weighted.length) {
-      const most = Math.max(...e.sets.map(reps));
-      return { name: e.name, best: `${most} reps`, pr: false };
-    }
+    if (!weighted.length) return { name: e.name, best: `${Math.max(...e.sets.map(reps))} reps`, pr: false };
     const top = weighted.reduce((m, x) => (lb(x) > lb(m) || (lb(x) === lb(m) && reps(x) > reps(m)) ? x : m));
-    const prev = s.before[e.id];
+    const prev = s.before?.[e.id];
     return { name: e.name, best: `${fmtOne(top.weight)} ${top.unit} × ${reps(top)}`, pr: prev != null && lb(top) > prev + 0.01 };
   });
   const plan = activePlan();
@@ -114,63 +136,117 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.roundRect(x, y, w, h, r);
 }
 
+// Room the apps cover with their own buttons and captions; nothing important goes there.
+const safeTop = (fmt) => (fmt === "story" ? 230 : 60);
+const safeBottom = (fmt) => (fmt === "story" ? 330 : 50);
+
+function nightBackground(ctx, W, H, glowAt = [0.72, 0.24], glowColor = "255,150,0") {
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, "#2b1838");
+  g.addColorStop(1, "#140e19");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  const [gx, gy] = [W * glowAt[0], H * glowAt[1]];
+  const glow = ctx.createRadialGradient(gx, gy, 20, gx, gy, Math.max(W, H) * 0.42);
+  glow.addColorStop(0, `rgba(${glowColor},.38)`);
+  glow.addColorStop(1, `rgba(${glowColor},0)`);
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, W, H);
+}
+
+// Their photo, darkened toward the bottom so the words read.
+function photoBackground(ctx, W, H, p) {
+  const scale = Math.max(W / p.naturalWidth, H / p.naturalHeight);
+  ctx.drawImage(p, (W - p.naturalWidth * scale) / 2, (H - p.naturalHeight * scale) / 2, p.naturalWidth * scale, p.naturalHeight * scale);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "rgba(23,17,29,.55)");
+  g.addColorStop(0.2, "rgba(23,17,29,.05)");
+  g.addColorStop(0.45, "rgba(23,17,29,.3)");
+  g.addColorStop(0.65, "rgba(23,17,29,.9)");
+  g.addColorStop(1, "rgba(23,17,29,.97)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+}
+
+// Turning-ray burst behind something, like the level-up screen.
+function rays(ctx, cx, cy, r, color, count = 18) {
+  ctx.save();
+  const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+  grad.addColorStop(0, color);
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = grad;
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, r, a, a + Math.PI / count * 0.8);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function footer(ctx, W, H, fmt, text = "torchrep.com") {
+  ctx.font = `800 30px ${CARD_FONT}`;
+  ctx.fillStyle = "rgba(255,255,255,.7)";
+  ctx.textAlign = "center";
+  ctx.fillText(text, W / 2, H - safeBottom(fmt) + (fmt === "story" ? -10 : 6));
+  ctx.textAlign = "left";
+}
+
 async function paintShareCard() {
   const canvas = $("#share-canvas");
   if (!canvas) return;
-  const ctx = canvas.getContext("2d");
   const s = shareState;
-  const sum = shareSummary(s);
-  const [logo, art] = await Promise.all([loadImage("/brand/logo-on-dark.webp"), s.photo ? null : loadImage(sum.art)]);
-  if (!$("#share-canvas")) return; // left the screen meanwhile
+  const kind = s.kind;
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height;
+  const [logo, ...poses] = await Promise.all([loadImage("/brand/logo-on-dark.webp"), ...SQUAD_POSES.map((p) => loadImage(`/squad/${p}.webp`))]);
+  if ($("#share-canvas") !== canvas || shareState.kind !== kind) return; // switched meanwhile
+  ctx.clearRect(0, 0, W, H);
+  if (kind === "level") paintLevel(ctx, W, H, s, logo, poses);
+  else if (kind === "code") paintCode(ctx, W, H, s, logo, poses);
+  else await paintWorkout(ctx, W, H, s, logo);
+}
 
-  // Background: their photo, darkened toward the bottom so the text reads; otherwise the brand's night purple.
-  if (s.photo) {
-    const p = s.photo;
-    const scale = Math.max(CARD_W / p.naturalWidth, CARD_H / p.naturalHeight);
-    const w = p.naturalWidth * scale;
-    const h = p.naturalHeight * scale;
-    ctx.drawImage(p, (CARD_W - w) / 2, (CARD_H - h) / 2, w, h);
-    const g = ctx.createLinearGradient(0, 0, 0, CARD_H);
-    g.addColorStop(0, "rgba(23,17,29,.55)");
-    g.addColorStop(0.18, "rgba(23,17,29,.05)");
-    g.addColorStop(0.42, "rgba(23,17,29,.25)");
-    g.addColorStop(0.62, "rgba(23,17,29,.88)");
-    g.addColorStop(1, "rgba(23,17,29,.97)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, CARD_W, CARD_H);
-  } else {
-    const g = ctx.createLinearGradient(0, 0, CARD_W, CARD_H);
-    g.addColorStop(0, "#2b1838");
-    g.addColorStop(1, "#140e19");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, CARD_W, CARD_H);
-    const glow = ctx.createRadialGradient(780, 330, 20, 780, 330, 420);
-    glow.addColorStop(0, "rgba(255,150,0,.35)");
-    glow.addColorStop(1, "rgba(255,150,0,0)");
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, CARD_W, CARD_H);
-    if (art) ctx.drawImage(art, 560, 120, 440, 440 * (art.naturalHeight / art.naturalWidth));
+function topBar(ctx, W, fmt, logo, right) {
+  const y = safeTop(fmt);
+  if (logo) ctx.drawImage(logo, 64, y - 30, 280, 280 * (logo.naturalHeight / logo.naturalWidth));
+  if (right) {
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    ctx.font = `700 34px ${CARD_FONT}`;
+    ctx.textAlign = "right";
+    ctx.fillText(right, W - 64, y + 22);
+    ctx.textAlign = "left";
   }
+}
 
-  // Top: logo and date.
-  if (logo) ctx.drawImage(logo, 64, 60, 300, 300 * (logo.naturalHeight / logo.naturalWidth));
-  ctx.fillStyle = "rgba(255,255,255,.85)";
-  ctx.font = `700 34px ${CARD_FONT}`;
-  ctx.textAlign = "right";
-  ctx.fillText(keyToDate(s.day).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }), CARD_W - 64, 112);
-  ctx.textAlign = "left";
+async function paintWorkout(ctx, W, H, s, logo) {
+  const fmt = s.format;
+  const sum = shareSummary(s);
+  const art = s.photo ? null : await loadImage(sum.art);
+  if (s.photo) photoBackground(ctx, W, H, s.photo);
+  else {
+    nightBackground(ctx, W, H, fmt === "story" ? [0.5, 0.3] : [0.72, 0.26]);
+    if (art) {
+      const size = fmt === "story" ? 620 : fmt === "post" ? 440 : 330;
+      const x = fmt === "story" ? (W - size) / 2 : W - size - 40;
+      const y = fmt === "story" ? safeTop(fmt) + 90 : 110;
+      ctx.drawImage(art, x, y, size, size * (art.naturalHeight / art.naturalWidth));
+    }
+  }
+  topBar(ctx, W, fmt, logo, keyToDate(s.day).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }));
 
-  // Headline and stat pills, then the exercises, all bottom-anchored.
-  const rows = sum.rows.slice(0, sum.rows.length > 6 ? 5 : 6);
+  const maxRows = { story: 7, post: 6, square: 4 }[fmt];
+  const rows = sum.rows.slice(0, sum.rows.length > maxRows ? maxRows - 1 : maxRows);
   const more = sum.rows.length - rows.length;
   const rowH = 78;
-  let y = CARD_H - 90 - rows.length * rowH - (more ? 50 : 0) - 210;
+  let y = H - safeBottom(fmt) - 50 - rows.length * rowH - (more ? 50 : 0) - 210;
 
   ctx.fillStyle = "#fff";
-  ctx.font = `900 92px ${CARD_FONT}`;
-  ctx.fillText(fitText(ctx, sum.title, CARD_W - 128), 64, y);
+  ctx.font = `900 ${fmt === "square" ? 80 : 92}px ${CARD_FONT}`;
+  ctx.fillText(fitText(ctx, sum.title, W - 128), 64, y);
   y += 40;
-
   const pills = [
     `${sum.rows.length} exercise${sum.rows.length === 1 ? "" : "s"}`,
     `${sum.sets} set${sum.sets === 1 ? "" : "s"}`,
@@ -181,7 +257,7 @@ async function paintShareCard() {
   let x = 64;
   for (const [i, text] of pills.entries()) {
     const w = ctx.measureText(text).width + 44;
-    if (x + w > CARD_W - 64) break;
+    if (x + w > W - 64) break;
     roundRect(ctx, x, y, w, 62, 31);
     ctx.fillStyle = i === 2 && sum.prs ? "#ff9600" : "rgba(255,255,255,.16)";
     ctx.fill();
@@ -190,27 +266,26 @@ async function paintShareCard() {
     x += w + 14;
   }
   y += 62 + 44;
-
   for (const r of rows) {
-    roundRect(ctx, 64, y, CARD_W - 128, rowH - 12, 20);
+    roundRect(ctx, 64, y, W - 128, rowH - 12, 20);
     ctx.fillStyle = "rgba(255,255,255,.09)";
     ctx.fill();
     ctx.font = `800 34px ${CARD_FONT}`;
     const bestW = ctx.measureText(r.best).width;
     const prW = r.pr ? 84 : 0;
     ctx.fillStyle = "#fff";
-    ctx.fillText(fitText(ctx, r.name, CARD_W - 128 - 56 - bestW - prW - 30), 92, y + 45);
+    ctx.fillText(fitText(ctx, r.name, W - 128 - 56 - bestW - prW - 30), 92, y + 45);
     ctx.textAlign = "right";
     ctx.fillStyle = "rgba(255,255,255,.8)";
-    ctx.fillText(r.best, CARD_W - 92 - prW, y + 45);
+    ctx.fillText(r.best, W - 92 - prW, y + 45);
     ctx.textAlign = "left";
     if (r.pr) {
-      roundRect(ctx, CARD_W - 92 - 68, y + 14, 68, 38, 12);
+      roundRect(ctx, W - 92 - 68, y + 14, 68, 38, 12);
       ctx.fillStyle = "#ff9600";
       ctx.fill();
       ctx.fillStyle = "#fff";
       ctx.font = `900 24px ${CARD_FONT}`;
-      ctx.fillText("PR", CARD_W - 92 - 52, y + 42);
+      ctx.fillText("PR", W - 92 - 52, y + 42);
     }
     y += rowH;
   }
@@ -219,17 +294,132 @@ async function paintShareCard() {
     ctx.fillStyle = "rgba(255,255,255,.7)";
     ctx.fillText(`+ ${more} more`, 92, y + 30);
   }
+  footer(ctx, W, H, fmt, "Logged with TorchRep · torchrep.com");
+}
 
-  ctx.font = `700 28px ${CARD_FONT}`;
-  ctx.fillStyle = "rgba(255,255,255,.6)";
+function paintLevel(ctx, W, H, s, logo, poses) {
+  const fmt = s.format;
+  const g = s.game;
+  if (s.photo) photoBackground(ctx, W, H, s.photo);
+  else {
+    const bg = ctx.createRadialGradient(W / 2, H * 0.4, 50, W / 2, H * 0.4, Math.max(W, H) * 0.8);
+    bg.addColorStop(0, "#5a2580");
+    bg.addColorStop(0.5, "#2a1238");
+    bg.addColorStop(1, "#0b0510");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+  }
+  const top = safeTop(fmt), bottom = H - safeBottom(fmt);
+  // Top down: the logo, LEVEL UP! under it, then the medallion, so nothing overlaps.
+  const medal = { story: 300, post: 230, square: 175 }[fmt];
+  const stampY = top + (fmt === "square" ? 170 : 200);
+  const cy = stampY + (fmt === "square" ? 36 : 56) + medal;
+  rays(ctx, W / 2, cy, Math.max(W, H) * 0.75, "rgba(255,150,0,.35)", 20);
+  topBar(ctx, W, fmt, logo, "");
+  // LEVEL UP!
   ctx.textAlign = "center";
-  ctx.fillText("Logged with TorchRep · torchrep.com", CARD_W / 2, CARD_H - 44);
+  ctx.font = `italic 900 ${fmt === "square" ? 96 : 116}px ${CARD_FONT}`;
+  const tg = ctx.createLinearGradient(0, stampY - 110, 0, stampY);
+  tg.addColorStop(0, "#fff6c2");
+  tg.addColorStop(0.5, "#ffc800");
+  tg.addColorStop(1, "#ff9600");
+  ctx.fillStyle = "#8a3a00";
+  ctx.fillText("LEVEL UP!", W / 2, stampY + 8);
+  ctx.fillStyle = tg;
+  ctx.fillText("LEVEL UP!", W / 2, stampY);
+  // The medallion.
+  ctx.fillStyle = "#8a3a00";
+  ctx.beginPath(); ctx.arc(W / 2, cy + 14, medal, 0, Math.PI * 2); ctx.fill();
+  const mg = ctx.createRadialGradient(W / 2 - medal * 0.35, cy - medal * 0.45, 10, W / 2, cy, medal);
+  mg.addColorStop(0, "#fff4b8");
+  mg.addColorStop(0.4, "#ffc800");
+  mg.addColorStop(0.78, "#ff9600");
+  mg.addColorStop(1, "#b34a00");
+  ctx.fillStyle = mg;
+  ctx.beginPath(); ctx.arc(W / 2, cy, medal, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.25)";
+  ctx.lineWidth = 16;
+  ctx.beginPath(); ctx.arc(W / 2, cy, medal + 14, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = "#7a2f00";
+  ctx.font = `900 ${Math.round(medal * 0.16)}px ${CARD_FONT}`;
+  ctx.fillText("LEVEL", W / 2, cy - medal * 0.42);
+  ctx.font = `900 ${Math.round(medal * 0.95)}px ${CARD_FONT}`;
+  ctx.fillStyle = "#b34a00";
+  ctx.fillText(String(g.level), W / 2, cy + medal * 0.42 + 8);
+  ctx.fillStyle = "#fff";
+  ctx.fillText(String(g.level), W / 2, cy + medal * 0.42);
+  // Title banner.
+  let y = cy + medal + (fmt === "square" ? 72 : 96);
+  ctx.font = `900 ${fmt === "square" ? 46 : 56}px ${CARD_FONT}`;
+  const tw = ctx.measureText(g.title).width + 80;
+  roundRect(ctx, (W - tw) / 2, y - 58, tw, 84, 42);
+  ctx.fillStyle = "#ffc800";
+  ctx.fill();
+  ctx.fillStyle = "#3b1600";
+  ctx.fillText(g.title, W / 2, y);
+  y += 70;
+  ctx.font = `800 36px ${CARD_FONT}`;
+  ctx.fillStyle = "rgba(255,255,255,.85)";
+  ctx.fillText([`${fmtNumber(g.xp)} XP earned`, g.streak > 1 ? `🔥 ${g.streak}-day streak` : ""].filter(Boolean).join("   ·   "), W / 2, y);
   ctx.textAlign = "left";
+  // The squad cheering along the bottom.
+  const room = bottom - y - 70;
+  if (room > 110) {
+    const size = Math.min(190, room, (W - 128) / 5);
+    poses.forEach((p, i) => p && ctx.drawImage(p, 64 + i * ((W - 128) / 5) + ((W - 128) / 5 - size) / 2, bottom - 60 - size, size, size));
+  }
+  footer(ctx, W, H, fmt, "Leveling up on TorchRep · torchrep.com");
+}
+
+function paintCode(ctx, W, H, s, logo, poses) {
+  const fmt = s.format;
+  nightBackground(ctx, W, H, [0.5, 0.45], "120,80,255");
+  const top = safeTop(fmt), bottom = H - safeBottom(fmt);
+  topBar(ctx, W, fmt, logo, "");
+  ctx.textAlign = "center";
+  let y = top + (fmt === "story" ? 260 : fmt === "post" ? 170 : 150);
+  ctx.fillStyle = "#fff";
+  ctx.font = `900 ${fmt === "square" ? 88 : 100}px ${CARD_FONT}`;
+  ctx.fillText("Join my squad!", W / 2, y);
+  y += 64;
+  ctx.font = `700 38px ${CARD_FONT}`;
+  ctx.fillStyle = "rgba(255,255,255,.8)";
+  ctx.fillText("Train together, cheer each other on.", W / 2, y);
+  // The code, one tile per character.
+  y += fmt === "square" ? 70 : 110;
+  const chars = [...s.code];
+  const tile = Math.min(140, (W - 128 - 12 * (chars.length - 1)) / chars.length);
+  let x = (W - (tile * chars.length + 12 * (chars.length - 1))) / 2;
+  const colors = ["#ff9600", "#ffc800", "#ce82ff", "#1cb0f6", "#58cc02", "#ff4b4b"];
+  for (const [i, ch] of chars.entries()) {
+    roundRect(ctx, x, y + 10, tile, tile * 1.2, 24);
+    ctx.fillStyle = "rgba(0,0,0,.35)";
+    ctx.fill();
+    roundRect(ctx, x, y, tile, tile * 1.2, 24);
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = `900 ${Math.round(tile * 0.72)}px ${CARD_FONT}`;
+    ctx.fillText(ch, x + tile / 2, y + tile * 0.86);
+    x += tile + 12;
+  }
+  y += tile * 1.2 + 80;
+  ctx.font = `800 36px ${CARD_FONT}`;
+  ctx.fillStyle = "rgba(255,255,255,.9)";
+  ctx.fillText("Add me in TorchRep: Squad › Add a friend", W / 2, y);
+  ctx.textAlign = "left";
+  const room = bottom - y - 60;
+  if (room > 160) {
+    const size = Math.min(230, room, (W - 128) / 5);
+    poses.forEach((p, i) => p && ctx.drawImage(p, 64 + i * ((W - 128) / 5) + ((W - 128) / 5 - size) / 2, bottom - 50 - size, size, size));
+  }
+  footer(ctx, W, H, fmt, "torchrep.com");
 }
 
 /* ---------- sharing ---------- */
 
 const shareBlob = () => new Promise((resolve) => $("#share-canvas").toBlob(resolve, "image/png"));
+const shareFileName = () => `torchrep-${shareState.kind}-${shareState.format}.png`;
 
 async function shareCard(btn) {
   const err = $("#share-error");
@@ -237,12 +427,12 @@ async function shareCard(btn) {
   btn.disabled = true;
   try {
     const blob = await shareBlob();
-    const file = new File([blob], "torchrep-workout.png", { type: "image/png" });
+    const file = new File([blob], shareFileName(), { type: "image/png" });
     if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: "My workout" });
+      await navigator.share({ files: [file], text: shareCaption() });
     } else {
       saveCard(blob);
-      err.textContent = "Sharing isn't available in this browser, so the image was saved instead.";
+      err.textContent = "Sharing isn't available in this browser, so the image was saved instead. Post it from your photos.";
     }
   } catch (e) {
     if (e.name !== "AbortError") err.textContent = "Couldn't share the image. Try Save image instead.";
@@ -254,7 +444,7 @@ function saveCard(blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `torchrep-workout-${shareState.day}.png`;
+  a.download = shareFileName();
   document.body.append(a);
   a.click();
   a.remove();
@@ -283,11 +473,25 @@ document.addEventListener("change", async (ev) => {
 });
 
 document.addEventListener("click", async (ev) => {
+  const kind = ev.target.closest("[data-share-kind]");
+  if (kind && shareState) {
+    shareState.kind = kind.dataset.shareKind;
+    history.replaceState(null, "", `#/share${shareState.kind === "workout" ? "" : `/${shareState.kind}`}`);
+    return drawShare();
+  }
+  const fmt = ev.target.closest("[data-share-format]");
+  if (fmt && shareState) {
+    shareState.format = fmt.dataset.shareFormat;
+    try { localStorage.setItem(SHARE_FORMAT_KEY, shareState.format); } catch { /* storage blocked */ }
+    return drawShare();
+  }
   const btn = ev.target.closest("[data-share]");
   if (!btn || !shareState) return;
   if (btn.dataset.share === "share") shareCard(btn);
   else if (btn.dataset.share === "save") saveCard(await shareBlob());
-  else if (btn.dataset.share === "no-photo") {
+  else if (btn.dataset.share === "copy") {
+    try { await navigator.clipboard.writeText(shareCaption()); toast("Caption copied"); } catch { toast("Couldn't copy. Select the text instead.", { error: true }); }
+  } else if (btn.dataset.share === "no-photo") {
     clearSharePhoto();
     drawShare();
   }

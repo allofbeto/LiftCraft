@@ -293,16 +293,7 @@ document.addEventListener("click", async (ev) => {
   if (!btn) return;
   const act = btn.dataset.social;
   if (act === "share-code") {
-    const text = `Join my squad on TorchRep! My friend code is ${squadData.code}`;
-    try {
-      if (navigator.share) await navigator.share({ text });
-      else {
-        await navigator.clipboard.writeText(squadData.code);
-        toast("Code copied");
-      }
-    } catch {
-      /* cancelled */
-    }
+    location.hash = "#/share/code"; // an invite card for TikTok, Instagram, Facebook or a chat
   } else if (act === "remove") {
     if (!(await askConfirm({ title: `Remove ${btn.dataset.name}?`, message: "You'll stop seeing each other's activity. You can add each other again with your codes.", confirmLabel: "Remove" }))) return;
     await api(`squad/friends/${btn.dataset.id}`, { method: "DELETE" });
