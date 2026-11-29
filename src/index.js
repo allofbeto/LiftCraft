@@ -1592,10 +1592,10 @@ async function handleApi(request, env, url, ctx) {
   }
 }
 
-// A friend invite link, torchrep.com/a/K7M2XQ (what a shared friend code card sends with it):
+// A friend invite link, torchrep.com/add/K7M2XQ (what a shared friend code card sends with it):
 // on to the app's squad screen, which offers to add them (after signing in or up, if need be).
 function inviteRedirect(env, url) {
-  const m = url.pathname.match(/^\/a\/([A-Za-z0-9]{6})\/?$/);
+  const m = url.pathname.match(/^\/add\/([A-Za-z0-9]{6})\/?$/);
   if (!m) return null;
   const base = appUrl(env, url) || url.origin;
   return Response.redirect(`${base}/#/squad/add/${m[1].toUpperCase()}`, 302);

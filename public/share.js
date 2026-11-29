@@ -61,8 +61,10 @@ function drawShare() {
     <div class="share-preview ${s.format}"><canvas id="share-canvas" width="${f.w}" height="${f.h}" role="img" aria-label="Your ${SHARE_KINDS[s.kind].toLowerCase()} card, ${f.label.toLowerCase()} size"></canvas></div>
     <div class="share-actions">
       <button class="primary" data-share="share">Share</button>
-      <label class="ghost share-photo-btn">${CAMERA_ICON}<span>Take photo</span>
-        <input type="file" accept="image/*" capture="environment" class="share-photo-input" hidden></label>
+      ${phoneCamera()
+        ? `<label class="ghost share-photo-btn">${CAMERA_ICON}<span>Take photo</span>
+            <input type="file" accept="image/*" capture="environment" class="share-photo-input" hidden></label>`
+        : `<button type="button" class="ghost share-photo-btn" data-share="camera">${CAMERA_ICON}<span>Take photo</span></button>`}
       <label class="ghost share-photo-btn">${PHOTO_ICON}<span>${s.photo ? "Change photo" : "Choose photo"}</span>
         <input type="file" accept="image/*" class="share-photo-input" hidden></label>
       <button class="ghost" data-share="save">Save image</button>
@@ -84,7 +86,7 @@ function drawShare() {
 // The short invite link for a friend code: it opens the app and offers to add them.
 const inviteLink = (code) => {
   const local = /(^|\.)localhost$/.test(location.hostname) || location.hostname === "127.0.0.1";
-  return `${local ? location.origin : "https://torchrep.com"}/a/${code}`;
+  return `${local ? location.origin : "https://torchrep.com"}/add/${code}`;
 };
 
 // The words that go with the picture, with hashtags.
@@ -442,7 +444,7 @@ function paintCode(ctx, W, H, s, logo, poses) {
     const size = Math.min(230, room, (W - 128) / 5);
     poses.forEach((p, i) => p && ctx.drawImage(p, 64 + i * ((W - 128) / 5) + ((W - 128) / 5 - size) / 2, bottom - 50 - size, size, size));
   }
-  footer(ctx, W, H, fmt, `torchrep.com/a/${s.code}`);
+  footer(ctx, W, H, fmt, `torchrep.com/add/${s.code}`);
 }
 
 // The gold medallion with the level in it.
@@ -530,7 +532,7 @@ function paintCodeOnPhoto(ctx, W, H, s, logo) {
   ctx.fillStyle = "rgba(255,255,255,.92)";
   ctx.fillText("Add me in TorchRep: Squad › Add a friend", W / 2, y + tile * 1.2 + 64);
   ctx.textAlign = "left";
-  footer(ctx, W, H, fmt, `torchrep.com/a/${s.code}`);
+  footer(ctx, W, H, fmt, `torchrep.com/add/${s.code}`);
 }
 
 /* ---------- fitting their photo: drag, pinch, scroll, slide ---------- */
@@ -587,6 +589,98 @@ document.addEventListener("input", (e) => {
   shareState.view.zoom = Number(e.target.value);
   repaintSoon();
 });
+
+/* ---------- taking a photo ---------- */
+// Phones open their own camera from the file picker. Computers ignore that, so there the app
+// opens the webcam itself: a live view, a shutter, and a flip when there's more than one camera.
+// The shot goes straight onto the card, like a chosen photo; nothing is stored.
+
+const phoneCamera = () => matchMedia("(pointer: coarse)").matches;
+let camStream = null;
+let camFacing = "user";
+
+function stopCamera() {
+  camStream?.getTracks().forEach((t) => t.stop());
+  camStream = null;
+}
+
+async function openShareCamera() {
+  let dlg = $("#share-cam");
+  if (!dlg) {
+    dlg = document.createElement("dialog");
+    dlg.id = "share-cam";
+    dlg.className = "share-cam";
+    dlg.setAttribute("aria-label", "Take a photo");
+    document.body.append(dlg);
+    dlg.addEventListener("close", stopCamera);
+    dlg.addEventListener("click", async (e) => {
+      const act = e.target.closest("[data-cam]")?.dataset.cam;
+      if (act === "close") dlg.close();
+      else if (act === "flip") { camFacing = camFacing === "user" ? "environment" : "user"; await startCamera(); }
+      else if (act === "snap") snapPhoto();
+    });
+  }
+  dlg.innerHTML = `
+    <div class="sc-head"><h3>Take a photo</h3><button type="button" class="icon-btn" data-cam="close" aria-label="Close">✕</button></div>
+    <div class="sc-view"><video id="sc-video" autoplay playsinline muted></video><span class="sc-flash" aria-hidden="true"></span>
+      <p class="sc-msg" id="sc-msg">Starting the camera…</p></div>
+    <div class="sc-actions">
+      <button type="button" class="sc-flip" data-cam="flip" id="sc-flip" hidden aria-label="Switch camera">⟲</button>
+      <button type="button" class="sc-shutter" data-cam="snap" id="sc-snap" disabled aria-label="Take photo"><span></span></button>
+      <span class="sc-spacer"></span>
+    </div>
+    <p class="muted sc-note">The photo is only used for this post. It isn't uploaded or kept.</p>`;
+  dlg.showModal();
+  await startCamera();
+}
+
+async function startCamera() {
+  stopCamera();
+  const msg = $("#sc-msg"), video = $("#sc-video"), snap = $("#sc-snap");
+  if (!navigator.mediaDevices?.getUserMedia) {
+    msg.textContent = "This browser can't use the camera. Choose a photo instead.";
+    return;
+  }
+  try {
+    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: camFacing }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+  } catch (e) {
+    msg.textContent = e.name === "NotAllowedError"
+      ? "Camera access is blocked. Allow it in your browser's site settings, or choose a photo instead."
+      : "No camera was found. Choose a photo instead.";
+    return;
+  }
+  if (!$("#share-cam")?.open) return stopCamera(); // closed while asking
+  video.srcObject = camStream;
+  video.classList.toggle("mirror", camFacing === "user"); // like a mirror, the way selfies look
+  await video.play().catch(() => {});
+  msg.textContent = "";
+  snap.disabled = false;
+  const cams = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === "videoinput");
+  $("#sc-flip").hidden = cams.length < 2;
+}
+
+function snapPhoto() {
+  const video = $("#sc-video");
+  if (!video?.videoWidth) return;
+  const c = document.createElement("canvas");
+  c.width = video.videoWidth;
+  c.height = video.videoHeight;
+  const ctx = c.getContext("2d");
+  if (video.classList.contains("mirror")) { ctx.translate(c.width, 0); ctx.scale(-1, 1); } // the photo matches the preview
+  ctx.drawImage(video, 0, 0);
+  const flash = $("#share-cam .sc-flash");
+  flash.classList.remove("go"); void flash.offsetWidth; flash.classList.add("go");
+  c.toBlob(async (blob) => {
+    if (!blob) return;
+    clearSharePhoto();
+    const url = URL.createObjectURL(blob);
+    const img = await loadImage(url);
+    $("#share-cam")?.close();
+    if (!img || !shareState) return URL.revokeObjectURL(url);
+    Object.assign(shareState, { photo: img, photoUrl: url, view: freshView() });
+    drawShare();
+  }, "image/jpeg", 0.92);
+}
 
 /* ---------- sharing ---------- */
 
@@ -664,6 +758,7 @@ document.addEventListener("click", async (ev) => {
   }
   const btn = ev.target.closest("[data-share]");
   if (!btn || !shareState) return;
+  if (btn.dataset.share === "camera") return openShareCamera();
   if (btn.dataset.share === "share") shareCard(btn);
   else if (btn.dataset.share === "save") saveCard(await shareBlob());
   else if (btn.dataset.share === "copy") {

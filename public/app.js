@@ -1708,6 +1708,7 @@ let keepExercise = false;
 
 function renderView({ view, id }) {
   if (view !== "share" && shareState?.photo) clearSharePhoto(); // a share photo is gone once they leave
+  if (view !== "share" && $("#share-cam")?.open) $("#share-cam").close(); // and the camera goes off
   if (view === "folder") return renderFolder(id);
   if (view === "exercise") return renderExercise(id);
   if (view === "plan") return renderPlan(id);
