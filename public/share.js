@@ -81,11 +81,17 @@ function drawShare() {
   }
 }
 
+// The short invite link for a friend code: it opens the app and offers to add them.
+const inviteLink = (code) => {
+  const local = /(^|\.)localhost$/.test(location.hostname) || location.hostname === "127.0.0.1";
+  return `${local ? location.origin : "https://torchrep.com"}/a/${code}`;
+};
+
 // The words that go with the picture, with hashtags.
 function shareCaption() {
   const s = shareState;
   if (s.kind === "level") return `Just hit Level ${s.game?.level} (${s.game?.title}) on TorchRep! 🔥 #TorchRep #fitness #levelup`;
-  if (s.kind === "code") return `Join my squad on TorchRep! My friend code is ${s.code} 🔥 torchrep.com #TorchRep`;
+  if (s.kind === "code") return `Join my squad on TorchRep! My friend code is ${s.code} 🔥 Tap to add me: ${inviteLink(s.code)}`;
   const sum = shareSummary(s);
   return `${sum.title}: ${sum.rows.length} exercises, ${sum.sets} sets${sum.prs ? `, ${sum.prs} PR${sum.prs === 1 ? "" : "s"}` : ""}${s.streak > 1 ? `, ${s.streak}-day streak` : ""} 💪 #TorchRep #workout #gymtok`;
 }
@@ -436,7 +442,7 @@ function paintCode(ctx, W, H, s, logo, poses) {
     const size = Math.min(230, room, (W - 128) / 5);
     poses.forEach((p, i) => p && ctx.drawImage(p, 64 + i * ((W - 128) / 5) + ((W - 128) / 5 - size) / 2, bottom - 50 - size, size, size));
   }
-  footer(ctx, W, H, fmt, "torchrep.com");
+  footer(ctx, W, H, fmt, `torchrep.com/a/${s.code}`);
 }
 
 // The gold medallion with the level in it.
@@ -524,7 +530,7 @@ function paintCodeOnPhoto(ctx, W, H, s, logo) {
   ctx.fillStyle = "rgba(255,255,255,.92)";
   ctx.fillText("Add me in TorchRep: Squad › Add a friend", W / 2, y + tile * 1.2 + 64);
   ctx.textAlign = "left";
-  footer(ctx, W, H, fmt, "torchrep.com");
+  footer(ctx, W, H, fmt, `torchrep.com/a/${s.code}`);
 }
 
 /* ---------- fitting their photo: drag, pinch, scroll, slide ---------- */

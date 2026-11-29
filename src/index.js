@@ -3,7 +3,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import CATALOG from "./exercise-catalog.json";
 import { runDueJobs, cleanup } from "./jobs.js";
-import { json, toHex, normalizeName, currentUser, handleAuth, isAdminHost, adminUrl } from "./auth.js";
+import { json, toHex, normalizeName, currentUser, handleAuth, isAdminHost, adminUrl, appUrl } from "./auth.js";
 import { handleAdmin } from "./admin.js";
 import { isSiteHost, handleWaitlist } from "./site.js";
 import { handleAccount } from "./account.js";
@@ -1592,10 +1592,21 @@ async function handleApi(request, env, url, ctx) {
   }
 }
 
+// A friend invite link, torchrep.com/a/K7M2XQ (what a shared friend code card sends with it):
+// on to the app's squad screen, which offers to add them (after signing in or up, if need be).
+function inviteRedirect(env, url) {
+  const m = url.pathname.match(/^\/a\/([A-Za-z0-9]{6})\/?$/);
+  if (!m) return null;
+  const base = appUrl(env, url) || url.origin;
+  return Response.redirect(`${base}/#/squad/add/${m[1].toUpperCase()}`, 302);
+}
+
 // Pages that reach the Worker (see run_worker_first in wrangler.jsonc): "/" on every site, and /admin.
 // On the marketing site (torchrep.com), "/" is the landing page. On the admin site, "/" is the admin
 // panel. On the app site (app.torchrep.com), /admin moves to the admin site.
 async function servePage(request, env, url) {
+  const invite = inviteRedirect(env, url);
+  if (invite) return invite;
   const adminPage = url.pathname === "/admin" || url.pathname === "/admin.html";
   if (isSiteHost(env, url) && url.pathname === "/") {
     const page = await env.ASSETS.fetch(new Request(new URL("/site/", url), request));

@@ -233,6 +233,16 @@ async function renderSquad() {
   }
   if (current?.view !== "squad") return;
   drawSquad();
+  // Opened from a friend's invite link (#/squad/add/K7M2XQ): offer to add them.
+  const invite = location.hash.match(/^#\/squad\/add\/([A-Za-z0-9]{6})$/)?.[1]?.toUpperCase();
+  if (invite) {
+    history.replaceState(null, "", "#/squad");
+    if (invite === squadData.code) return toast("That's your own invite. Send it to a friend!");
+    if (await askConfirm({ title: "Add to your squad?", message: `Your friend invited you with code ${invite}. Add them so you can see each other's workouts and cheer each other on.`, confirmLabel: "Add friend" })) {
+      $("#sq-code").value = invite;
+      $("#sq-code").closest("form").requestSubmit();
+    }
+  }
 }
 
 function feedText(i) {
