@@ -127,7 +127,7 @@ function sessionBarHtml(x) {
     <div class="sess-dots" aria-hidden="true">${session.items.map((i) => `<i class="${i.state}${i.id === item.id ? " cur" : ""}"></i>`).join("")}</div>
     <div class="sess-now"><b>${now}</b>${item.kind !== "cardio" && !allSets ? `<button type="button" class="sess-rest-chip" data-sess="rest-pick" data-id="${item.id}" aria-label="Rest ${fmtRest(item.restSec || 90)} between sets. Change">${CLOCK_GLYPH}${fmtRest(item.restSec || 90)} rest</button>` : ""}<span class="sess-resting" id="sess-rest"></span></div>
     <div class="sess-actions">
-      ${allSets ? "" : `<button type="button" class="sess-btn ghost" data-sess="later" data-id="${item.id}">Busy? Do it later</button>`}
+      ${allSets ? (item.kind === "cardio" ? "" : `<button type="button" class="sess-btn ghost" data-sess="one-more" data-id="${item.id}">+ One more set</button>`) : `<button type="button" class="sess-btn ghost" data-sess="later" data-id="${item.id}">Busy? Do it later</button>`}
       <button type="button" class="sess-btn${allSets ? " primary" : ""}" data-sess="next" data-id="${item.id}">${allSets ? "Next exercise ›" : "Skip ›"}</button>
     </div>
   </section>`;
@@ -236,6 +236,10 @@ function drawRest() {
   } else {
     const back = item.state === "later";
     const others = session.items.filter((i) => i.state === "todo" && i.id !== item.id).length;
+    const from = r.from != null ? sessItem(r.from) : null;
+    const oneMore = from && from.kind !== "cardio" && from.state === "done"
+      ? `<button type="button" class="sess-one-more" data-sess="one-more" data-id="${from.id}"><span aria-hidden="true">+1</span><b>One more set of ${esc(from.name)}</b><small>Feeling good? Stay on it.</small></button>`
+      : "";
     body = `
       <p class="rest-k">${back ? "Come back to it?" : "Up next"}</p>
       <div class="rest-next">
@@ -247,6 +251,7 @@ function drawRest() {
         <button type="button" class="sess-btn primary big" data-sess="go" data-id="${item.id}">${back ? "Do it now" : `Start ${esc(item.name)}`}</button>
         ${more}
       </div>
+      ${oneMore}
       <div class="rest-alt">
         ${back
           ? `<button type="button" class="link" data-sess="drop" data-id="${item.id}">Skip it today</button>`
@@ -515,6 +520,27 @@ document.addEventListener("click", async (ev) => {
     closeRest(false); // the countdown keeps going in the bar
   } else if (act === "back-rest") {
     drawRest();
+  } else if (act === "one-more") {
+    // An extra set before moving on: the exercise gets one more set, and the rest that's running
+    // becomes the rest before it.
+    const item = sessItem(id);
+    if (!item) return;
+    item.sets += 1;
+    item.state = "todo";
+    session.at = id;
+    const setNo = item.sets; // every planned set is done, so this is the last one
+    if (session.rest && !session.rest.up) {
+      session.rest = { ...session.rest, kind: "set", id, setNo };
+      delete session.rest.from;
+      saveSession();
+      drawRest();
+      redrawSessBar();
+      if (location.hash !== `#/exercise/${id}`) location.hash = `#/exercise/${id}`;
+    } else {
+      saveSession();
+      goToItem(id);
+    }
+    toast(`One more set of ${item.name}. Let's go!`);
   } else if (act === "more" || act === "less") {
     bumpRest(act === "more" ? 30 : -15);
   } else if (act === "pill") {

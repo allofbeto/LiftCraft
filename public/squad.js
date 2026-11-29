@@ -258,7 +258,7 @@ function setWin(sets, { day, weight, unit, reps }) {
     return { kind: "more", short: `+${reps - thenReps} rep${reps - thenReps === 1 ? "" : "s"}`, text: `+${reps - thenReps} rep${reps - thenReps === 1 ? "" : "s"} on set ${n + 1} vs last time`, sub: `Last time: ${thenReps} × ${nice(w)}` };
   }
   if (Math.abs(lb - thenLb) < 0.01 && reps === thenReps) {
-    return { kind: "match", short: "Matched", text: `Matched last time on set ${n + 1}`, sub: "Add a rep next time and it's a win" };
+    return { kind: "match", short: "Matched", text: `Matched last time on set ${n + 1}`, sub: "" };
   }
   return null;
 }
