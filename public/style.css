@@ -2489,3 +2489,17 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
 #squad-chip[data-who="torch"] .squad-chip-actions .ghost { color:#fff; border-color:rgba(255,255,255,.5); background:rgba(0,0,0,.15); }
 #squad-chip[data-who="torch"] .squad-chip-actions .primary { background:#fff; color:#b34a00; }
 @media (prefers-reduced-motion: reduce) { #squad-chip[data-who="torch"].open > img, #squad-chip[data-who="torch"].highlight.open > img, #squad-chip[data-who="torch"].highlight::after { animation:none; } }
+
+/* ---------- banners leave like phone notifications: up and away ---------- */
+#squad-chip { transform:translateY(var(--drag, 0px)); touch-action:none; }
+#squad-chip.top.open { animation:banner-drop-in .5s cubic-bezier(.2,1.3,.4,1); }
+@keyframes banner-drop-in { from { transform:translateY(calc(-100% - 40px)); } }
+#squad-chip.leaving { animation:banner-up .34s cubic-bezier(.5,0,.75,0) forwards !important; }
+@keyframes banner-up { from { transform:translateY(var(--drag, 0px)); opacity:1; } to { transform:translateY(calc(-100% - 60px)); opacity:0; } }
+#squad-chip:not(.top).leaving { animation:banner-up-bottom .34s cubic-bezier(.5,0,.75,0) forwards !important; }
+@keyframes banner-up-bottom { from { transform:translateY(var(--drag, 0px)); opacity:1; } to { transform:translateY(-36px) scale(.96); opacity:0; } }
+.win-pop { touch-action:none; cursor:pointer; transform:translateY(var(--drag, 0px)); }
+.win-pop.torch-win, .win-pop { animation-name:win-drop-in; }
+@keyframes win-drop-in { from { opacity:.6; transform:translateY(calc(-100% - 40px)); } to { opacity:1; transform:none; } }
+.win-pop.out { animation:banner-up .34s cubic-bezier(.5,0,.75,0) forwards; }
+@media (prefers-reduced-motion: reduce) { #squad-chip.leaving, .win-pop.out { animation:none !important; } }

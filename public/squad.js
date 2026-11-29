@@ -132,13 +132,24 @@ function showSmall({ moment, line, headline = "", highlight = false, actions, es
   const row = chip.querySelector(".squad-chip-actions");
   row.innerHTML = "";
   row.hidden = !actions.length;
+  let gone = false;
   const finish = () => {
+    if (gone) return;
+    gone = true;
     clearTimeout(smallTimer);
-    chip.classList.remove("open");
-    if (chip.matches?.(":popover-open")) chip.hidePopover();
     chip.onclick = null;
-    onClose?.();
-    done();
+    chip.onpointerdown = null;
+    // Slides up and away like a phone notification, then hides.
+    const away = () => {
+      chip.classList.remove("open", "leaving");
+      chip.style.removeProperty("--drag");
+      if (chip.matches?.(":popover-open")) chip.hidePopover();
+      onClose?.();
+      done();
+    };
+    if (!motionOK()) return away();
+    chip.classList.add("leaving");
+    setTimeout(away, 340);
   };
   for (const a of actions) {
     const b = document.createElement("button");
@@ -152,8 +163,9 @@ function showSmall({ moment, line, headline = "", highlight = false, actions, es
     };
     row.append(b);
   }
-  // A question waits for an answer; anything else goes away on a tap, or by itself.
+  // A question waits for an answer; anything else goes away on a tap, a swipe up, or by itself.
   chip.onclick = actions.length ? null : finish;
+  chip.onpointerdown = actions.length ? null : (e) => swipeAway(chip, e, finish);
   // Mid-workout (the rest countdown or a brain break is up) the banner drops in at the top,
   // so the timer stays in view underneath.
   chip.classList.toggle("top", !!($("#rest-dlg")?.open || $("#sudoku")?.open));
@@ -173,6 +185,26 @@ function showSmall({ moment, line, headline = "", highlight = false, actions, es
   clearTimeout(smallTimer);
   if (!actions.length) smallTimer = setTimeout(finish, highlight ? SMALL_SHOWN_MS + 1500 : SMALL_SHOWN_MS);
   else if (essential) smallTimer = setTimeout(finish, 20000); // unanswered: leave it as it was
+}
+
+// Drag a banner up and let go to send it away, like a phone notification; a short drag snaps back.
+function swipeAway(el, e, finish) {
+  const y0 = e.clientY;
+  let dy = 0;
+  const move = (ev) => {
+    dy = Math.min(0, ev.clientY - y0);
+    el.style.setProperty("--drag", `${dy}px`);
+  };
+  const up = () => {
+    removeEventListener("pointermove", move);
+    removeEventListener("pointerup", up);
+    removeEventListener("pointercancel", up);
+    if (dy < -30) finish();
+    else el.style.removeProperty("--drag");
+  };
+  addEventListener("pointermove", move);
+  addEventListener("pointerup", up);
+  addEventListener("pointercancel", up);
 }
 
 /* ---------- triggers ---------- */
@@ -293,8 +325,16 @@ function showSetWin(win, set, exerciseId) {
   document.body.append(el);
   if (win.big) burstFrom(el.querySelector(".wp-torch"));
   try { navigator.vibrate?.(win.big ? [30, 50, 30] : 25); } catch { /* no vibration */ }
-  setTimeout(() => el.classList.add("out"), win.big ? 3600 : 2800);
-  setTimeout(() => el.remove(), win.big ? 4100 : 3300);
+  let gone = false;
+  const leave = () => {
+    if (gone) return;
+    gone = true;
+    el.classList.add("out");
+    setTimeout(() => el.remove(), motionOK() ? 360 : 0);
+  };
+  el.addEventListener("click", leave);
+  el.addEventListener("pointerdown", (e) => swipeAway(el, e, leave));
+  setTimeout(leave, win.big ? 3600 : 2800);
 }
 
 // The win on the rest screen, for a few minutes after the set.
