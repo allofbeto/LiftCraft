@@ -2503,3 +2503,10 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
 @keyframes win-drop-in { from { opacity:.6; transform:translateY(calc(-100% - 40px)); } to { opacity:1; transform:none; } }
 .win-pop.out { animation:banner-up .34s cubic-bezier(.5,0,.75,0) forwards; }
 @media (prefers-reduced-motion: reduce) { #squad-chip.leaving, .win-pop.out { animation:none !important; } }
+/* A calm banner (a first entry): the plain card, even for Torch. */
+#squad-chip.calm[data-who] { color:var(--text); background:var(--card); border:2px solid var(--who); box-shadow:0 4px 0 var(--who-edge), 0 14px 30px rgba(0,0,0,.28); }
+#squad-chip.calm[data-who] .squad-chip-text strong { color:var(--who); opacity:1; }
+#squad-chip.calm[data-who] .squad-chip-headline { font-size:15px; font-weight:800; text-shadow:none; }
+#squad-chip.calm[data-who] .squad-chip-text p { color:var(--muted); opacity:1; }
+#squad-chip.calm[data-who] > img { width:56px; height:56px; animation:none; }
+#squad-chip.calm[data-who]::after { content:none; }

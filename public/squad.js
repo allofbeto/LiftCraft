@@ -38,7 +38,7 @@ const MOMENTS = {
   "spark/friend": ["spark", "excited", ["New squad member! Let's GO!", "The squad just got bigger!", "Friends make it faster. Welcome!"]],
   // The first entry ever on an exercise: Blaze, Torch and Spark take turns.
   "blaze/first": ["blaze", "confident", ["First one's on the board. Now we build.", "Every streak starts with one. This is yours.", "Logged. Now you've got something to beat.", "Day one of {name}. I'll remember it."]],
-  "torch/first": ["torch", "excited", ["FIRST REP ON THE BOOKS, BRO!", "{name}, unlocked! Let's get strong!", "That's set one. Hundreds more to go!", "New exercise? New gains!"]],
+  "torch/first": ["torch", "excited", ["First rep on the books, bro!", "{name}, unlocked! Let's get strong!", "That's set one. Hundreds more to go!", "New exercise? New gains!"]],
   "spark/first": ["spark", "excited", ["First one! Ooh, let's do it again!", "{name}? Love it! Race you to the next!", "Off the starting line! Let's GO!", "Your first entry! I'm so hyped!"]],
 };
 
@@ -123,7 +123,7 @@ function squadSmall({ moment, vars = {}, actions = [], essential = false, onClos
 /* ---------- the banner ---------- */
 
 let smallTimer = null;
-function showSmall({ moment, line, headline = "", highlight = false, actions, essential, onClose }, done) {
+function showSmall({ moment, line, headline = "", highlight = false, calm = false, actions, essential, onClose }, done) {
   const chip = document.querySelector("#squad-chip");
   const img = chip.querySelector("img");
   img.src = squadArt(moment);
@@ -132,6 +132,7 @@ function showSmall({ moment, line, headline = "", highlight = false, actions, es
   chip.querySelector(".squad-chip-headline").hidden = !headline;
   chip.querySelector("p").textContent = highlight ? `\u201c${line}\u201d` : line;
   chip.classList.toggle("highlight", highlight);
+  chip.classList.toggle("calm", calm); // a friendly note, without the flame and fireworks
   chip.dataset.who = MOMENTS[moment][0];
   const row = chip.querySelector(".squad-chip-actions");
   row.innerHTML = "";
@@ -355,7 +356,11 @@ function celebrateFirstEntry(name, cardio) {
   try { n = Number(localStorage.getItem("torchrep-first-cheer")) || 0; localStorage.setItem("torchrep-first-cheer", String(n + 1)); } catch { /* storage blocked: start over */ }
   const who = FIRST_CHEERS[n % FIRST_CHEERS.length];
   const short = name.length > 22 ? `${name.slice(0, 21)}…` : name;
-  return squadBig({ moment: `${who}/first`, title: cardio ? "First entry!" : "First set!", value: short, vars: { name: short } });
+  // A friendly note, not a fanfare: PRs get the flashy banner, a first entry a calm one.
+  if (squadSettings().reactions === "off") return false;
+  squadQueue.push({ kind: "small", moment: `${who}/first`, headline: `${cardio ? "First entry" : "First set"}: ${short}`, line: squadLine(`${who}/first`, { name: short }), actions: [], calm: true });
+  squadNext();
+  return true;
 }
 
 // Consecutive trained days ending today (or yesterday, if today isn't trained yet).
