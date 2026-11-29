@@ -3771,10 +3771,16 @@ function stopFoodCamera() {
   foodStream = null;
 }
 
+// Scanning is Sizzle's department: she reads the package and the label, and talks you through it.
 const SCAN_STEPS = {
-  front: { title: "Step 1 of 2: Front of package", hint: "Fill the frame with the front of the package, so we can read the name.", reading: "Reading package…" },
-  label: { title: "Step 2 of 2: Nutrition label", hint: "Fill the frame with the nutrition panel.", reading: "Reading label…" },
+  front: { title: "Scan with Sizzle", hint: "Fill the frame with the front of the package.", say: "Show me the front of the package, so I can read the name!",
+    reading: ["Ooh, what've we got here?", "Reading the name…", "Squinting at the brand…"] },
+  label: { title: "Scan with Sizzle", hint: "Fill the frame with the Nutrition Facts panel.", say: "Now the Nutrition Facts panel, chef. Get it nice and flat!",
+    reading: ["Reading the tiny print…", "Counting the calories…", "Checking the protein…", "Adding up carbs and fat…", "Almost done, chef!"] },
 };
+const sizzleSays = (text, mood = "delighted") => `<div class="sz-say"><img src="/squad/sizzle-${mood}.webp" width="64" height="64" alt=""><p><b>Sizzle</b>${esc(text)}</p></div>`;
+const scanSteps = (step) => `<ol class="sz-steps" aria-label="Step ${step === "front" ? 1 : 2} of 2">
+    <li class="${step === "front" ? "on" : "done"}"><i>${step === "front" ? "1" : "✓"}</i>Front</li><li class="${step === "label" ? "on" : ""}"><i>2</i>Label</li></ol>`;
 
 // A new scan starts at the front of the package, with nothing carried over from the last one.
 function startProductScan() {
@@ -3793,16 +3799,18 @@ async function openFoodCamera(message = "", step = foodScanStep) {
     : "";
   $("#food-title").textContent = SCAN_STEPS[step].title;
   $("#food-body").innerHTML = `
+    ${scanSteps(step)}
+    ${message ? sizzleSays(message, "worried") : sizzleSays(SCAN_STEPS[step].say)}
     ${got}
-    <video id="food-video" class="food-video" autoplay playsinline muted hidden></video>
-    <p id="food-camera-msg" class="muted food-msg">${esc(message || "Opening camera…")}</p>
-    <button type="button" id="food-shutter" class="primary food-shutter" data-food="shutter" hidden>Take photo</button>
+    <div class="sz-view" id="sz-view" hidden><video id="food-video" class="food-video" autoplay playsinline muted></video><span class="sz-frame" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="sz-sweep" aria-hidden="true"></span></div>
+    <p id="food-camera-msg" class="muted food-msg">${esc(message ? "" : "Opening camera…")}</p>
+    <button type="button" id="food-shutter" class="food-shutter sz-shutter" data-food="shutter" aria-label="Take photo" hidden><span></span></button>
     <label id="food-pick" class="ghost food-scan" hidden>Choose a photo<input id="food-photo" type="file" accept="image/*" capture="environment" hidden></label>
     ${step === "front" ? `<button type="button" class="ghost food-scan" data-food="scan-name">Type the name instead</button>` : ""}
     <p class="food-note muted food-center">The photo goes to Anthropic to be read, and TorchRep doesn't keep it.</p>
     <div class="dlg-actions food-camera-back"><button type="button" data-food="${step === "front" ? "back" : "scan-front"}">Back</button></div>`;
   const fallback = (text) => {
-    $("#food-camera-msg").textContent = message || text;
+    $("#food-camera-msg").textContent = message ? "" : text;
     $("#food-pick").hidden = false;
   };
   if (!navigator.mediaDevices?.getUserMedia) return fallback("The camera isn't available here. Choose a photo instead.");
@@ -3823,10 +3831,10 @@ async function openFoodCamera(message = "", step = foodScanStep) {
   foodStream = stream;
   const video = $("#food-video");
   video.srcObject = stream;
-  video.hidden = false;
+  $("#sz-view").hidden = false;
   await video.play().catch(() => {});
   if (token !== foodCameraToken) return;
-  $("#food-camera-msg").textContent = message || hint;
+  $("#food-camera-msg").textContent = hint;
   $("#food-shutter").hidden = false;
   $("#food-photo").removeAttribute("capture"); // the live camera is up, so this button means the photo library
   $("#food-pick").hidden = false;
@@ -3854,7 +3862,27 @@ async function sendLabelPhoto(image) {
   stopFoodCamera();
   const token = foodCameraToken;
   const step = foodScanStep;
-  $("#food-body").innerHTML = `<div class="food-reading"><img src="/squad/ember-curious.webp" width="140" height="140" alt=""><p class="muted food-msg">${SCAN_STEPS[step].reading}</p></div>`;
+  const lines = SCAN_STEPS[step].reading;
+  $("#food-body").innerHTML = `
+    ${scanSteps(step)}
+    <div class="sz-reading" role="status" aria-live="polite">
+      <div class="sz-reading-art"><img src="/squad/sizzle-delighted.webp" width="140" height="140" alt=""><span class="sz-glass" aria-hidden="true"></span></div>
+      <div class="sz-paper" aria-hidden="true">${step === "label"
+        ? `<b>Nutrition Facts</b><i class="thick"></i><span><em>Calories</em><em>???</em></span><i></i><span><em>Total Fat</em><em>?g</em></span><span><em>Total Carbs</em><em>?g</em></span><span><em>Protein</em><em>?g</em></span>`
+        : `<b>Brand</b><span><em>Product name</em></span><span><em>&nbsp;</em></span>`}<span class="sz-paper-sweep"></span></div>
+      <p class="sz-line" id="sz-line">${esc(lines[0])}</p>
+      <span class="sz-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+    </div>`;
+  let n = 0;
+  const ticker = setInterval(() => {
+    const el = $("#sz-line");
+    if (!el) return clearInterval(ticker);
+    n = (n + 1) % lines.length;
+    el.classList.remove("in");
+    void el.offsetWidth;
+    el.textContent = lines[n];
+    el.classList.add("in");
+  }, 1300);
   try {
     if (step === "front") {
       const { name, brand } = await api("food/scan/front", { body: { image, mediaType: "image/jpeg" } });
@@ -3866,6 +3894,8 @@ async function sendLabelPhoto(image) {
     if (token === foodCameraToken) drawFoodScanReview(scanId, reading);
   } catch (ex) {
     if (token === foodCameraToken) openFoodCamera(ex.message, step);
+  } finally {
+    clearInterval(ticker);
   }
 }
 
@@ -3873,8 +3903,10 @@ async function sendLabelPhoto(image) {
 function drawFoodScanName() {
   stopFoodCamera();
   const p = foodScanProduct || {};
-  $("#food-title").textContent = "Step 1 of 2: Product name";
+  $("#food-title").textContent = "Scan with Sizzle";
   $("#food-body").innerHTML = `
+    ${scanSteps("front")}
+    ${sizzleSays("What's it called? Type it just like the package says.")}
     <form id="food-scan-name" class="food-form">
       <label>Item name <input id="scan-front-name" maxlength="80" autocomplete="off" required placeholder="Exactly as on the package" value="${esc(p.name ?? "")}"></label>
       <label>Brand (optional) <input id="scan-front-brand" maxlength="80" autocomplete="off" value="${esc(p.brand ?? "")}"></label>
@@ -3907,15 +3939,39 @@ const customFoodFields = (v, note) => {
 
 function drawFoodScanReview(scanId, r) {
   foodPicked = null;
-  $("#food-title").textContent = "Check the label";
+  $("#food-title").textContent = "Here's what I read";
+  const found = r.calories != null;
   $("#food-body").innerHTML = `
+    ${sizzleSays(found ? "Got it! Check my numbers against the package, then save." : "Hmm, some of that was hard to read. Fill in what I missed?", found ? "proud" : "worried")}
+    <div class="sz-facts" id="sz-facts" aria-hidden="true"></div>
     <form id="food-scan-review" class="food-form" data-scan="${esc(scanId)}">
       ${customFoodFields(
         { back: "scan-label", name: foodScanProduct?.name, brand: foodScanProduct?.brand, label: r.serving_label, grams: r.serving_grams, kcal: r.calories, protein: r.protein_g, carbs: r.carbs_g, fat: r.fat_g },
         "Check these against the package. This food becomes public once 3 people scan the same label and enter the same name. If you change a number, it stays private to you.",
       )}
     </form>`;
+  drawScanFacts();
+  $("#food-scan-review").addEventListener("input", drawScanFacts);
   if (!foodScanProduct?.name) $("#scan-name").focus();
+}
+
+// The label as Sizzle read it: a Nutrition Facts card that follows the boxes below as they change.
+function drawScanFacts() {
+  const box = $("#sz-facts");
+  if (!box) return;
+  const v = (id) => $(`#${id}`)?.value.trim();
+  const num = (id) => (v(id) === "" || v(id) == null ? "–" : fmtNumber(Number(v(id))));
+  const name = v("scan-name") || "Your food";
+  const serving = [v("scan-serving"), v("scan-grams") ? `${v("scan-grams")} g` : ""].filter(Boolean).join(" · ");
+  box.innerHTML = `
+    <div class="szf-top"><b>${esc(name)}</b>${v("scan-brand") ? `<small>${esc(v("scan-brand"))}</small>` : ""}</div>
+    <div class="szf-serving">${serving ? `Per serving: ${esc(serving)}` : "Per serving"}</div>
+    <div class="szf-kcal"><span>Calories</span><b>${num("scan-kcal")}</b></div>
+    <div class="szf-macros">
+      <span data-k="protein"><b>${num("scan-protein")}g</b>Protein</span>
+      <span data-k="carbs"><b>${num("scan-carbs")}g</b>Carbs</span>
+      <span data-k="fat"><b>${num("scan-fat")}g</b>Fat</span>
+    </div>`;
 }
 
 function drawCustomFoodEdit(food) {
