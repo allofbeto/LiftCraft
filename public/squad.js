@@ -36,6 +36,10 @@ const MOMENTS = {
   "blaze/return": ["blaze", "embarrassed", ["I definitely wasn't waiting for you.", "Missed you. Don't make it weird.", "Welcome back. Ready when you are."]],
   "torch/trophy": ["torch", "excited", ["New medal for the trophy case!", "Look at that shine. Earned it!", "Trophy unlocked, bro!"]],
   "spark/friend": ["spark", "excited", ["New squad member! Let's GO!", "The squad just got bigger!", "Friends make it faster. Welcome!"]],
+  // The first entry ever on an exercise: Blaze, Torch and Spark take turns.
+  "blaze/first": ["blaze", "confident", ["First one's on the board. Now we build.", "Every streak starts with one. This is yours.", "Logged. Now you've got something to beat.", "Day one of {name}. I'll remember it."]],
+  "torch/first": ["torch", "excited", ["FIRST REP ON THE BOOKS, BRO!", "{name}, unlocked! Let's get strong!", "That's set one. Hundreds more to go!", "New exercise? New gains!"]],
+  "spark/first": ["spark", "excited", ["First one! Ooh, let's do it again!", "{name}? Love it! Race you to the next!", "Off the starting line! Let's GO!", "Your first entry! I'm so hyped!"]],
 };
 
 const SMALL_COOLDOWN_MS = 3 * 60 * 1000;
@@ -342,6 +346,16 @@ function lastWinHtml(exerciseId) {
   const w = lastWins.get(exerciseId);
   if (!w || Date.now() - w.at > 6 * 60000 || w.win.kind === "match") return "";
   return `<p class="rest-win ${w.win.kind}"><img src="/squad/torch-excited.webp" width="22" height="22" alt="Torch:"> ${esc(w.win.text)}</p>`;
+}
+
+// The first entry on an exercise gets a cheer, from Blaze, Torch and Spark in turn.
+const FIRST_CHEERS = ["torch", "spark", "blaze"];
+function celebrateFirstEntry(name, cardio) {
+  let n = 0;
+  try { n = Number(localStorage.getItem("torchrep-first-cheer")) || 0; localStorage.setItem("torchrep-first-cheer", String(n + 1)); } catch { /* storage blocked: start over */ }
+  const who = FIRST_CHEERS[n % FIRST_CHEERS.length];
+  const short = name.length > 22 ? `${name.slice(0, 21)}…` : name;
+  return squadBig({ moment: `${who}/first`, title: cardio ? "First entry!" : "First set!", value: short, vars: { name: short } });
 }
 
 // Consecutive trained days ending today (or yesterday, if today isn't trained yet).

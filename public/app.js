@@ -1077,6 +1077,7 @@ async function renderExercise(id) {
   // The art for this exercise's moments, so it's ready before the first entry.
   if (detail.exercise.kind === "cardio") preloadSquad("spark/pace", "spark/longest", "spark/session");
   else preloadSquad("torch/pr", "torch/typo");
+  if (!detail.sets.length) preloadSquad("torch/first", "spark/first", "blaze/first");
   if (current?.view !== "exercise" || current.id !== id) return; // navigated away while loading
   const now = new Date();
   selDay = localKey(now);
@@ -1364,7 +1365,8 @@ async function commitCardio() {
     drawExercise();
     $(".sets-list .set-row")?.classList.add("just-logged");
     $(".save-btn")?.classList.add("logged");
-    if (!sparkAfterCardio(before, set)) burstFrom($(".save-btn"));
+    if (!before.length && celebrateFirstEntry(detail.exercise.name, true)) { /* the squad cheers the first entry */ }
+    else if (!sparkAfterCardio(before, set)) burstFrom($(".save-btn"));
     if (firstToday) blazeAfterFirstSetToday();
     if (selDay === today) sessionAfterSet(exerciseId); // a guided workout: on to what's next
   } catch (ex) {
@@ -1975,7 +1977,10 @@ async function commitSet(explicit, { skipTypo = false } = {}) {
     drawExercise();
     $(".sets-list .set-row")?.classList.add("just-logged");
     $(".save-btn")?.classList.add("logged");
-    if (isWeightPR(previousBest, weight, unit)) {
+    if (!priorSets.length) {
+      // Their first entry ever on this exercise: a cheer from the squad.
+      if (!celebrateFirstEntry(exerciseName, false)) burstFrom($(".save-btn"));
+    } else if (isWeightPR(previousBest, weight, unit)) {
       if (!celebrateWeightPR({ weight, unit, previous: previousBest, exerciseName })) burstFrom($(".save-btn"));
     } else {
       // Not heavier than ever, but better: more reps, a better est. 1RM, or beating last time.
