@@ -2785,9 +2785,41 @@ function openSudoku({ rest = false } = {}) {
   sudokuTick = setInterval(drawSudokuTimer, 1000);
   drawSudokuRest();
   $("#sudoku").showModal();
-  fitSudokuGrid();
+  // Which game: what they told Ember (sudoku, memory), or the one they played last.
+  const pref = coachProfile?.brainGame;
+  let last = "sudoku";
+  try { last = localStorage.getItem(BB_GAME_KEY) || "sudoku"; } catch { /* storage blocked */ }
+  showBrainGame(pref === "sudoku" || pref === "memory" ? pref : last, { rest });
   drawRestPill?.();
 }
+
+// Brain Break has two games, switched with the tabs at the top: sudoku and Ember's memory game.
+const BB_GAME_KEY = "torchrep-brain-game";
+let bbGame = "sudoku";
+function showBrainGame(game, { rest = false } = {}) {
+  bbGame = game === "memory" ? "memory" : "sudoku";
+  try { localStorage.setItem(BB_GAME_KEY, bbGame); } catch { /* storage blocked */ }
+  for (const t of document.querySelectorAll("[data-bb]")) {
+    const on = t.dataset.bb === bbGame;
+    t.classList.toggle("active", on);
+    t.setAttribute("aria-selected", on);
+  }
+  $("#sudoku .sudoku-play").hidden = bbGame !== "sudoku";
+  $("#memory-play").hidden = bbGame !== "memory";
+  if (bbGame === "memory") {
+    sudokuAccrue(); // sudoku's clock waits while memory is up
+    sudokuOpenedAt = 0;
+    memOpen({ rest });
+  } else {
+    memClose();
+    if (!sudokuOpenedAt) sudokuOpenedAt = Date.now();
+    fitSudokuGrid();
+  }
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-bb]");
+  if (t && t.dataset.bb !== bbGame) showBrainGame(t.dataset.bb, { rest: sudokuForRest });
+});
 
 // The rest countdown inside the puzzle (session.js ticks it).
 function drawSudokuRest() {
@@ -2797,7 +2829,7 @@ function drawSudokuRest() {
     bar = document.createElement("div");
     bar.id = "sudoku-rest";
     bar.className = "sudoku-rest";
-    $("#sudoku .sudoku-play").prepend(bar);
+    $("#sudoku .bb-tabs").after(bar); // above whichever game is up
   }
   const r = session.rest;
   const item = sessItem(r.id);
@@ -3061,6 +3093,7 @@ $("#sudoku").addEventListener("close", () => {
   sudokuAccrue();
   sudokuOpenedAt = 0;
   clearInterval(sudokuTick);
+  memClose();
   $("#sudoku").classList.remove("rest-up-flash");
   // Back from a brain break mid-workout: the rest screen, with the clock where it is.
   if (sudokuForRest && session?.rest) showRest();

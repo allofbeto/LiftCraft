@@ -208,7 +208,18 @@ const COACH_STEPS = [
     who: "ember", say: () => "Ember here. Rest between sets is perfect for a quick puzzle: it keeps your head busy and the time flies. Want me to offer a brain break while you rest?",
     ask: { type: "one", key: "brainBreaks", options: () => [{ id: true, label: "Yes please", detail: "A 1-minute puzzle" }, { id: false, label: "No thanks", detail: "Just rest" }] },
   },
-  { who: "ember", say: (c) => (c.brainBreaks ? "Deal! Look for me on the rest screen. Sizzle, you're up!" : "No worries. Sizzle, you're up!") },
+  {
+    who: "ember", when: (c) => c.brainBreaks,
+    say: () => "I've got two games: sudoku, or a memory match with the squad's cards. Is either fine, or do you have a favorite?",
+    ask: { type: "one", key: "brainGame", options: () => [
+      { id: "either", label: "Either is fine", detail: "Mix it up" },
+      { id: "sudoku", label: "Sudoku", detail: "Numbers" },
+      { id: "memory", label: "Memory", detail: "Flip and match" },
+    ] },
+  },
+  { who: "ember", say: (c) => (c.brainBreaks
+    ? `${c.brainGame === "memory" ? "Memory it is!" : c.brainGame === "sudoku" ? "Sudoku it is!" : "Both, then!"} Look for me on the rest screen, and you can switch games anytime. Sizzle, you're up!`
+    : "No worries. Sizzle, you're up!") },
   { who: "sizzle", say: () => "Hi! I'm Sizzle. Training is only half of it, so let's sort out your food." },
   {
     who: "sizzle",
@@ -314,6 +325,7 @@ function newCoachChat() {
       ...(p.goal || PLAN_GOALS[g.plan] ? { goal: p.goal || g.plan } : {}),
       ...(p.experience ? { experience: p.experience } : {}),
       ...(p.goal ? { cardioGoalMin: p.cardioGoalMin || 0, brainBreaks: !!p.brainBreaks } : {}),
+      ...(p.brainGame ? { brainGame: p.brainGame } : {}),
       ...(g.activity ? { activity: g.activity } : {}),
       ...(g.sex ? { sex: g.sex } : {}),
     },
@@ -585,7 +597,7 @@ async function coachBuild() {
 async function coachSaveProfile(c, later) {
   ({ profile: coachProfile } = await api("coach/profile", {
     method: "PUT",
-    body: { goal: c.goal, experience: c.experience, cardioGoalMin: c.cardioGoalMin || 0, cardioKinds: c.cardioKinds || [], brainBreaks: !!c.brainBreaks, planLater: later },
+    body: { goal: c.goal, experience: c.experience, cardioGoalMin: c.cardioGoalMin || 0, cardioKinds: c.cardioKinds || [], brainBreaks: !!c.brainBreaks, brainGame: c.brainBreaks ? c.brainGame || "either" : "", planLater: later },
   }));
   const have = new Set(exercises.filter((x) => x.kind === "cardio").map((x) => cardioIcon(x.name, x.icon)));
   const NAMES = { run: "Running", walk: "Walking", bike: "Cycling", row: "Rowing", swim: "Swimming", yoga: "Yoga", climb: "Climbing", skate: "Skating", box: "Boxing", dance: "Dancing", hike: "Hiking" };

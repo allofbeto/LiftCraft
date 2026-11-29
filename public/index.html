@@ -106,6 +106,10 @@
       <h3>Brain Break</h3>
       <button type="button" id="sudoku-close" class="icon-btn" aria-label="Close">✕</button>
     </div>
+    <div class="bb-tabs" role="tablist" aria-label="Game">
+      <button type="button" role="tab" data-bb="sudoku" aria-selected="true" class="active"><span aria-hidden="true">🔢</span>Sudoku</button>
+      <button type="button" role="tab" data-bb="memory" aria-selected="false"><span aria-hidden="true">🃏</span>Memory</button>
+    </div>
     <div class="sudoku-play">
       <div id="sudoku-timer" class="sudoku-timer" role="timer" aria-label="Time this session">0:00</div>
       <div class="sudoku-scores">
@@ -122,6 +126,7 @@
         <button type="button" role="radio" data-n="4">4 × 4</button><button type="button" role="radio" data-n="9">9 × 9</button>
       </div>
     </div>
+    <div class="memory-play" id="memory-play" hidden></div>
   </dialog>
 
   <dialog id="food">
@@ -245,5 +250,6 @@
   <script src="/session.js"></script>
   <script src="/social.js"></script>
   <script src="/app.js"></script>
+  <script src="/memory.js"></script>
 </body>
 </html>
