@@ -2675,3 +2675,12 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
   animation:rise 400ms var(--ease) 1.3s both; }
 .share-preview.story canvas { max-height:50dvh; }
 .share-preview.post canvas { max-height:56dvh; width:auto; max-width:100%; }
+/* share: take or choose a photo, then fit it */
+.share-actions [data-share="save"] { grid-column:1 / -1; }
+.share-preview canvas.fitting { cursor:grab; touch-action:none; }
+.share-preview canvas.fitting:active { cursor:grabbing; }
+.sh-fit { display:grid; gap:8px; max-width:360px; margin:12px auto 0; padding:12px 14px; border-radius:16px; border:2px solid var(--line); background:var(--card); }
+.sh-fit-hint { margin:0; font-size:13px; font-weight:700; color:var(--muted); text-align:center; }
+.sh-zoom { display:flex; align-items:center; gap:10px; font-size:20px; font-weight:900; color:var(--muted); }
+.sh-zoom input { flex:1; accent-color:var(--torch); }
+.sh-fit-row { display:flex; justify-content:center; gap:18px; }

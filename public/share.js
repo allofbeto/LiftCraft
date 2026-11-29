@@ -17,6 +17,7 @@ const SHARE_FORMAT_KEY = "torchrep-share-format";
 const CARD_FONT = 'ui-rounded, "SF Pro Rounded", "Nunito", "Varela Round", system-ui, -apple-system, "Segoe UI", sans-serif';
 const SQUAD_POSES = ["torch-excited", "spark-excited", "blaze-confident", "ember-curious", "sizzle-delighted"];
 
+const PHOTO_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>`;
 const CAMERA_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>`;
 
 let shareState = null; // { kind, format, day, sets, before, streak, game, code, photo, photoUrl }
@@ -37,7 +38,7 @@ async function renderShare() {
   ]);
   if (current?.view !== "share") return;
   shareState = { ...data, kind, format, streak: progress?.streak || 0, game: g, code: squad?.code || "", friends: squad?.friends?.length || 0,
-    photo: keep.photo || null, photoUrl: keep.photoUrl || null };
+    photo: keep.photo || null, photoUrl: keep.photoUrl || null, view: keep.view || freshView() };
   drawShare();
 }
 
@@ -59,15 +60,24 @@ function drawShare() {
     <div class="share-preview ${s.format}"><canvas id="share-canvas" width="${f.w}" height="${f.h}" role="img" aria-label="Your ${SHARE_KINDS[s.kind].toLowerCase()} card, ${f.label.toLowerCase()} size"></canvas></div>
     <div class="share-actions">
       <button class="primary" data-share="share">Share</button>
-      ${s.kind === "code" ? "" : `<label class="ghost share-photo-btn">${CAMERA_ICON}<span>${s.photo ? "Change photo" : "Add a photo"}</span>
-        <input type="file" accept="image/*" id="share-photo" hidden></label>`}
+      <label class="ghost share-photo-btn">${CAMERA_ICON}<span>Take photo</span>
+        <input type="file" accept="image/*" capture="environment" class="share-photo-input" hidden></label>
+      <label class="ghost share-photo-btn">${PHOTO_ICON}<span>${s.photo ? "Change photo" : "Choose photo"}</span>
+        <input type="file" accept="image/*" class="share-photo-input" hidden></label>
       <button class="ghost" data-share="save">Save image</button>
-      ${s.photo && s.kind !== "code" ? `<button class="share-link" data-share="no-photo">Remove photo</button>` : ""}
     </div>
+    ${s.photo ? `<div class="sh-fit">
+      <p class="sh-fit-hint">Drag the picture to move it. Pinch, scroll or slide to zoom.</p>
+      <label class="sh-zoom"><span aria-hidden="true">−</span><input type="range" id="share-zoom" min="1" max="3" step="0.01" value="${s.view.zoom}" aria-label="Zoom"><span aria-hidden="true">+</span></label>
+      <div class="sh-fit-row"><button class="share-link" data-share="reset-fit">Reset</button><button class="share-link" data-share="no-photo">Remove photo</button></div>
+    </div>` : ""}
     <p class="sh-caption"><b>Caption</b><span id="share-caption">${esc(shareCaption())}</span><button class="link" data-share="copy">Copy</button></p>
     <p class="error" id="share-error" role="alert"></p>
     <p class="muted share-note">Your photo stays on this device. TorchRep never uploads it.</p>`}`;
-  if (!empty) paintShareCard();
+  if (!empty) {
+    paintShareCard();
+    attachPhotoFit($("#share-canvas"));
+  }
 }
 
 // The words that go with the picture, with hashtags.
@@ -116,13 +126,18 @@ function shareSummary(s) {
 
 /* ---------- drawing ---------- */
 
-const loadImage = (src) =>
-  new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = src;
-  });
+const shareImages = new Map(); // so dragging a photo can repaint every frame without reloading
+const loadImage = (src) => {
+  if (!shareImages.has(src)) {
+    shareImages.set(src, new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    }));
+  }
+  return shareImages.get(src);
+};
 
 function fitText(ctx, text, max) {
   if (ctx.measureText(text).width <= max) return text;
@@ -154,16 +169,22 @@ function nightBackground(ctx, W, H, glowAt = [0.72, 0.24], glowColor = "255,150,
   ctx.fillRect(0, 0, W, H);
 }
 
-// Their photo, darkened toward the bottom so the words read.
-function photoBackground(ctx, W, H, p) {
-  const scale = Math.max(W / p.naturalWidth, H / p.naturalHeight);
-  ctx.drawImage(p, (W - p.naturalWidth * scale) / 2, (H - p.naturalHeight * scale) / 2, p.naturalWidth * scale, p.naturalHeight * scale);
+// Their photo, framed the way they set it (zoomed, and dragged into place), and darkened where
+// the words go: from `from` (0 to 1 down the card) to the bottom.
+function photoBackground(ctx, W, H, p, from = 0.45) {
+  const v = shareState.view;
+  const scale = Math.max(W / p.naturalWidth, H / p.naturalHeight) * v.zoom;
+  const w = p.naturalWidth * scale, h = p.naturalHeight * scale;
+  const ox = (w - W) / 2, oy = (h - H) / 2; // how far it can move each way and still cover the card
+  v.dx = Math.max(-ox, Math.min(ox, v.dx));
+  v.dy = Math.max(-oy, Math.min(oy, v.dy));
+  ctx.drawImage(p, (W - w) / 2 + v.dx, (H - h) / 2 + v.dy, w, h);
   const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, "rgba(23,17,29,.55)");
-  g.addColorStop(0.2, "rgba(23,17,29,.05)");
-  g.addColorStop(0.45, "rgba(23,17,29,.3)");
-  g.addColorStop(0.65, "rgba(23,17,29,.9)");
-  g.addColorStop(1, "rgba(23,17,29,.97)");
+  g.addColorStop(0, "rgba(23,17,29,.5)");
+  g.addColorStop(0.14, "rgba(23,17,29,0)");
+  g.addColorStop(Math.max(0.15, from - 0.12), "rgba(23,17,29,0)");
+  g.addColorStop(Math.min(0.99, from + 0.14), "rgba(23,17,29,.82)");
+  g.addColorStop(1, "rgba(23,17,29,.96)");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 }
@@ -225,7 +246,7 @@ async function paintWorkout(ctx, W, H, s, logo) {
   const fmt = s.format;
   const sum = shareSummary(s);
   const art = s.photo ? null : await loadImage(sum.art);
-  if (s.photo) photoBackground(ctx, W, H, s.photo);
+  if (s.photo) photoBackground(ctx, W, H, s.photo, 0.42);
   else {
     nightBackground(ctx, W, H, fmt === "story" ? [0.5, 0.3] : [0.72, 0.26]);
     if (art) {
@@ -300,8 +321,8 @@ async function paintWorkout(ctx, W, H, s, logo) {
 function paintLevel(ctx, W, H, s, logo, poses) {
   const fmt = s.format;
   const g = s.game;
-  if (s.photo) photoBackground(ctx, W, H, s.photo);
-  else {
+  if (s.photo) return paintLevelOnPhoto(ctx, W, H, s, logo);
+  {
     const bg = ctx.createRadialGradient(W / 2, H * 0.4, 50, W / 2, H * 0.4, Math.max(W, H) * 0.8);
     bg.addColorStop(0, "#5a2580");
     bg.addColorStop(0.5, "#2a1238");
@@ -373,6 +394,7 @@ function paintLevel(ctx, W, H, s, logo, poses) {
 
 function paintCode(ctx, W, H, s, logo, poses) {
   const fmt = s.format;
+  if (s.photo) return paintCodeOnPhoto(ctx, W, H, s, logo);
   nightBackground(ctx, W, H, [0.5, 0.45], "120,80,255");
   const top = safeTop(fmt), bottom = H - safeBottom(fmt);
   topBar(ctx, W, fmt, logo, "");
@@ -416,6 +438,149 @@ function paintCode(ctx, W, H, s, logo, poses) {
   footer(ctx, W, H, fmt, "torchrep.com");
 }
 
+// The gold medallion with the level in it.
+function medallion(ctx, cx, cy, r, level) {
+  ctx.fillStyle = "#8a3a00";
+  ctx.beginPath(); ctx.arc(cx, cy + r * 0.05, r, 0, Math.PI * 2); ctx.fill();
+  const mg = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.45, 4, cx, cy, r);
+  mg.addColorStop(0, "#fff4b8"); mg.addColorStop(0.4, "#ffc800"); mg.addColorStop(0.78, "#ff9600"); mg.addColorStop(1, "#b34a00");
+  ctx.fillStyle = mg;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,.3)";
+  ctx.lineWidth = Math.max(6, r * 0.05);
+  ctx.beginPath(); ctx.arc(cx, cy, r + ctx.lineWidth, 0, Math.PI * 2); ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#7a2f00";
+  ctx.font = `900 ${Math.round(r * 0.17)}px ${CARD_FONT}`;
+  ctx.fillText("LEVEL", cx, cy - r * 0.4);
+  ctx.font = `900 ${Math.round(r * 0.92)}px ${CARD_FONT}`;
+  ctx.fillStyle = "#b34a00";
+  ctx.fillText(String(level), cx, cy + r * 0.46);
+  ctx.fillStyle = "#fff";
+  ctx.fillText(String(level), cx, cy + r * 0.42);
+  ctx.textAlign = "left";
+}
+
+// On their photo the photo is the star: the medallion sits small and low, beside the words.
+function paintLevelOnPhoto(ctx, W, H, s, logo) {
+  const fmt = s.format;
+  const g = s.game;
+  photoBackground(ctx, W, H, s.photo, fmt === "story" ? 0.58 : 0.5);
+  topBar(ctx, W, fmt, logo, "");
+  const bottom = H - safeBottom(fmt);
+  const r = { story: 150, post: 125, square: 110 }[fmt];
+  const cx = 64 + r + 10, cy = bottom - 40 - r;
+  rays(ctx, cx, cy, r * 2.4, "rgba(255,170,0,.35)", 16);
+  medallion(ctx, cx, cy, r, g.level);
+  const tx = cx + r + 40, tw = W - 64 - tx;
+  ctx.textAlign = "left";
+  ctx.font = `italic 900 ${fmt === "square" ? 64 : 76}px ${CARD_FONT}`;
+  const ty = cy - r * 0.35;
+  const tg = ctx.createLinearGradient(0, ty - 70, 0, ty);
+  tg.addColorStop(0, "#fff6c2"); tg.addColorStop(0.5, "#ffc800"); tg.addColorStop(1, "#ff9600");
+  ctx.fillStyle = "#8a3a00";
+  ctx.fillText(fitText(ctx, "LEVEL UP!", tw), tx, ty + 6);
+  ctx.fillStyle = tg;
+  ctx.fillText(fitText(ctx, "LEVEL UP!", tw), tx, ty);
+  ctx.font = `900 ${fmt === "square" ? 38 : 44}px ${CARD_FONT}`;
+  const title = fitText(ctx, g.title, tw - 40);
+  const bw = ctx.measureText(title).width + 40;
+  roundRect(ctx, tx, ty + 26, bw, 64, 32);
+  ctx.fillStyle = "#ffc800"; ctx.fill();
+  ctx.fillStyle = "#3b1600";
+  ctx.fillText(title, tx + 20, ty + 72);
+  ctx.font = `800 30px ${CARD_FONT}`;
+  ctx.fillStyle = "rgba(255,255,255,.9)";
+  ctx.fillText(fitText(ctx, [`${fmtNumber(g.xp)} XP`, g.streak > 1 ? `🔥 ${g.streak}-day streak` : ""].filter(Boolean).join("  ·  "), tw), tx, ty + 130);
+  footer(ctx, W, H, fmt, "Leveling up on TorchRep · torchrep.com");
+}
+
+// The invite on their photo: everything gathered at the bottom.
+function paintCodeOnPhoto(ctx, W, H, s, logo) {
+  const fmt = s.format;
+  photoBackground(ctx, W, H, s.photo, fmt === "story" ? 0.55 : 0.45);
+  topBar(ctx, W, fmt, logo, "");
+  const bottom = H - safeBottom(fmt);
+  const chars = [...s.code];
+  const tile = Math.min(120, (W - 128 - 12 * (chars.length - 1)) / chars.length);
+  let y = bottom - 60 - 56 - tile * 1.2 - 60;
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#fff";
+  ctx.font = `900 ${fmt === "square" ? 76 : 88}px ${CARD_FONT}`;
+  ctx.fillText("Join my squad!", W / 2, y - 10);
+  y += 30;
+  let x = (W - (tile * chars.length + 12 * (chars.length - 1))) / 2;
+  const colors = ["#ff9600", "#ffc800", "#ce82ff", "#1cb0f6", "#58cc02", "#ff4b4b"];
+  for (const [i, ch] of chars.entries()) {
+    roundRect(ctx, x, y + 8, tile, tile * 1.2, 22); ctx.fillStyle = "rgba(0,0,0,.4)"; ctx.fill();
+    roundRect(ctx, x, y, tile, tile * 1.2, 22); ctx.fillStyle = colors[i % colors.length]; ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.font = `900 ${Math.round(tile * 0.72)}px ${CARD_FONT}`;
+    ctx.fillText(ch, x + tile / 2, y + tile * 0.86);
+    x += tile + 12;
+  }
+  ctx.font = `800 34px ${CARD_FONT}`;
+  ctx.fillStyle = "rgba(255,255,255,.92)";
+  ctx.fillText("Add me in TorchRep: Squad › Add a friend", W / 2, y + tile * 1.2 + 64);
+  ctx.textAlign = "left";
+  footer(ctx, W, H, fmt, "torchrep.com");
+}
+
+/* ---------- fitting their photo: drag, pinch, scroll, slide ---------- */
+
+const freshView = () => ({ zoom: 1, dx: 0, dy: 0 });
+let fitFrame = 0;
+const repaintSoon = () => { cancelAnimationFrame(fitFrame); fitFrame = requestAnimationFrame(() => paintShareCard()); };
+
+function attachPhotoFit(canvas) {
+  if (!canvas || !shareState?.photo || canvas.dataset.fit) return;
+  canvas.dataset.fit = "1";
+  canvas.classList.add("fitting");
+  const pts = new Map();
+  let last = null; // the fingers' middle and spread, last move
+  const scaleOf = () => canvas.width / canvas.getBoundingClientRect().width; // card px per screen px
+  const state = () => {
+    const p = [...pts.values()];
+    const x = p.reduce((a, q) => a + q.x, 0) / p.length, y = p.reduce((a, q) => a + q.y, 0) / p.length;
+    const dist = p.length > 1 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0;
+    return { x, y, dist };
+  };
+  canvas.addEventListener("pointerdown", (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    last = state();
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const now = state(), v = shareState.view, k = scaleOf();
+    v.dx += (now.x - last.x) * k;
+    v.dy += (now.y - last.y) * k;
+    if (now.dist && last.dist) v.zoom = Math.max(1, Math.min(3, v.zoom * (now.dist / last.dist)));
+    last = now;
+    const z = $("#share-zoom");
+    if (z) z.value = v.zoom;
+    repaintSoon();
+  });
+  const up = (e) => { pts.delete(e.pointerId); last = pts.size ? state() : null; };
+  canvas.addEventListener("pointerup", up);
+  canvas.addEventListener("pointercancel", up);
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const v = shareState.view;
+    v.zoom = Math.max(1, Math.min(3, v.zoom * (e.deltaY < 0 ? 1.06 : 1 / 1.06)));
+    const z = $("#share-zoom");
+    if (z) z.value = v.zoom;
+    repaintSoon();
+  }, { passive: false });
+}
+
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "share-zoom" || !shareState) return;
+  shareState.view.zoom = Number(e.target.value);
+  repaintSoon();
+});
+
 /* ---------- sharing ---------- */
 
 const shareBlob = () => new Promise((resolve) => $("#share-canvas").toBlob(resolve, "image/png"));
@@ -457,7 +622,7 @@ function clearSharePhoto() {
 }
 
 document.addEventListener("change", async (ev) => {
-  if (ev.target.id !== "share-photo") return;
+  if (!ev.target.classList?.contains("share-photo-input")) return;
   const file = ev.target.files?.[0];
   if (!file) return;
   clearSharePhoto();
@@ -468,7 +633,7 @@ document.addEventListener("change", async (ev) => {
     $("#share-error").textContent = "That photo couldn't be opened. Try another one.";
     return;
   }
-  Object.assign(shareState, { photo: img, photoUrl: url });
+  Object.assign(shareState, { photo: img, photoUrl: url, view: freshView() });
   drawShare();
 });
 
@@ -491,6 +656,9 @@ document.addEventListener("click", async (ev) => {
   else if (btn.dataset.share === "save") saveCard(await shareBlob());
   else if (btn.dataset.share === "copy") {
     try { await navigator.clipboard.writeText(shareCaption()); toast("Caption copied"); } catch { toast("Couldn't copy. Select the text instead.", { error: true }); }
+  } else if (btn.dataset.share === "reset-fit") {
+    shareState.view = freshView();
+    drawShare();
   } else if (btn.dataset.share === "no-photo") {
     clearSharePhoto();
     drawShare();
