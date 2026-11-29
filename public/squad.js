@@ -154,6 +154,9 @@ function showSmall({ moment, line, headline = "", highlight = false, actions, es
   }
   // A question waits for an answer; anything else goes away on a tap, or by itself.
   chip.onclick = actions.length ? null : finish;
+  // Mid-workout (the rest countdown or a brain break is up) the banner drops in at the top,
+  // so the timer stays in view underneath.
+  chip.classList.toggle("top", !!($("#rest-dlg")?.open || $("#sudoku")?.open));
   if (chip.showPopover) chip.showPopover(); // above open dialogs, like Brain Break
   chip.classList.remove("open");
   void chip.offsetWidth; // replay the entrance for back-to-back banners

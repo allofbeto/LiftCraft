@@ -2463,3 +2463,9 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
 .sess-one-more-mini.torch { border-color:color-mix(in srgb, var(--torch) 60%, var(--line)); }
 .sess-one-more-mini.spark { border-color:color-mix(in srgb, var(--spark) 60%, var(--line)); }
 @media (prefers-reduced-motion: reduce) { .sess-one-more img { animation:none; } }
+/* Mid-workout the squad's banner sits on top, over the rest countdown (keep it there). */
+#squad-chip.top { top:max(14px, env(safe-area-inset-top)); bottom:auto; }
+#squad-chip.top > img { margin:-4px 0 -18px; }
+#squad-chip.top.open { animation:banner-drop .45s cubic-bezier(.3,1.5,.5,1); }
+@keyframes banner-drop { from { opacity:0; transform:translateY(-22px) scale(.96); } }
+@media (prefers-reduced-motion: reduce) { #squad-chip.top.open { animation:none; } }
