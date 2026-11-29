@@ -1707,6 +1707,7 @@ function navDirection(from, to) {
 let keepExercise = false;
 
 function renderView({ view, id }) {
+  if (view !== "share" && shareState?.photo) clearSharePhoto(); // a share photo is gone once they leave
   if (view === "folder") return renderFolder(id);
   if (view === "exercise") return renderExercise(id);
   if (view === "plan") return renderPlan(id);

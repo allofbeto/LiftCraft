@@ -5,7 +5,8 @@
 //   - Friend code: an invite to join their squad.
 // Each comes in three shapes: Story 9:16 (TikTok, Reels, Stories), Post 4:5 (Instagram feed) and
 // Square 1:1 (Facebook). The picture is drawn here on a canvas and handed to the phone's share
-// sheet (or saved), so a photo they add never leaves the device. No volume totals, by design.
+// sheet (or saved). A photo they take or choose is only for making the post: it's never uploaded
+// or kept, and it's forgotten when they leave this screen. No volume totals, by design.
 
 const SHARE_FORMATS = {
   story: { w: 1080, h: 1920, label: "Story", hint: "TikTok · Reels · Stories" },
@@ -73,7 +74,7 @@ function drawShare() {
     </div>` : ""}
     <p class="sh-caption"><b>Caption</b><span id="share-caption">${esc(shareCaption())}</span><button class="link" data-share="copy">Copy</button></p>
     <p class="error" id="share-error" role="alert"></p>
-    <p class="muted share-note">Your photo stays on this device. TorchRep never uploads it.</p>`}`;
+    <p class="muted share-note">Your photo is only used to make this post. It never leaves your phone, and TorchRep doesn't keep it.</p>`}`;
   if (!empty) {
     paintShareCard();
     attachPhotoFit($("#share-canvas"));
@@ -616,9 +617,14 @@ function saveCard(blob) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+// Photos are only for making the post: they live in this page's memory while the share screen
+// is open, are never uploaded or stored, and are let go when they leave it (or remove the photo).
 function clearSharePhoto() {
-  if (shareState?.photoUrl) URL.revokeObjectURL(shareState.photoUrl);
-  if (shareState) Object.assign(shareState, { photo: null, photoUrl: null });
+  if (shareState?.photoUrl) {
+    shareImages.delete(shareState.photoUrl);
+    URL.revokeObjectURL(shareState.photoUrl);
+  }
+  if (shareState) Object.assign(shareState, { photo: null, photoUrl: null, view: freshView() });
 }
 
 document.addEventListener("change", async (ev) => {
