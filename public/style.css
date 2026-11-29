@@ -2447,9 +2447,19 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
 .win-pop.torch-win small { opacity:.95; }
 @media (prefers-reduced-motion: reduce) { .wp-torch, .win-pop.big .wp-torch { animation:none; } }
 .rest-win { display:inline-flex; align-items:center; gap:6px; } .rest-win img { width:22px; height:22px; object-fit:contain; margin:-4px 0; }
-.sess-one-more { display:grid; grid-template-columns:auto 1fr; grid-template-rows:auto auto; column-gap:12px; align-items:center; width:100%; padding:10px 14px; text-align:left;
-  border-radius:16px; border:2px dashed color-mix(in srgb, var(--torch) 60%, var(--line)); background:color-mix(in srgb, var(--torch) 10%, var(--card)); color:var(--text); cursor:pointer; }
-.sess-one-more span { grid-row:span 2; display:grid; place-items:center; width:40px; height:40px; border-radius:12px; background:var(--torch); color:#fff; font-size:16px; font-weight:900; box-shadow:0 3px 0 var(--torch-edge); }
-.sess-one-more b { font-size:15px; font-weight:800; }
-.sess-one-more small { font-size:12.5px; color:var(--muted); font-weight:600; }
+.sess-one-more { --c:var(--torch); --ce:var(--torch-edge); display:flex; align-items:center; gap:10px; width:100%; padding:8px 12px 8px 8px; text-align:left;
+  border-radius:16px; border:2px dashed color-mix(in srgb, var(--c) 65%, var(--line)); background:color-mix(in srgb, var(--c) 12%, var(--card)); color:var(--text); cursor:pointer; }
+.sess-one-more.spark { --c:var(--spark); --ce:#c99b00; }
+.sess-one-more img { flex:none; width:48px; height:48px; object-fit:contain; animation:nu-bob 1.8s ease-in-out infinite; }
+.som-text { flex:1; min-width:0; display:grid; }
+.som-text em { font-style:normal; font-size:10.5px; font-weight:900; letter-spacing:.08em; text-transform:uppercase; color:var(--c); }
+.som-text b { font-size:15px; font-weight:800; line-height:1.2; }
+.som-text small { font-size:12.5px; color:var(--muted); font-weight:600; }
+.som-plus { flex:none; display:grid; place-items:center; width:40px; height:40px; border-radius:12px; background:var(--c); color:#fff; font-size:16px; font-weight:900; box-shadow:0 3px 0 var(--ce); }
+.sess-one-more.spark .som-plus { color:#3b2a00; }
 .sess-one-more:active { transform:translateY(2px); }
+.sess-one-more-mini { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+.sess-one-more-mini img { width:22px; height:22px; object-fit:contain; margin:-4px 0; }
+.sess-one-more-mini.torch { border-color:color-mix(in srgb, var(--torch) 60%, var(--line)); }
+.sess-one-more-mini.spark { border-color:color-mix(in srgb, var(--spark) 60%, var(--line)); }
+@media (prefers-reduced-motion: reduce) { .sess-one-more img { animation:none; } }

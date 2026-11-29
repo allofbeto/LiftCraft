@@ -127,7 +127,7 @@ function sessionBarHtml(x) {
     <div class="sess-dots" aria-hidden="true">${session.items.map((i) => `<i class="${i.state}${i.id === item.id ? " cur" : ""}"></i>`).join("")}</div>
     <div class="sess-now"><b>${now}</b>${item.kind !== "cardio" && !allSets ? `<button type="button" class="sess-rest-chip" data-sess="rest-pick" data-id="${item.id}" aria-label="Rest ${fmtRest(item.restSec || 90)} between sets. Change">${CLOCK_GLYPH}${fmtRest(item.restSec || 90)} rest</button>` : ""}<span class="sess-resting" id="sess-rest"></span></div>
     <div class="sess-actions">
-      ${allSets ? (item.kind === "cardio" ? "" : `<button type="button" class="sess-btn ghost" data-sess="one-more" data-id="${item.id}">+ One more set</button>`) : `<button type="button" class="sess-btn ghost" data-sess="later" data-id="${item.id}">Busy? Do it later</button>`}
+      ${allSets ? `<button type="button" class="sess-btn ghost sess-one-more-mini ${item.kind === "cardio" ? "spark" : "torch"}" data-sess="one-more" data-id="${item.id}"><img src="/squad/${item.kind === "cardio" ? "spark" : "torch"}-excited.webp" width="22" height="22" alt="">${item.kind === "cardio" ? "One more round" : "One more set"}</button>` : `<button type="button" class="sess-btn ghost" data-sess="later" data-id="${item.id}">Busy? Do it later</button>`}
       <button type="button" class="sess-btn${allSets ? " primary" : ""}" data-sess="next" data-id="${item.id}">${allSets ? "Next exercise ›" : "Skip ›"}</button>
     </div>
   </section>`;
@@ -225,7 +225,7 @@ function drawRest() {
   if (r.kind === "set") {
     body = `
       <p class="rest-k">${r.up ? "Time for" : "Next up"}</p>
-      <h2>Set ${r.setNo} of ${item.sets}</h2>
+      <h2>${item.kind === "cardio" ? "Round" : "Set"} ${r.setNo} of ${item.sets}</h2>
       <p class="rest-sub">${esc(item.name)}${sessReps(item) ? ` · ${sessReps(item)} reps` : ""}${lastSet ? `<br>Last set: ${esc(setText(lastSet))}` : ""}</p>
       ${lastWinHtml(item.id)}
       <button type="button" class="rest-pick-link" data-sess="rest-pick" data-id="${item.id}">${CLOCK_GLYPH} ${fmtRest(item.restSec || 90)} between sets · Change</button>
@@ -237,9 +237,7 @@ function drawRest() {
     const back = item.state === "later";
     const others = session.items.filter((i) => i.state === "todo" && i.id !== item.id).length;
     const from = r.from != null ? sessItem(r.from) : null;
-    const oneMore = from && from.kind !== "cardio" && from.state === "done"
-      ? `<button type="button" class="sess-one-more" data-sess="one-more" data-id="${from.id}"><span aria-hidden="true">+1</span><b>One more set of ${esc(from.name)}</b><small>Feeling good? Stay on it.</small></button>`
-      : "";
+    const oneMore = from && from.state === "done" ? oneMoreHtml(from) : "";
     body = `
       <p class="rest-k">${back ? "Come back to it?" : "Up next"}</p>
       <div class="rest-next">
@@ -384,6 +382,21 @@ document.addEventListener("visibilitychange", () => {
     if (session.rest && !$("#rest-dlg")?.open && current?.view === "exercise") showRest(); // back from another app mid-rest
   }
 });
+
+/* ---------- one more: Torch for a set, Spark for a cardio round ---------- */
+
+const ONE_MORE = {
+  torch: ["Got one more in you? I know you do.", "One more set. Make it count!", "Feeling strong? Don't stop now!", "Extra set, extra gains."],
+  spark: ["One more round? Let's keep that heart pumping!", "Still got gas? Go again!", "Another lap, another spark!", "Feeling quick? One more!"],
+};
+function oneMoreHtml(item) {
+  const who = item.kind === "cardio" ? "spark" : "torch";
+  const lines = ONE_MORE[who];
+  return `<button type="button" class="sess-one-more ${who}" data-sess="one-more" data-id="${item.id}">
+    <img src="/squad/${who}-excited.webp" width="48" height="48" alt="">
+    <span class="som-text"><em>${who === "spark" ? "Spark" : "Torch"}</em><b>One more ${who === "spark" ? "round" : "set"} of ${esc(item.name)}</b><small>${esc(lines[Math.floor(Math.random() * lines.length)])}</small></span>
+    <span class="som-plus" aria-hidden="true">+1</span></button>`;
+}
 
 /* ---------- changing the rest ---------- */
 
@@ -540,7 +553,7 @@ document.addEventListener("click", async (ev) => {
       saveSession();
       goToItem(id);
     }
-    toast(`One more set of ${item.name}. Let's go!`);
+    toast(item.kind === "cardio" ? `One more round of ${item.name}. Spark's in!` : `One more set of ${item.name}. Torch is fired up!`);
   } else if (act === "more" || act === "less") {
     bumpRest(act === "more" ? 30 : -15);
   } else if (act === "pill") {
