@@ -616,7 +616,10 @@ async function openShareCamera() {
     dlg.addEventListener("click", async (e) => {
       const act = e.target.closest("[data-cam]")?.dataset.cam;
       if (act === "close") dlg.close();
-      else if (act === "flip") { camFacing = camFacing === "user" ? "environment" : "user"; await startCamera(); }
+      else if (act === "front" || act === "back") {
+        const want = act === "front" ? "user" : "environment";
+        if (want !== camFacing) { camFacing = want; await startCamera(); }
+      }
       else if (act === "snap") snapPhoto();
     });
   }
@@ -625,7 +628,9 @@ async function openShareCamera() {
     <div class="sc-view"><video id="sc-video" autoplay playsinline muted></video><span class="sc-flash" aria-hidden="true"></span>
       <p class="sc-msg" id="sc-msg">Starting the camera…</p></div>
     <div class="sc-actions">
-      <button type="button" class="sc-flip" data-cam="flip" id="sc-flip" hidden aria-label="Switch camera">⟲</button>
+      <div class="sc-facing" role="radiogroup" aria-label="Camera">
+        <button type="button" role="radio" data-cam="front">Front</button><button type="button" role="radio" data-cam="back">Back</button>
+      </div>
       <button type="button" class="sc-shutter" data-cam="snap" id="sc-snap" disabled aria-label="Take photo"><span></span></button>
       <span class="sc-spacer"></span>
     </div>
@@ -634,15 +639,34 @@ async function openShareCamera() {
   await startCamera();
 }
 
+// Front (selfie) or back. Asks for exactly that camera; if the device hasn't got one (most
+// laptops have no back camera), it uses the one it has and says so.
 async function startCamera() {
   stopCamera();
   const msg = $("#sc-msg"), video = $("#sc-video"), snap = $("#sc-snap");
+  snap.disabled = true;
+  for (const b of document.querySelectorAll("#share-cam [data-cam=front], #share-cam [data-cam=back]")) {
+    const on = (b.dataset.cam === "front") === (camFacing === "user");
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-checked", on);
+  }
+  msg.textContent = "Starting the camera…";
   if (!navigator.mediaDevices?.getUserMedia) {
     msg.textContent = "This browser can't use the camera. Choose a photo instead.";
     return;
   }
+  const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  let fallback = false;
   try {
-    camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: camFacing }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    try {
+      // A laptop's webcam faces the user but rarely says so, so "front" only prefers it; "back" insists.
+      const facingMode = camFacing === "user" ? { ideal: "user" } : { exact: "environment" };
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode, ...size }, audio: false });
+    } catch (e) {
+      if (e.name !== "OverconstrainedError" && e.name !== "NotFoundError") throw e;
+      camStream = await navigator.mediaDevices.getUserMedia({ video: size, audio: false }); // the camera it has
+      fallback = true;
+    }
   } catch (e) {
     msg.textContent = e.name === "NotAllowedError"
       ? "Camera access is blocked. Allow it in your browser's site settings, or choose a photo instead."
@@ -651,12 +675,13 @@ async function startCamera() {
   }
   if (!$("#share-cam")?.open) return stopCamera(); // closed while asking
   video.srcObject = camStream;
-  video.classList.toggle("mirror", camFacing === "user"); // like a mirror, the way selfies look
+  // Which way it really faces: what the device reports, else what we asked for (a laptop's
+  // only camera faces the user).
+  const facing = camStream.getVideoTracks()[0]?.getSettings().facingMode || (fallback ? "user" : camFacing);
+  video.classList.toggle("mirror", facing === "user"); // like a mirror, the way selfies look
   await video.play().catch(() => {});
-  msg.textContent = "";
+  msg.textContent = fallback ? "This device has no back camera, so this is its front one." : "";
   snap.disabled = false;
-  const cams = (await navigator.mediaDevices.enumerateDevices().catch(() => [])).filter((d) => d.kind === "videoinput");
-  $("#sc-flip").hidden = cams.length < 2;
 }
 
 function snapPhoto() {

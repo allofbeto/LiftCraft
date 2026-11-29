@@ -2707,4 +2707,6 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
 .sc-shutter:disabled { opacity:.4; cursor:default; }
 .sc-note { margin:12px 0 0; text-align:center; font-size:12.5px; }
 button.share-photo-btn { font:inherit; }
-.sc-flip[hidden] { display:block; visibility:hidden; } /* keeps the shutter centered */
+.sc-facing { justify-self:start; display:grid; grid-template-columns:1fr 1fr; padding:3px; border-radius:999px; border:2px solid var(--line); background:var(--bg); }
+.sc-facing button { min-height:38px; padding:0 14px; border:0; border-radius:999px; background:none; color:var(--muted); font-size:14px; font-weight:800; cursor:pointer; }
+.sc-facing button.active { background:var(--torch); color:#fff; box-shadow:0 2px 0 var(--torch-edge); }
