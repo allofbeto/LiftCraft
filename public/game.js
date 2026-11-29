@@ -24,6 +24,7 @@ async function loadGame() {
 
 // After anything that can earn XP is saved, refresh once things settle.
 function gameChanged() {
+  workoutsCache = null; // the workout history picks up the change too
   clearTimeout(gameTimer);
   gameTimer = setTimeout(async () => {
     await loadGame();

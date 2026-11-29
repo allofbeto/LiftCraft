@@ -32,7 +32,7 @@ async function renderShare() {
   const keep = shareState || {};
   // Everything the three cards need, so switching between them is instant.
   const [data, progress, g, squad] = await Promise.all([
-    api("sets?day=latest").catch(() => ({ day: null, sets: [], before: {} })),
+    api(`sets?day=${kind === "workout" && /^\d{4}-\d{2}-\d{2}$/.test(arg || "") ? arg : "latest"}`).catch(() => ({ day: null, sets: [], before: {} })), // a summary shares its own day
     loadProgress().catch(() => null),
     loadGame().catch(() => null),
     api("squad").catch(() => null),

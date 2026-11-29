@@ -1124,6 +1124,48 @@ async function createFromCatalog(env, userId, folderId, entry) {
   return r.id;
 }
 
+async function workoutHistory(env, user, onlyDay) {
+  const { results } = await env.DB.prepare(
+    `SELECT s.*, x.name AS exercise_name, x.kind FROM sets s JOIN exercises x ON x.id = s.exercise_id
+     WHERE s.user_id = ? ORDER BY s.day, s.logged_at IS NULL, s.logged_at, s.id`,
+  ).bind(user.id).all();
+  const lb = (r) => (r.weight == null ? null : r.unit === "kg" ? r.weight * 2.20462 : r.weight);
+  const reps = (r) => r.reps ?? Math.min(r.reps_left ?? 0, r.reps_right ?? 0);
+  const best = new Map(); // exercise id -> heaviest lb so far, for PRs
+  const days = new Map();
+  for (const r of results) {
+    if (!days.has(r.day)) days.set(r.day, []);
+    days.get(r.day).push(r);
+  }
+  const out = [];
+  for (const [day, rows] of days) {
+    const byEx = new Map();
+    for (const r of rows) {
+      if (!byEx.has(r.exercise_id)) byEx.set(r.exercise_id, { id: r.exercise_id, name: r.exercise_name, kind: r.kind, rows: [] });
+      byEx.get(r.exercise_id).rows.push(r);
+    }
+    let prs = 0;
+    const exercises = [...byEx.values()].map((e) => {
+      const top = e.rows.reduce((m, r) => {
+        if (r.duration_sec != null) return !m || r.duration_sec > (m.duration_sec || 0) ? r : m;
+        return !m || (lb(r) ?? -1) > (lb(m) ?? -1) || ((lb(r) ?? -1) === (lb(m) ?? -1) && reps(r) > reps(m)) ? r : m;
+      }, null);
+      const prev = best.get(e.id);
+      const topLb = lb(top);
+      const pr = topLb != null && prev != null && topLb > prev + 0.01;
+      if (pr) prs++;
+      if (topLb != null && (prev == null || topLb > prev)) best.set(e.id, topLb);
+      return { id: e.id, name: e.name, kind: e.kind, sets: e.rows.length, pr, best: setRow(top) };
+    });
+    const times = rows.map((r) => r.logged_at).filter(Boolean).sort();
+    const span = times.length >= 2 ? Math.round((Date.parse(times.at(-1)) - Date.parse(times[0])) / 60000) : null;
+    out.push({ day, sets: rows.length, exercises, prs, start: times[0] || null, end: times.at(-1) || null,
+      minutes: span == null ? null : Math.max(1, span + 2) }); // plus a couple of minutes for the last set
+  }
+  out.reverse();
+  return onlyDay ? { workout: out.find((w) => w.day === onlyDay) || null } : { workouts: out.slice(0, 400) };
+}
+
 async function handleData(request, env, url, user) {
   const [, resource, rawId, sub, arg] = url.pathname.split("/").filter(Boolean); // api/<resource>/<id>/<sub>
   // /api/game[/seen], /api/water, /api/puzzles: the daily game (src/game.js)
@@ -1530,6 +1572,10 @@ async function handleData(request, env, url, user) {
 
   // GET /api/sets?day=YYYY-MM-DD|latest: one day's sets across exercises (the share card), with each
   // exercise's heaviest weight before that day in lb, so the card can mark new PRs.
+  // Workout history: one summary per day trained, newest first (or just ?day=YYYY-MM-DD): the
+  // exercises with each one's best set, sets, weight PRs, and how long it took, first set to last.
+  if (resource === "workouts" && method === "GET") return json(await workoutHistory(env, user, url.searchParams.get("day")));
+
   if (resource === "sets" && !rawId && method === "GET") {
     let day = url.searchParams.get("day") || "latest";
     if (day === "latest") day = (await env.DB.prepare("SELECT MAX(day) AS d FROM sets WHERE user_id = ?").bind(user.id).first()).d;
@@ -1560,7 +1606,7 @@ async function handleData(request, env, url, user) {
   return json({ error: "Not found." }, 404);
 }
 
-const DATA_ROUTES = /^\/api\/(squad|feed|avatar|trophies|challenge|game|water|puzzles|coach|library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|sets)(\/|$)/;
+const DATA_ROUTES = /^\/api\/(workouts|squad|feed|avatar|trophies|challenge|game|water|puzzles|coach|library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|sets)(\/|$)/;
 const READ_ONLY = "You're viewing this account as an admin, so it's read-only.";
 
 async function handleApi(request, env, url, ctx) {

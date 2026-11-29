@@ -145,7 +145,8 @@ $("#tabbar").addEventListener("click", (e) => {
 });
 
 function setActiveTab(view) {
-  const map = { workouts: "workouts", folder: "workouts", exercise: "workouts", quests: "quests", meals: "meals", progress: "progress", plan: "progress", squad: "progress" };
+  const map = { workouts: "workouts", folder: "workouts", exercise: "workouts", quests: "quests", meals: "meals", progress: "progress", plan: "progress", squad: "progress",
+    summary: location.hash.split("/")[2] === localKey(new Date()) ? "home" : "progress" }; // today's opens from Home
   const active = map[view] || "home";
   for (const b of document.querySelectorAll("#tabbar [data-tab]")) {
     const on = b.dataset.tab === active;
@@ -520,6 +521,7 @@ function renderHome() {
       </button>
     </section>
     ${homeFirstButtonHtml(last)}
+    ${homeSummaryHtml()}
     ${homeTodayHtml()}
     ${cardioWeekHtml()}
     <div class="duo-tiles">
@@ -962,6 +964,7 @@ async function renderProgress() {
          <button class="sq-card" data-go="#/squad"><span class="sq-card-art">${idleSprite("spark", { small: true })}${idleSprite("torch", { small: true })}</span>
            <span><b>Your squad</b><small>Add friends with a code, see their workouts and medals</small></span><span class="item-chev">${CHEVRON}</span></button>`
       : `<div class="pf-kpis pf-kpis-card" id="pf-kpis">${`<span class="skel pf-kpi-skel"></span>`.repeat(4)}</div>
+         <div id="pf-history">${historyShellHtml()}</div>
          <section class="pf-card" id="pf-focus">${focusShellHtml()}</section>
          <div id="pf-activity"></div>`}`;
   if (section === "body" || section === "nutrition") return loadBody();
@@ -970,6 +973,7 @@ async function renderProgress() {
       if (current?.view === "progress" && $("#trophy-case")) $("#trophy-case").outerHTML = trophyCaseHtml();
     });
   }
+  drawHistory(); // Workout history: search and filter past workouts
   const [progress] = await Promise.all([loadProgress(), loadFocus()]);
   if (current?.view !== "progress" || current.section !== "workouts" || !$("#pf-kpis")) return; // navigated away while loading
   $("#pf-kpis").innerHTML = progress.kpis;
@@ -1714,6 +1718,7 @@ function renderView({ view, id }) {
   if (view === "plan") return renderPlan(id);
   if (view === "coach") return renderCoach();
   if (view === "share") return renderShare();
+  if (view === "summary") return renderSummary();
   if (view === "quests") return renderQuests();
   if (view === "meals") {
     if (current.recipe) return renderRecipeEditor(current.recipe);

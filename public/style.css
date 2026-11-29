@@ -2710,3 +2710,38 @@ button.share-photo-btn { font:inherit; }
 .sc-facing { justify-self:start; display:grid; grid-template-columns:1fr 1fr; padding:3px; border-radius:999px; border:2px solid var(--line); background:var(--bg); }
 .sc-facing button { min-height:38px; padding:0 14px; border:0; border-radius:999px; background:none; color:var(--muted); font-size:14px; font-weight:800; cursor:pointer; }
 .sc-facing button.active { background:var(--torch); color:#fff; box-shadow:0 2px 0 var(--torch-edge); }
+
+/* ---------- workout summaries: the length, Home's card, the history ---------- */
+.sum-length { margin:0; padding:6px 14px; border-radius:999px; font-size:14px; font-weight:800; background:color-mix(in srgb, var(--ember) 16%, transparent); color:var(--ember); }
+.sum-page { margin:0 auto 24px; }
+.sum-page .fin-actions { position:static; margin:6px 0 0; padding:0; width:100%; background:none; }
+a.fin-ex { color:var(--text); text-decoration:none; }
+.home-summary { display:flex; align-items:center; gap:12px; width:100%; margin:-4px 0 14px; padding:10px 14px 10px 10px; border-radius:18px; text-align:left; cursor:pointer;
+  border:2px solid color-mix(in srgb, var(--blaze) 55%, var(--line)); background:color-mix(in srgb, var(--blaze) 12%, var(--card)); color:var(--text); box-shadow:0 3px 0 color-mix(in srgb, var(--blaze) 50%, var(--line)); }
+.home-summary .hs-icon { flex:none; width:44px; }
+.home-summary .hs-icon .idle-sprite { width:100%; }
+.hs-text { flex:1; min-width:0; display:grid; }
+.hs-text b { font-size:15px; font-weight:900; }
+.hs-text small { font-size:12.5px; color:var(--muted); font-weight:600; }
+.hist { display:grid; gap:10px; }
+.hist-search { display:flex; align-items:center; gap:8px; padding:0 12px; border-radius:14px; border:2px solid var(--line); background:var(--bg); }
+.hist-search input { flex:1; min-width:0; min-height:44px; border:0; background:none; color:var(--text); font-size:15px; outline:none; }
+.hist-search:focus-within { border-color:var(--torch); }
+.hist-filters { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.hf-chip { padding:6px 12px; border-radius:999px; border:2px solid var(--line); background:var(--card); color:var(--muted); font-size:13px; font-weight:800; cursor:pointer; }
+.hf-chip.on { border-color:var(--torch); color:var(--text); background:color-mix(in srgb, var(--torch) 14%, var(--card)); }
+.hist-filters select { margin-left:auto; min-height:34px; padding:4px 10px; border-radius:999px; font-size:13px; font-weight:700; }
+.hist-list { display:grid; gap:6px; }
+.hist-count { margin:0; font-size:12px; font-weight:800; color:var(--muted); letter-spacing:.04em; text-transform:uppercase; }
+.hist-row { display:flex; align-items:center; gap:12px; width:100%; padding:8px 10px; border-radius:14px; border:2px solid var(--line); background:var(--bg); color:var(--text); text-align:left; cursor:pointer; }
+.hist-row:hover { border-color:color-mix(in srgb, var(--torch) 50%, var(--line)); }
+.hist-date { flex:none; display:grid; justify-items:center; width:44px; padding:4px 0; border-radius:10px; background:color-mix(in srgb, var(--torch) 16%, transparent); }
+.hist-date b { font-size:18px; font-weight:900; line-height:1.1; color:var(--torch); }
+.hist-date small { font-size:10.5px; font-weight:800; text-transform:uppercase; color:var(--muted); }
+.hist-main { flex:1; min-width:0; display:grid; }
+.hist-main b { font-size:15px; font-weight:800; }
+.hist-main b .set-win { margin-left:6px; vertical-align:2px; }
+.hist-main small { font-size:12.5px; color:var(--muted); font-weight:600; }
+.hist-main .hist-match { color:var(--torch); }
+.hist-empty { margin:4px 0; text-align:center; }
+.home-summary { margin:2px 0 14px; }
