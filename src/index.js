@@ -5,7 +5,7 @@ import CATALOG from "./exercise-catalog.json";
 import { runDueJobs, cleanup } from "./jobs.js";
 import { json, toHex, normalizeName, currentUser, handleAuth, isAdminHost, adminUrl, appUrl } from "./auth.js";
 import { handleAdmin } from "./admin.js";
-import { isSiteHost, handleWaitlist } from "./site.js";
+import { isSiteHost, handleWaitlist, handleBeta } from "./site.js";
 import { handleAccount } from "./account.js";
 import { withSecurityHeaders, rejectCrossSite } from "./security.js";
 import { setRow, convertNoteSets, createSet, updateSet, deleteSet } from "./sets.js";
@@ -1613,6 +1613,7 @@ async function handleApi(request, env, url, ctx) {
   const blocked = rejectCrossSite(request, url);
   if (blocked) return blocked;
   if (url.pathname === "/api/waitlist") return handleWaitlist(request, env, ctx);
+  if (url.pathname === "/api/beta") return handleBeta(request, env, ctx);
 
   const open = await handleAuth(request, env, url, ctx); // sign-up, log-in, reset, ...
   if (open) return open;

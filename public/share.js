@@ -24,11 +24,12 @@ const CAMERA_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none"
 let shareState = null; // { kind, format, day, sets, before, streak, game, code, photo, photoUrl }
 
 async function renderShare() {
-  const kind = { level: "level", code: "code" }[location.hash.split("/")[2]] || "workout";
+  const [, , which, arg] = location.hash.split("/"); // #/share, #/share/level, #/share/code or #/share/workout/<day>
+  const kind = { level: "level", code: "code" }[which] || "workout";
   let format = "story";
   try { format = localStorage.getItem(SHARE_FORMAT_KEY) || "story"; } catch { /* storage blocked */ }
   if (!SHARE_FORMATS[format]) format = "story";
-  app.innerHTML = topbar("", { back: "#/" }) + `<span class="skel skel-panel"></span>`.repeat(2);
+  app.innerHTML = topbar("", { back: "#/", returns: true }) + `<span class="skel skel-panel"></span>`.repeat(2);
   const keep = shareState || {};
   // Everything the three cards need, so switching between them is instant.
   const [data, progress, g, squad] = await Promise.all([
@@ -50,7 +51,7 @@ function drawShare() {
     : s.kind === "level" && !s.game ? "Your level couldn't load. Try again in a moment."
     : s.kind === "code" && !s.code ? "Your friend code couldn't load. Try again in a moment." : "";
   app.innerHTML = `
-    ${topbar("", { back: "#/" })}
+    ${topbar("", { back: "#/", returns: true })}
     <header class="page-head"><h1>Share</h1><p>Pick what to share and where it's going.</p></header>
     <div class="sh-kinds" role="tablist" aria-label="What to share">${Object.entries(SHARE_KINDS).map(([k, label]) =>
       `<button type="button" role="tab" data-share-kind="${k}" aria-selected="${k === s.kind}" class="${k === s.kind ? "active" : ""}">${label}</button>`).join("")}</div>
@@ -772,7 +773,7 @@ document.addEventListener("click", async (ev) => {
   const kind = ev.target.closest("[data-share-kind]");
   if (kind && shareState) {
     shareState.kind = kind.dataset.shareKind;
-    history.replaceState(null, "", `#/share${shareState.kind === "workout" ? "" : `/${shareState.kind}`}`);
+    history.replaceState(history.state, "", `#/share${shareState.kind === "workout" ? "" : `/${shareState.kind}`}`);
     return drawShare();
   }
   const fmt = ev.target.closest("[data-share-format]");

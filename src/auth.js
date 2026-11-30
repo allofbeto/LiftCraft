@@ -3,6 +3,7 @@
 import { queueEmail, enqueue, runJob } from "./jobs.js";
 import { json, jsonWithCookies, toHex, fromHex, sha256, timingSafeEqual, randomToken, clientIp } from "./util.js";
 import { audit, tooMany, hit } from "./security.js";
+import { codeRequired, claimCode, releaseCode, attachCode } from "./beta.js";
 
 export { json, toHex };
 
@@ -142,7 +143,8 @@ function passwordProblem(password, email) {
 /* ---------- the app site and the admin site ---------- */
 // Production: APP_URL (app.torchrep.com) and ADMIN_URL (admin.torchrep.com). The marketing site
 // on torchrep.com is src/site.js.
-// Local dev: localhost:<port> and admin.localhost:<port>. Browsers resolve *.localhost to this machine.
+// Local dev: localhost:<port> is the marketing site, app.localhost:<port> the app and admin.localhost:<port>
+// the admin panel. Browsers resolve *.localhost to this machine.
 // The request-origin fallback is safe on Workers because Cloudflare only routes your own hostnames here.
 
 const isLocal = (url) => /(^|\.)localhost$/.test(url.hostname) || url.hostname === "127.0.0.1";
@@ -151,7 +153,7 @@ const localBase = (url, sub) => `${url.protocol}//${sub}localhost${url.port ? `:
 const trim = (s) => String(s || "").replace(/\/+$/, "");
 
 export const appUrl = (env, url) =>
-  isLocal(url) ? localBase(url, "") : trim(env.APP_URL) || (isAdminHost(url) ? "" : url.origin);
+  isLocal(url) ? localBase(url, "app.") : trim(env.APP_URL) || (isAdminHost(url) ? "" : url.origin);
 export const adminUrl = (env, url) => (isLocal(url) ? localBase(url, "admin.") : trim(env.ADMIN_URL));
 
 /* ---------- sign up, log in, log out ---------- */
@@ -169,6 +171,18 @@ async function signup(request, env, url, ctx) {
   const problem = passwordProblem(password, email);
   if (problem) return json({ error: problem }, 400);
 
+  // Beta code: required while sign-up is invite-only, and honored whenever one is given.
+  const rawCode = String(body.code || "").trim();
+  if (!rawCode && codeRequired(env)) {
+    return json({ error: "TorchRep is invite-only for now. Enter the beta code from your invite email, or join the waitlist at torchrep.com." }, 403);
+  }
+  let invite = null;
+  if (rawCode) {
+    const claim = await claimCode(env, request, rawCode);
+    if (claim.error) return json({ error: claim.error }, claim.status);
+    invite = claim.id;
+  }
+
   const salt = newSalt();
   const hash = await hashPassword(password, salt);
   const publicId = crypto.randomUUID();
@@ -176,15 +190,17 @@ async function signup(request, env, url, ctx) {
   let result;
   try {
     result = await env.DB.prepare(
-      `INSERT INTO users (public_id, email, first_name, last_name, password_hash, password_salt, password_changed_at, last_active_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO users (public_id, email, first_name, last_name, password_hash, password_salt, password_changed_at, last_active_at, beta_since)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(publicId, email, firstName, lastName, hash, salt, Date.now(), Date.now())
+      .bind(publicId, email, firstName, lastName, hash, salt, Date.now(), Date.now(), invite ? Date.now() : null)
       .run();
   } catch (e) {
+    if (invite) await releaseCode(env, invite); // the code wasn't used up after all
     if (String(e).includes("UNIQUE")) return json({ error: "An account with that email already exists." }, 409);
     throw e;
   }
+  if (invite) await attachCode(env, invite, publicId);
 
   const { cookie: c } = await createSession(env, request, result.meta.last_row_id);
   await queueEmail(env, ctx, { to: email, template: "welcome", data: { firstName, appUrl: appUrl(env, url) } })

@@ -453,3 +453,95 @@ function emberExplainStats() {
     localStorage.setItem(EMBER_STAT_KEY, "1");
   } catch {}
 }
+
+// Torch, the first time someone opens a lift they haven't logged yet: peeks in from the side and offers
+// the exercise's how-to guide. Either way, Torch then points at the ⓘ button where the guide lives.
+// Once per device, and only when there is a guide to show.
+const TORCH_HELP_KEY = "torchrep.squad.torch-help-seen";
+let torchPeekGone = null; // hides the peek that's showing, if any
+let torchPeekAway = 0; // a slide-out still finishing
+
+async function torchOffersHelp(x) {
+  if (x.kind === "cardio" || squadSettings().reactions === "off") return;
+  try {
+    if (localStorage.getItem(TORCH_HELP_KEY)) return;
+  } catch {}
+  const onPage = () => current?.view === "exercise" && current.id === x.id && !current.stats;
+  let guide;
+  try {
+    ({ guide } = await api(`exercises/${x.id}/guide`));
+  } catch {
+    return;
+  }
+  if (!guide || !onPage() || detail?.sets?.length) return;
+  await squadReady("torch/pr");
+  if (!onPage()) return;
+  try {
+    localStorage.setItem(TORCH_HELP_KEY, "1");
+  } catch {}
+
+  const where = () => torchPeek({
+    face: "excited",
+    line: "Anytime you want it again, tap the ⓘ at the top of an exercise.",
+    actions: [{ label: "Got it", primary: true }],
+    linger: 8000,
+    onShow: () => document.querySelector('[data-act="exercise-guide"]')?.classList.add("tip-pulse"),
+    onHide: () => document.querySelector('[data-act="exercise-guide"]')?.classList.remove("tip-pulse"),
+  });
+  torchPeek({
+    face: "confused",
+    line: `New to ${x.name}? Want a quick look at how it's done?`,
+    actions: [
+      { label: "Show me", primary: true, run: () => {
+        openExerciseGuide(x, { guide });
+        $("#exguide").addEventListener("close", () => onPage() && where(), { once: true });
+      } },
+      { label: "I'm good", run: where },
+    ],
+  });
+}
+
+// The peek: Torch slides in from the right edge with a speech bubble. Not modal, so the page stays usable.
+function torchPeek({ face, line, actions, linger = 0, onShow, onHide }) {
+  torchPeekGone?.();
+  const peek = document.querySelector("#torch-peek");
+  peek.querySelector("img").src = `/squad/torch-${face}.webp`;
+  peek.querySelector("p").textContent = line;
+  const row = peek.querySelector(".tp-actions");
+  row.innerHTML = "";
+  let timer = 0;
+  const gone = () => {
+    if (torchPeekGone !== gone) return;
+    torchPeekGone = null;
+    clearTimeout(timer);
+    removeEventListener("hashchange", gone);
+    onHide?.();
+    const away = () => {
+      peek.classList.remove("open", "leaving");
+      if (peek.matches?.(":popover-open")) peek.hidePopover();
+    };
+    if (!motionOK()) return away();
+    peek.classList.add("leaving");
+    torchPeekAway = setTimeout(away, 300);
+  };
+  for (const a of actions) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = a.label;
+    b.className = a.primary ? "primary" : "ghost";
+    b.onclick = () => {
+      gone();
+      a.run?.();
+    };
+    row.append(b);
+  }
+  torchPeekGone = gone;
+  addEventListener("hashchange", gone); // leaving the exercise takes Torch with it
+  if (linger) timer = setTimeout(gone, linger);
+  clearTimeout(torchPeekAway); // the next line replaces the last one's slide-out
+  peek.classList.remove("open", "leaving");
+  if (peek.showPopover && !peek.matches(":popover-open")) peek.showPopover();
+  void peek.offsetWidth;
+  peek.classList.add("open");
+  onShow?.();
+}

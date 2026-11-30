@@ -1,7 +1,10 @@
 """Seeds a local demo account (and two friends) with six weeks of realistic history for marketing screenshots."""
 import json, uuid, random, datetime, urllib.request, http.cookiejar, sys
 
-BASE = "http://localhost:8787"
+# The app is app.localhost:8787. Python can't resolve *.localhost, so connect to 127.0.0.1 and
+# name the app in the Host header (127.0.0.1 on its own is the marketing site).
+APP = "http://app.localhost:8787"
+BASE = "http://127.0.0.1:8787"
 random.seed(7)
 TODAY = datetime.date(2026, 11, 29)
 START = TODAY - datetime.timedelta(days=42)
@@ -14,7 +17,7 @@ def session():
     def call(method, path, body=None):
         req = urllib.request.Request(BASE + "/api/" + path, method=method,
                                      data=json.dumps(body).encode() if body is not None else None,
-                                     headers={"Origin": BASE, "Content-Type": "application/json"})
+                                     headers={"Host": "app.localhost:8787", "Origin": APP, "Content-Type": "application/json"})
         try:
             return json.load(op.open(req))
         except urllib.error.HTTPError as e:

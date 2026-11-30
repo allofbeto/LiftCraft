@@ -82,8 +82,8 @@ function startPlanSession() {
   startSession(day.name, items);
 }
 
-// Any folder as a workout: 3 sets with 90 seconds' rest for lifts, one go at cardio.
-function startFolderSession(folderId) {
+// Any folder as a workout: 3 sets for lifts with the rest they pick, one go at cardio.
+function startFolderSession(folderId, restSec = 0) {
   const f = folders.find((y) => y.id === folderId);
   // A plan day's folder runs the plan's order, sets, reps and rest, plus anything else filed in it.
   const day = folderPlanDay(folderId);
@@ -91,10 +91,34 @@ function startFolderSession(folderId) {
   const items = [
     ...plan.map(({ e, x }) => ({ id: x.id, name: x.name, kind: x.kind, sets: e.sets, repsLow: e.repsLow, repsHigh: e.repsHigh, restSec: e.restSec })),
     ...exercises.filter((x) => x.folderId === folderId && !plan.some((p) => p.x.id === x.id)).map((x) => ({
-      id: x.id, name: x.name, kind: x.kind, sets: x.kind === "cardio" ? 1 : 3, repsLow: 0, repsHigh: 0, restSec: x.kind === "cardio" ? 0 : 90,
+      id: x.id, name: x.name, kind: x.kind, sets: x.kind === "cardio" ? 1 : 3, repsLow: 0, repsHigh: 0, restSec: x.kind === "cardio" ? 0 : restSec,
     })),
   ];
+  // Lifts with no plan behind them: ask how long to rest between sets first.
+  if (!restSec && items.some((i) => i.kind !== "cardio" && !i.restSec)) return askFolderRest(folderId, f?.name || "Workout");
+  closeRest(false);
   startSession(f?.name || "Workout", items);
+}
+
+// Before a folder workout without a plan: the rest between sets, with Blaze's pick for their goal.
+function askFolderRest(folderId, name) {
+  const goal = coachProfile?.goal || "gain";
+  const pick = (COACH_REST[goal] || COACH_REST.gain)[0];
+  const dlg = restDialog();
+  dlg.innerHTML = `
+    <div class="rest-card picker">
+      <button type="button" class="rest-hide" data-sess="hide" aria-label="Close">Close</button>
+      <div class="rest-head">${idleSprite("blaze", { small: true, cls: "rest-art" })}</div>
+      <p class="rest-k">Rest between sets</p>
+      <h2>${esc(name)}</h2>
+      <p class="rest-sub">How long do you want to rest? Blaze's pick${PLAN_GOALS[goal] ? ` for ${esc(PLAN_GOALS[goal].plan.toLowerCase())}` : ""}: <b>${fmtRest(pick)}</b>.</p>
+      <div class="rest-grid">${REST_STEPS.map((v) => `<button type="button" class="rest-opt${v === pick ? " on" : ""}" data-sess="start-folder-rest" data-id="${folderId}" data-v="${v}">
+        ${v === pick ? `<em>Blaze</em>` : ""}<b>${fmtRest(v)}</b></button>`).join("")}</div>
+      ${restCustomHtml("start", folderId, pick)}
+      <p class="rest-sub small">You can change it for any exercise during the workout.</p>
+    </div>`;
+  openSessDialog(dlg);
+  dlg.querySelector(".rest-opt.on")?.focus({ preventScroll: true });
 }
 
 /* ---------- the bar on the exercise screen ---------- */
@@ -497,7 +521,7 @@ function blazeRestFor(item) {
   return item.repsHigh && item.repsHigh <= 10 ? big : item.repsHigh ? small : big;
 }
 
-const REST_STEPS = [30, 45, 60, 75, 90, 120, 150, 180, 240, 300];
+const REST_STEPS = [30, 60, 90, 120]; // anything else is typed in
 function showRestPicker(id) {
   const item = sessItem(id);
   if (!item) return;
@@ -514,10 +538,41 @@ function showRestPicker(id) {
       <p class="rest-sub">Blaze's pick for ${esc((PLAN_GOALS[goal]?.plan || "your goal").toLowerCase())}: <b>${fmtRest(pick)}</b>. ${esc(COACH_REST_WHY[goal] ? COACH_REST_WHY[goal][0].toUpperCase() + COACH_REST_WHY[goal].slice(1) : "")}</p>
       <div class="rest-grid">${REST_STEPS.map((v) => `<button type="button" class="rest-opt${v === (item.restSec || 90) ? " on" : ""}" data-sess="rest-set" data-item="${id}" data-v="${v}">
         ${v === pick ? `<em>Blaze</em>` : ""}<b>${fmtRest(v)}</b></button>`).join("")}</div>
+      ${restCustomHtml("item", id, item.restSec || 90)}
       <p class="rest-sub small">${inPlan ? "Saved to your plan for every day with this exercise." : "Used for the rest of this workout."}</p>
     </div>`;
   openSessDialog(dlg);
 }
+
+// Not one of the presets: type minutes and seconds (10 seconds to 10 minutes).
+const REST_MIN = 10, REST_MAX = 600;
+function restCustomHtml(kind, id, cur) {
+  return `<form class="rest-custom" data-rest-custom="${kind}" data-id="${id}" novalidate>
+      <span class="rest-custom-k">Or type your own</span>
+      <label><input type="number" name="min" inputmode="numeric" min="0" max="10" value="${Math.floor(cur / 60)}" aria-label="Minutes"><small>min</small></label>
+      <label><input type="number" name="sec" inputmode="numeric" min="0" max="59" step="5" value="${cur % 60}" aria-label="Seconds"><small>sec</small></label>
+      <button type="submit" class="rest-custom-go">Use</button>
+      <p class="rest-custom-err" role="alert"></p>
+    </form>`;
+}
+
+document.addEventListener("submit", (ev) => {
+  const form = ev.target.closest?.("[data-rest-custom]");
+  if (!form) return;
+  ev.preventDefault();
+  const min = Number(form.elements.min.value || 0);
+  const sec = Number(form.elements.sec.value || 0);
+  const total = Math.round(min * 60 + sec);
+  const err = form.querySelector(".rest-custom-err");
+  if (!Number.isFinite(total) || min < 0 || sec < 0 || sec > 59 || total < REST_MIN || total > REST_MAX) {
+    err.textContent = "Pick between 10 seconds and 10 minutes.";
+    return;
+  }
+  err.textContent = "";
+  const id = Number(form.dataset.id);
+  if (form.dataset.restCustom === "start") startFolderSession(id, total);
+  else setItemRest(id, total);
+});
 
 async function setItemRest(id, sec) {
   const item = sessItem(id);
@@ -580,6 +635,7 @@ document.addEventListener("click", async (ev) => {
   const id = Number(btn.dataset.id);
   if (act === "start-plan") return startPlanSession();
   if (act === "start-folder") return startFolderSession(id);
+  if (act === "start-folder-rest") return startFolderSession(id, Number(btn.dataset.v));
   if (act === "share") return closeRest(false), (location.hash = "#/share");
   if (act === "home") return closeRest(false), (location.hash = "#/");
   if (!session) return closeRest(false);

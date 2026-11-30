@@ -34,12 +34,12 @@ const evaluate = async (expr) => (await send("Runtime.evaluate", { expression: e
 await send("Page.enable");
 await send("Runtime.enable");
 await send("Network.enable");
-await send("Network.setCookie", { name: "session", value: cookie, domain: "localhost", path: "/", httpOnly: true });
+await send("Network.setCookie", { name: "session", value: cookie, domain: "app.localhost", path: "/", httpOnly: true });
 await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }, { name: "prefers-reduced-motion", value: "reduce" }] });
 await send("Emulation.setTouchEmulationEnabled", { enabled: true });
 
-await send("Page.navigate", { url: "http://localhost:8787/#/" });
+await send("Page.navigate", { url: "http://app.localhost:8787/#/" });
 await sleep(3000);
 
 for (const spec of pages) {

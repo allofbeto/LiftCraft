@@ -45,21 +45,21 @@ function lengthLine(w) {
 
 async function renderSummary() {
   const day = location.hash.split("/")[2];
-  app.innerHTML = `${topbar("", { back: "#/progress/workouts" })}<span class="skel skel-panel"></span>`;
+  app.innerHTML = `${topbar("", { back: "#/progress/workouts", returns: true })}<span class="skel skel-panel"></span>`;
   let w = null;
   try {
     ({ workout: w } = await api(`workouts?day=${encodeURIComponent(day)}`));
   } catch { /* shown below */ }
   if (current?.view !== "summary") return;
   if (!w) {
-    app.innerHTML = `${topbar("", { back: "#/progress/workouts" })}${emptyHero("No workout logged that day.", "torch-confused")}`;
+    app.innerHTML = `${topbar("", { back: "#/progress/workouts", returns: true })}${emptyHero("No workout logged that day.", "torch-confused")}`;
     return;
   }
   const title = workoutTitle(w);
   const prs = w.exercises.filter((e) => e.pr);
   const isToday = w.day === localKey(new Date());
   app.innerHTML = `
-    ${topbar("", { back: isToday ? "#/" : "#/progress/workouts" })}
+    ${topbar("", { back: isToday ? "#/" : "#/progress/workouts", returns: true })}
     <div class="rest-card finish fin sum-page">
       <header class="fin-hero">
         <span class="fin-rays" aria-hidden="true"></span>

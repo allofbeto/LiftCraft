@@ -3,7 +3,8 @@
 // When wrangler.jsonc lists routes, `wrangler dev` rewrites every request's host to the first
 // route (torchrep.com), so the Worker can't tell the app from the admin site. This runs
 // wrangler dev from a copy of the config without routes, which keeps the real host:
-//   app    http://localhost:8787
+//   site   http://localhost:8787         (the torchrep.com marketing site)
+//   app    http://app.localhost:8787
 //   admin  http://admin.localhost:8787   (browsers send *.localhost to this machine)
 import { readFileSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
@@ -26,7 +27,7 @@ delete config.routes;
 const devConfig = join(root, ".wrangler.dev.json");
 writeFileSync(devConfig, `${JSON.stringify(config, null, 2)}\n`);
 
-console.log("App:   http://localhost:8787\nAdmin: http://admin.localhost:8787\n");
+console.log("Site:  http://localhost:8787\nApp:   http://app.localhost:8787\nAdmin: http://admin.localhost:8787\n");
 const child = spawn("npx", ["wrangler", "dev", "-c", devConfig, "--port", "8787", "--test-scheduled", ...process.argv.slice(2)], {
   cwd: root,
   stdio: "inherit",

@@ -8,6 +8,7 @@ import { normalizeEmail, validEmail, sendResetLink, appUrl, startViewAs } from "
 import { collectUserData, exportResponse, deleteUserData } from "./account.js";
 import { audit } from "./security.js";
 import { queueEmail } from "./jobs.js";
+import { handleBetaAdmin, setAccountBeta } from "./beta.js";
 
 const summary = (u, sessions) => ({
   id: u.public_id,
@@ -20,6 +21,7 @@ const summary = (u, sessions) => ({
   createdAt: sqlTimeToIso(u.created_at),
   lastActiveAt: msToIso(u.last_active_at),
   passwordChangedAt: msToIso(u.password_changed_at),
+  betaSince: msToIso(u.beta_since),
   activeSessions: sessions,
 });
 
@@ -92,6 +94,35 @@ const eventRow = (e) => ({
   details: JSON.parse(e.details || "{}"),
 });
 
+// GET /api/admin/waitlist?q= : waitlist signups, newest first, with any beta application and account.
+async function waitlist(env, url) {
+  const q = (url.searchParams.get("q") || "").trim().toLowerCase().slice(0, 100);
+  const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const [{ results }, total] = await Promise.all([
+    env.DB.prepare(
+      `SELECT w.*, b.id AS beta_id, b.status AS beta_status, b.redeemed_at AS beta_redeemed, u.public_id AS account_id
+       FROM waitlist w LEFT JOIN beta_testers b ON b.email = w.email LEFT JOIN users u ON u.email = w.email
+       WHERE ?1 = '' OR lower(w.email) LIKE ?2 ESCAPE '\\' OR lower(w.first_name || ' ' || w.last_name) LIKE ?2 ESCAPE '\\'
+       ORDER BY w.created_at DESC LIMIT 200`,
+    )
+      .bind(q, like)
+      .all(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM waitlist").first(),
+  ]);
+  return json({
+    total: total.n,
+    people: results.map((w) => ({
+      firstName: w.first_name,
+      lastName: w.last_name,
+      email: w.email,
+      joinedAt: msToIso(w.created_at),
+      // pending | approved | joined | declined, or null when they never applied to test
+      beta: w.beta_id ? (w.beta_redeemed ? "joined" : w.beta_status) : null,
+      accountId: w.account_id || null,
+    })),
+  });
+}
+
 async function auditLog(env, url) {
   const limit = Math.min(Number(url.searchParams.get("limit")) || 100, 500);
   const { results } = await env.DB.prepare(
@@ -112,6 +143,8 @@ export async function handleAdmin(request, env, url, ctx, admin) {
 
   if (resource === "users" && !pid && method === "GET") return searchUsers(env, url);
   if (resource === "audit" && !pid && method === "GET") return auditLog(env, url);
+  if (resource === "waitlist" && !pid && method === "GET") return waitlist(env, url);
+  if (resource === "beta") return handleBetaAdmin(request, env, url, ctx, admin, pid, action);
   if (resource !== "users" || !pid || !UUID_RE.test(pid)) return json({ error: "Not found." }, 404);
 
   const target = await env.DB.prepare("SELECT * FROM users WHERE public_id = ?").bind(pid).first();
@@ -199,6 +232,9 @@ export async function handleAdmin(request, env, url, ctx, admin) {
       await deleteUserData(env, target.id);
       return json({ ok: true, message: "Account and all its data deleted." });
     }
+
+    case "POST beta":
+      return setAccountBeta(env, request, admin, target, !!body.on);
 
     case "POST view-as": {
       if (protectedAccount) return json({ error: protectedAccount }, 403);

@@ -31,7 +31,7 @@ function ago(iso) {
 }
 const badge = (text, kind) => `<span class="adm-badge ${kind}">${esc(text)}</span>`;
 const statusBadges = (u) =>
-  (u.status === "suspended" ? badge("Suspended", "bad") : "") + (u.role === "admin" ? badge("Admin", "info") : "");
+  (u.status === "suspended" ? badge("Suspended", "bad") : "") + (u.role === "admin" ? badge("Admin", "info") : "") + (u.betaSince ? badge("Beta", "beta") : "");
 
 const EVENT_LABELS = {
   "admin.view_user": "Viewed account",
@@ -44,6 +44,11 @@ const EVENT_LABELS = {
   "admin.delete": "Deleted account",
   "admin.view_as.start": "Started viewing as user",
   "admin.view_as.end": "Stopped viewing as user",
+  "admin.beta_on": "Made beta tester",
+  "admin.beta_off": "Removed beta tester",
+  "admin.beta.approve": "Approved beta application",
+  "admin.beta.decline": "Declined beta application",
+  "admin.beta.resend": "Resent beta code",
   "account.export": "User downloaded their data",
   "account.delete": "User deleted their account",
   "password.reset": "User reset password",
@@ -57,6 +62,8 @@ const detailText = (d) => {
   if (d.sessions != null) parts.push(`${d.sessions} sessions`);
   if (d.result && d.result !== "sent") parts.push(`Result: ${d.result}`);
   if (d.minutes) parts.push(`${d.minutes} min`);
+  if (d.application) parts.push(`Application #${d.application}`);
+  if (d.existingAccount) parts.push("Already had an account");
   return parts.join(" · ");
 };
 const who = (e) => e.actorName || (e.actorRole === "cli" ? "Command line" : e.actorRole === "admin" ? "Deleted admin" : e.actorRole ? "User" : "System");
@@ -200,6 +207,7 @@ async function renderUser(id) {
         <button data-act="email">Change email</button>
         <a class="adm-btn" href="/api/admin/users/${esc(u.id)}/export" download data-act="export">Download data</a>
         <button data-act="viewas" ${locked ? "disabled" : ""}>View as user</button>
+        ${u.betaSince ? `<button data-act="betaoff">Remove beta tester</button>` : `<button data-act="betaon">Make beta tester</button>`}
         ${u.status === "suspended"
           ? `<button data-act="unsuspend">Unsuspend</button>`
           : `<button data-act="suspend" class="warn" ${locked ? "disabled" : ""}>Suspend</button>`}
@@ -215,6 +223,7 @@ async function renderUser(id) {
         ${fact("Joined", esc(when(u.createdAt)))}
         ${fact("Last active", esc(when(u.lastActiveAt)))}
         ${fact("Password changed", esc(when(u.passwordChangedAt)))}
+        ${fact("Beta tester", u.betaSince ? `Since ${esc(when(u.betaSince))}` : "No")}
         ${fact("Signed-in devices", u.activeSessions)}
       </dl>
       <div class="adm-counts">
@@ -301,6 +310,24 @@ const userActions = {
     });
     if (r) location.href = r.url; // the app, carrying a one-time code that starts the session
   },
+  async betaon(u, name) {
+    const r = await ask({
+      title: `Make ${name} a beta tester?`,
+      message: "Their account joins the beta right away. They don't need a code, and no email is sent.",
+      confirmLabel: "Make beta tester",
+      submit: () => post(u, "beta", { on: true }),
+    });
+    if (r) notice(r.message), reload(u);
+  },
+  async betaoff(u, name) {
+    const r = await ask({
+      title: `Remove ${name} from the beta?`,
+      message: "Their account and data stay as they are. Only the beta tester flag is removed.",
+      confirmLabel: "Remove",
+      submit: () => post(u, "beta", { on: false }),
+    });
+    if (r) notice(r.message), reload(u);
+  },
   async delete(u, name) {
     const r = await ask({
       title: `Delete ${name}'s account?`,
@@ -324,6 +351,164 @@ function deviceName(ua) {
   const browser = /Edg\//.test(ua) ? "Edge" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /FxiOS|Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "";
   return [browser, os].filter(Boolean).join(" on ") || ua.slice(0, 60);
 }
+
+/* ---------- waitlist ---------- */
+// Everyone who joined from the torchrep.com hero form, plus every beta tester applicant.
+
+let waitQuery = "";
+let waitTimer;
+const BETA_BADGE = {
+  pending: () => badge("Beta: pending", "warnb"),
+  approved: () => badge("Beta: code sent", "info"),
+  joined: () => badge("Beta tester", "beta"),
+  declined: () => badge("Beta: declined", "bad"),
+};
+
+async function renderWaitlist() {
+  main.innerHTML = `
+    <h1 class="adm-h1">Waitlist</h1>
+    <p class="muted">Everyone who joined the waitlist on torchrep.com. Beta tester applicants are added automatically.</p>
+    <form class="adm-search" role="search" id="wait-form">
+      <input id="wq" type="search" placeholder="Search by name or email" aria-label="Search the waitlist" value="${esc(waitQuery)}" autocomplete="off">
+    </form>
+    <p class="muted adm-count" id="wait-count"></p>
+    <div class="adm-list" id="wait-list"><p class="muted">Loading…</p></div>`;
+  const q = $("#wq");
+  q.oninput = () => {
+    clearTimeout(waitTimer);
+    waitTimer = setTimeout(() => ((waitQuery = q.value.trim()), loadWaitlist()), 250);
+  };
+  $("#wait-form").onsubmit = (e) => (e.preventDefault(), (waitQuery = q.value.trim()), loadWaitlist());
+  loadWaitlist();
+}
+
+async function loadWaitlist() {
+  const box = $("#wait-list");
+  if (!box) return;
+  try {
+    const { people, total } = await api(`admin/waitlist?q=${encodeURIComponent(waitQuery)}`);
+    const testers = people.filter((p) => p.beta).length;
+    $("#wait-count").textContent = waitQuery
+      ? `${people.length} ${people.length === 1 ? "match" : "matches"}`
+      : `${total} on the waitlist${total > 200 ? ", newest 200 shown" : ""} · ${testers} applied to test`;
+    box.innerHTML = people.length ? people.map((p) => `
+      <div class="adm-row">
+        <span class="adm-row-main">
+          <strong>${esc(p.firstName)} ${esc(p.lastName)}</strong> ${p.beta ? BETA_BADGE[p.beta]() : ""}
+          <span class="muted">${esc(p.email)}${p.accountId ? ` · <a href="#/user/${esc(p.accountId)}">account</a>` : ""}${p.beta ? ` · <a href="#/beta">application</a>` : ""}</span>
+        </span>
+        <span class="adm-row-side muted">Joined ${esc(ago(p.joinedAt))}</span>
+      </div>`).join("")
+      : `<p class="muted">${waitQuery ? "No one matches." : "No one on the waitlist yet."}</p>`;
+  } catch (ex) {
+    box.innerHTML = `<p class="error">${esc(ex.message)}</p>`;
+  }
+}
+
+/* ---------- beta testers ---------- */
+// Applications from the torchrep.com footer form. Approving one emails a one-time sign-up code.
+
+let betaFilter = "pending";
+const DEVICE = { iphone: "iPhone", android: "Android" };
+const TRAINS = { new: "Just getting started", some: "Trains 1–2× a week", regular: "Trains 3–4× a week", daily: "Trains 5+× a week" };
+
+async function renderBeta() {
+  main.innerHTML = `
+    <h1 class="adm-h1">Beta testers</h1>
+    <p class="muted">Applications from the torchrep.com footer form. Approving one emails them a one-time code to enter when they sign up.
+      To make an existing account a tester, open the account and use Make beta tester.</p>
+    <div class="adm-filters" id="beta-filters" role="tablist"></div>
+    <div class="adm-list" id="beta-list"><p class="muted">Loading…</p></div>`;
+  await loadBeta();
+}
+
+async function loadBeta() {
+  const list = $("#beta-list");
+  if (!list) return;
+  let d;
+  try {
+    d = await api(`admin/beta?status=${betaFilter}`);
+  } catch (ex) {
+    list.innerHTML = `<p class="error">${esc(ex.message)}</p>`;
+    return;
+  }
+  const all = d.counts.pending + d.counts.approved + d.counts.declined;
+  const tabs = [["pending", "Pending", d.counts.pending], ["approved", "Approved", d.counts.approved], ["declined", "Declined", d.counts.declined], ["all", "All", all]];
+  $("#beta-filters").innerHTML = tabs.map(([k, label, n]) =>
+    `<button type="button" role="tab" data-f="${k}" aria-selected="${k === betaFilter}" class="${k === betaFilter ? "active" : ""}">${label} <span>${n}</span></button>`).join("");
+  $("#beta-filters").onclick = (e) => {
+    const b = e.target.closest("[data-f]");
+    if (b) (betaFilter = b.dataset.f), loadBeta();
+  };
+
+  list.innerHTML = d.applications.length ? d.applications.map(betaCard).join("")
+    : `<p class="muted">${betaFilter === "pending" ? "No applications waiting. Nice." : "Nothing here yet."}</p>`;
+  list.onclick = (e) => {
+    const b = e.target.closest("[data-beta]");
+    if (!b) return;
+    const app = d.applications.find((a) => String(a.id) === b.dataset.id);
+    if (app) betaActions[b.dataset.beta](app);
+  };
+}
+
+function betaCard(a) {
+  const name = `${a.firstName} ${a.lastName}`;
+  const status = a.status === "pending" ? badge("Pending", "warnb") : a.status === "declined" ? badge("Declined", "bad")
+    : a.redeemedAt ? badge("Joined", "ok") : badge("Code sent", "info");
+  const meta = [DEVICE[a.device] || a.device, TRAINS[a.training], `Applied ${ago(a.appliedAt)}`].filter(Boolean).join(" · ");
+  let code = "";
+  if (a.status === "approved") {
+    code = a.redeemedAt
+      ? `<p class="adm-beta-code muted">${a.code ? `Code <code>${esc(a.code)}</code> used ` : "Joined "}${esc(ago(a.redeemedAt))}${a.accountId ? ` · <a href="#/user/${esc(a.accountId)}">Open account</a>` : ""}</p>`
+      : `<p class="adm-beta-code">Code <code>${esc(a.code)}</code> <span class="muted">· sent ${esc(ago(a.decidedAt))}, not used yet</span></p>`;
+  }
+  const btn = (act, label, cls = "") => `<button type="button" data-beta="${act}" data-id="${a.id}" class="${cls}">${label}</button>`;
+  const actions = a.status === "pending" ? btn("approve", "Approve", "go") + btn("decline", "Decline", "warn")
+    : a.status === "declined" ? btn("approve", "Approve")
+    : !a.redeemedAt ? btn("resend", "Resend code") + btn("decline", "Revoke code", "warn") : "";
+  return `
+    <article class="adm-card adm-beta">
+      <div class="adm-beta-top">
+        <div>
+          <strong>${esc(name)}</strong> ${status}
+          <div class="muted">${esc(a.email)}${a.accountId && !a.redeemedAt ? ` · <a href="#/user/${esc(a.accountId)}">has an account</a>` : ""}</div>
+          <div class="muted adm-beta-meta">${esc(meta)}</div>
+        </div>
+      </div>
+      ${a.note ? `<blockquote class="adm-beta-note">${esc(a.note)}</blockquote>` : ""}
+      ${code}
+      ${actions ? `<div class="adm-actions">${actions}</div>` : ""}
+    </article>`;
+}
+
+const betaPost = (a, action) => api(`admin/beta/${a.id}/${action}`, { body: {} });
+const betaActions = {
+  async approve(a) {
+    const r = await ask({
+      title: `Approve ${a.firstName} ${a.lastName}?`,
+      message: a.accountId
+        ? `${a.email} already has an account, so it becomes a beta tester right away and they get an email saying so.`
+        : `We'll email ${a.email} a one-time beta code. They enter it when they sign up on the app.`,
+      confirmLabel: "Approve",
+      submit: () => betaPost(a, "approve"),
+    });
+    if (r) notice(r.message), loadBeta();
+  },
+  async decline(a) {
+    const r = await ask({
+      title: a.status === "approved" ? `Revoke ${a.firstName}'s code?` : `Decline ${a.firstName} ${a.lastName}?`,
+      message: a.status === "approved" ? `The code they were sent stops working. No email is sent.` : "No email is sent. You can approve them later.",
+      confirmLabel: a.status === "approved" ? "Revoke" : "Decline",
+      danger: true,
+      submit: () => betaPost(a, "decline"),
+    });
+    if (r) notice(r.message), loadBeta();
+  },
+  async resend(a) {
+    const r = await ask({ title: `Resend ${a.firstName}'s code?`, message: `We'll email ${a.code} to ${a.email} again.`, confirmLabel: "Resend", submit: () => betaPost(a, "resend") });
+    if (r) notice(r.message), loadBeta();
+  },
+};
 
 /* ---------- audit log ---------- */
 
@@ -353,8 +538,10 @@ async function renderAudit() {
 function route() {
   const [, view, id] = location.hash.split("/");
   for (const a of document.querySelectorAll(".adm-tabs a")) {
-    a.classList.toggle("active", a.dataset.tab === (view === "audit" ? "audit" : "users"));
+    a.classList.toggle("active", a.dataset.tab === (["audit", "beta", "waitlist"].includes(view) ? view : "users"));
   }
+  if (view === "waitlist") return renderWaitlist();
+  if (view === "beta") return renderBeta();
   if (view === "user" && id) return renderUser(id);
   if (view === "audit") return renderAudit();
   return renderSearch();

@@ -26,9 +26,9 @@
         <li><a href="#squad">The Squad</a></li>
         <li><a href="#how">How It Works</a></li>
       </ul>
-      <a class="btn btn-fire nav-cta app-link" href="https://app.torchrep.com">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
-        Get the App
+      <a class="btn btn-fire nav-cta waitlist-link" href="#home">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>
+        Join the Waitlist
       </a>
       <button class="nav-toggle" aria-label="Menu" aria-expanded="false" aria-controls="nav-links">
         <span></span><span></span>
@@ -62,6 +62,32 @@
                 <input name="email" type="email" placeholder="Enter your email" autocomplete="email" maxlength="254" required></label>
               <button class="btn btn-fire" type="submit">Join the Waitlist</button>
             </div>
+            <!-- Optional: apply to test as well. Beta applicants are on the waitlist too.
+                 The beta fields open above the switch, so the switch and the button come last. -->
+            <div class="beta-opt">
+              <div class="beta-extra" id="beta-extra" hidden>
+                <fieldset class="beta-choice" id="beta-device">
+                  <legend>Your phone</legend>
+                  <label><input type="radio" name="device" value="iphone"><span>iPhone</span></label>
+                  <label><input type="radio" name="device" value="android"><span>Android</span></label>
+                </fieldset>
+                <label class="beta-field"><span>How often do you train? <em>(optional)</em></span>
+                  <select name="training" id="beta-training">
+                    <option value="">Choose one</option>
+                    <option value="new">Just getting started</option>
+                    <option value="some">1–2 times a week</option>
+                    <option value="regular">3–4 times a week</option>
+                    <option value="daily">5+ times a week</option>
+                  </select></label>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="beta-toggle" role="switch" aria-controls="beta-extra">
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="switch-text"><strong>Also apply to be a beta tester</strong><span>Get in early and help shape the app.</span></span>
+              </label>
+            </div>
+            <!-- With the beta switch on, the button moves here, under the fields and the switch. -->
+            <div class="join-submit" hidden></div>
             <!-- Bots fill this in; people never see it. -->
             <input class="hp" name="company" tabindex="-1" autocomplete="off" aria-hidden="true">
             <p class="form-msg" role="status" aria-live="polite"></p>
@@ -199,12 +225,13 @@
           <img class="j j-blaze" src="/squad/blaze-impressed.webp" alt="" width="512" height="512" loading="lazy">
         </div>
         <div class="join-copy reveal">
-          <h2 class="display">Join TorchRep Today</h2>
-          <p>Train, track and level up with the Torch Squad.</p>
-          <a class="btn btn-white app-link" href="https://app.torchrep.com">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
-            Get the App
+          <h2 class="display">Be First In Line</h2>
+          <p>TorchRep is almost ready. Join the waitlist and train with the Torch Squad first.</p>
+          <a class="btn btn-white waitlist-link" href="#home">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>
+            Join the Waitlist
           </a>
+          <p class="join-beta">Want in even sooner? <a href="#beta" class="beta-link">Become a beta tester</a></p>
         </div>
       </div>
     </section>
@@ -221,7 +248,7 @@
         <a href="#features">Features</a>
         <a href="#squad">The Squad</a>
         <a href="#how">How It Works</a>
-        <a class="app-link" href="https://app.torchrep.com">Open the App</a>
+        <a class="beta-link" href="#beta">Become a Beta Tester</a>
       </nav>
     </div>
     <div class="container footer-base">

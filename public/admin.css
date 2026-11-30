@@ -32,11 +32,15 @@ body.admin { padding:0 0 max(24px, env(safe-area-inset-bottom)); }
 .adm-row-main { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0; }
 .adm-row-main .muted { flex-basis:100%; font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .adm-row-side { flex:none; font-size:13px; }
+.adm-row-main .muted a { color:var(--accent); }
 
 .adm-badge { display:inline-block; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em;
   padding:3px 8px; border-radius:999px; vertical-align:middle; }
 .adm-badge.bad { background:color-mix(in srgb, var(--danger) 18%, transparent); color:var(--danger); }
 .adm-badge.info { background:color-mix(in srgb, var(--accent) 18%, transparent); color:var(--accent); }
+.adm-badge.beta { background:color-mix(in srgb, #9c36b5 18%, transparent); color:#b65fd0; }
+.adm-badge.ok { background:color-mix(in srgb, #2f9e44 18%, transparent); color:#2f9e44; }
+.adm-badge.warnb { background:color-mix(in srgb, #d97706 18%, transparent); color:#d97706; }
 .adm-warn { color:var(--danger); font-weight:600; }
 
 .adm-actions { display:flex; flex-wrap:wrap; gap:8px; }
@@ -64,6 +68,19 @@ body.admin { padding:0 0 max(24px, env(safe-area-inset-bottom)); }
 .adm-ev-what { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; }
 .adm-ev-what a { color:var(--accent); font-size:13px; }
 .adm-ev-what .muted { font-size:13px; }
+
+.adm-filters { display:flex; flex-wrap:wrap; gap:6px; }
+.adm-filters button { background:var(--card); border:1px solid var(--line); border-radius:999px; padding:8px 14px; min-height:40px; font-weight:600; font-size:14px; color:var(--muted); }
+.adm-filters button span { margin-left:4px; opacity:.7; }
+.adm-filters button.active { color:var(--text); border-color:var(--accent); }
+.adm-beta { display:grid; gap:10px; }
+.adm-beta .muted { font-size:14px; overflow-wrap:anywhere; }
+.adm-beta a { color:var(--accent); }
+.adm-beta-meta { margin-top:2px; }
+.adm-beta-note { margin:0; padding:10px 14px; border-left:3px solid var(--accent); background:var(--bg); border-radius:0 10px 10px 0; font-size:14px; white-space:pre-wrap; }
+.adm-beta-code { margin:0; font-size:14px; }
+.adm-beta-code code { font-size:15px; font-weight:700; letter-spacing:.08em; }
+.adm-actions .go { color:#fff; background:var(--accent); border-color:var(--accent); }
 
 #ask form { gap:12px; }
 #ask h3 { margin:0; }

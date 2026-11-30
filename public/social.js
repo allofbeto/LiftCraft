@@ -224,11 +224,11 @@ document.addEventListener("click", (e) => {
 /* ---------- the squad zone ---------- */
 
 async function renderSquad() {
-  app.innerHTML = `${topbar("", { back: "#/progress" })}<header class="page-head"><h1>Your squad</h1></header><span class="skel skel-panel"></span>`.trim();
+  app.innerHTML = `${topbar("", { back: "#/progress", returns: true })}<header class="page-head"><h1>Your squad</h1></header><span class="skel skel-panel"></span>`.trim();
   try {
     squadData = await api("squad");
   } catch (e) {
-    app.innerHTML = `${topbar("", { back: "#/progress" })}${emptyHero("The squad couldn't load. Check your connection and try again.", "torch-confused")}`;
+    app.innerHTML = `${topbar("", { back: "#/progress", returns: true })}${emptyHero("The squad couldn't load. Check your connection and try again.", "torch-confused")}`;
     return;
   }
   if (current?.view !== "squad") return;
@@ -236,7 +236,7 @@ async function renderSquad() {
   // Opened from a friend's invite link (#/squad/add/K7M2XQ): offer to add them.
   const invite = location.hash.match(/^#\/squad\/add\/([A-Za-z0-9]{6})$/)?.[1]?.toUpperCase();
   if (invite) {
-    history.replaceState(null, "", "#/squad");
+    history.replaceState(history.state, "", "#/squad");
     if (invite === squadData.code) return toast("That's your own invite. Send it to a friend!");
     if (await askConfirm({ title: "Add to your squad?", message: `Your friend invited you with code ${invite}. Add them so you can see each other's workouts and cheer each other on.`, confirmLabel: "Add friend" })) {
       $("#sq-code").value = invite;
@@ -264,7 +264,7 @@ function drawSquad() {
     return m < 60 ? `${Math.max(1, m)}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
   };
   app.innerHTML = `
-    ${topbar("", { back: "#/progress" })}
+    ${topbar("", { back: "#/progress", returns: true })}
     <header class="page-head"><h1>Your squad</h1><p>Train together: see each other's workouts, milestones and medals, and cheer them on.</p></header>
     <section class="sq-code">
       <div><span class="duo-kicker">Your friend code</span><b class="sq-code-v" aria-label="${esc(s.code.split("").join(" "))}">${esc(s.code)}</b></div>

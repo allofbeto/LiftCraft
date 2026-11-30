@@ -10,6 +10,10 @@
   <link rel="icon" type="image/png" href="/brand/favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/brand/icon-192.png">
   <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -26,6 +30,8 @@
       </div>
 
       <form id="signup-form" novalidate hidden>
+        <label>Beta code <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX">
+          <small>From your beta invite email. No code yet? <a href="https://torchrep.com" target="_blank" rel="noopener">Join the waitlist</a></small></label>
         <div class="row">
           <label>First name <input name="firstName" autocomplete="given-name" required></label>
           <label>Last name <input name="lastName" autocomplete="family-name" required></label>
@@ -235,6 +241,10 @@
     <img width="96" height="96" alt="">
     <div class="squad-chip-text"><strong></strong><b class="squad-chip-headline" hidden></b><p></p><div class="squad-chip-actions" hidden></div></div>
   </div>
+  <div id="torch-peek" popover="manual" role="status" aria-live="polite">
+    <div class="tp-bubble"><strong>Torch</strong><p></p><div class="tp-actions"></div></div>
+    <img width="96" height="96" alt="">
+  </div>
   <div id="toast" popover="manual" role="status" aria-live="polite"></div>
   <script src="/motion.js"></script>
   <script src="/charts.js"></script>
@@ -250,6 +260,7 @@
   <script src="/session.js"></script>
   <script src="/history.js"></script>
   <script src="/social.js"></script>
+  <script src="/install.js"></script>
   <script src="/app.js"></script>
   <script src="/memory.js"></script>
 </body>

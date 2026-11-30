@@ -110,6 +110,9 @@ async function start(u) {
   $("#tabbar").hidden = false;
   await Promise.all([loadLibrary(), loadCoach(), loadGame()]);
   loadSession(); // a guided workout left going today
+  // No folders or exercises yet: every sign-in starts the plan chat. A link that opened the app
+  // somewhere else (a friend's invite) still goes there.
+  if (needsSquadPlan() && ["", "#", "#/"].includes(location.hash)) history.replaceState(history.state, "", "#/coach/welcome");
   route();
   blazeWelcomeBack();
 }
@@ -263,9 +266,11 @@ let unit = "lb";
 let lastWeight = ""; // last weight entered, carried into the next set this session
 let detailsOpen = false;
 
-const topbar = (title, { back, right = "" } = {}) => `
+// `back` is where the Back button goes. With `returns`, it goes back one step to wherever the user came
+// from instead (for pages opened from more than one place), and uses `back` only when there's nothing in-app to return to.
+const topbar = (title, { back, returns = false, right = "" } = {}) => `
   <div class="topbar">
-    ${back ? `<button class="icon-btn" data-go="${back}" aria-label="Back">←</button>` : ""}
+    ${back ? `<button class="icon-btn" data-go="${back}"${returns ? " data-return" : ""} aria-label="Back">←</button>` : ""}
     <div class="title">${title}</div>
     ${right}
   </div>`;
@@ -535,6 +540,7 @@ function renderHome() {
       <button class="duo-tile share" data-go="#/share"><span class="duo-tile-art duo-tile-icon">${CAMERA_ICON}</span><span>Share</span></button>
     </div>`}
     ${coachHomeHtml()}
+    ${installHomeHtml()}
     <h2 class="duo-h2">This week</h2>
     <div class="duo-stats" id="home-kpis">${`<span class="skel duo-stat-skel"></span>`.repeat(3)}</div>
     <h2 class="duo-h2">Recently trained${recent.length ? `<button class="duo-link" data-go="#/workouts">See all</button>` : ""}</h2>
@@ -1051,6 +1057,7 @@ function renderProfile() {
       </div>
       <button class="pf-setting pf-link" data-go="#/coach"><span>${activePlan() ? "Training plan" : "Build a training plan"}</span><span class="item-chev">${CHEVRON}</span></button>
       <button class="pf-setting pf-link" data-go="#/progress/nutrition"><span>Nutrition plan and targets</span><span class="item-chev">${CHEVRON}</span></button>
+      <button class="pf-setting pf-link" data-install="open"><span>Add TorchRep to your home screen</span><span class="item-chev">${CHEVRON}</span></button>
     </section>
     <h2 class="section">Torch Squad</h2>
     ${squadSettingsHtml()}
@@ -1094,6 +1101,7 @@ async function renderExercise(id) {
   if (current.stats) drawExerciseStats();
   else drawExercise();
   if (performance.now() - started > 200) animateIn(app); // it replaced visible placeholders
+  if (!current.stats && !detail.sets.length) torchOffersHelp(detail.exercise);
 }
 
 // The weight of the most recently logged set, so the weight box always ghosts it. Sets logged in
@@ -1732,8 +1740,18 @@ function renderView({ view, id }) {
   return renderHome();
 }
 
+// How many in-app pages sit behind this one in the browser history. It rides along in history.state,
+// so it's right again after Back or Forward. A Back button with data-return uses it to step back once.
+let navDepth = -1;
+function trackNavDepth() {
+  const d = history.state?.navDepth;
+  if (typeof d === "number") navDepth = d;
+  else history.replaceState({ ...(history.state || {}), navDepth: (navDepth += 1) }, "");
+}
+
 function route() {
   if (!user) return;
+  trackNavDepth();
   flushNote();
   flushExercise();
   const [, view, rawId, sub] = location.hash.split("/");
@@ -1755,6 +1773,33 @@ function route() {
   viewTransition(() => (current === to ? Promise.race([paint(), sleep(220)]) : undefined), navDirection(from, to));
 }
 window.addEventListener("hashchange", route);
+
+// iPhones draw the keyboard over the page instead of shrinking it, so a full-screen chat would hide its
+// latest question and its answer box. Track the part of the screen that's still visible (.wiz uses
+// these sizes), and when it shrinks, keep the newest message in view.
+(function fitToKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const root = document.documentElement.style;
+  let lastHeight = vv.height;
+  const fit = () => {
+    if (vv.scale > 1.01) { // pinch-zoomed: the visible area is a magnified slice, not the keyboard
+      root.removeProperty("--vv-height");
+      root.removeProperty("--vv-top");
+      return;
+    }
+    root.setProperty("--vv-height", `${vv.height}px`);
+    root.setProperty("--vv-top", `${vv.offsetTop}px`);
+    if (vv.height < lastHeight - 80) {
+      const scroll = document.querySelector(".wiz .wiz-scroll");
+      if (scroll) requestAnimationFrame(() => scroll.scrollTo({ top: scroll.scrollHeight, behavior: "smooth" }));
+    }
+    lastHeight = vv.height;
+  };
+  vv.addEventListener("resize", fit);
+  vv.addEventListener("scroll", fit);
+  fit();
+})();
 
 /* ---------- events ---------- */
 
@@ -2341,7 +2386,8 @@ app.addEventListener("click", async (e) => {
   }
   const go = e.target.closest("[data-go]");
   if (go) {
-    location.hash = go.dataset.go;
+    if ("return" in go.dataset && navDepth > 0) history.back();
+    else location.hash = go.dataset.go;
     return;
   }
   const btn = e.target.closest("[data-act]");
@@ -3136,6 +3182,7 @@ let foodSearchTimer = 0;
 let foodSearchSeq = 0; // bumped on every keystroke, so a slow search can't overwrite a newer one
 
 const fmtKcal = (n) => Math.round(n || 0).toLocaleString("en-US");
+const oneDp = (n) => Math.round((n || 0) * 10) / 10;
 const fmtGrams = (n) => `${Math.round((n || 0) * 10) / 10}g`;
 const sumOf = (items, k) => items.reduce((t, it) => t + (it[k] || 0), 0);
 
@@ -3748,36 +3795,133 @@ function defaultFoodAmount(food) {
 }
 
 const foodUnitOptions = (food) =>
-  [...food.measures.map((m) => [m.label, `${m.label} (${m.grams} g)`]), ["g", "g"], ["ml", "ml"], ["oz", "oz"]]
+  [...food.measures.map((m) => [m.label, m.label]), ["g", "g"], ["ml", "ml"], ["oz", "oz"]]
     .map(([v, t]) => `<option value="${esc(v)}"${v === foodUnit ? " selected" : ""}>${esc(t)}</option>`)
     .join("");
+
+// A dropdown whose list opens below it. Native <select> popups on desktop open over the box instead,
+// lined up with the current choice. The real <select> stays (hidden) as the source of truth: picking
+// sets its value and fires "change", and its options can be swapped out at any time.
+function dropdown(sel) {
+  const wrap = document.createElement("div");
+  wrap.className = "dd";
+  sel.before(wrap);
+  wrap.append(sel);
+  sel.hidden = true;
+  sel.tabIndex = -1;
+  const label = sel.getAttribute("aria-label") || sel.closest("label")?.firstChild?.textContent.trim() || "";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "dd-btn";
+  btn.setAttribute("aria-haspopup", "listbox");
+  btn.setAttribute("aria-expanded", "false");
+  const list = document.createElement("ul");
+  list.className = "dd-list";
+  list.setAttribute("role", "listbox");
+  if (label) list.setAttribute("aria-label", label);
+  list.hidden = true;
+  wrap.append(btn, list);
+
+  const opts = () => [...list.children];
+  const render = () => {
+    const cur = sel.options[sel.selectedIndex];
+    btn.innerHTML = `<span>${esc(cur?.text ?? "")}</span><svg class="dd-chev" viewBox="0 0 12 8" width="12" height="8" aria-hidden="true"><path d="M1.5 1.5 6 6l4.5-4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    btn.setAttribute("aria-label", `${label}: ${cur?.text ?? ""}`);
+    list.innerHTML = [...sel.options].map((o, i) =>
+      `<li role="option" data-i="${i}" aria-selected="${i === sel.selectedIndex}">${esc(o.text)}</li>`).join("");
+  };
+  const close = (focus) => {
+    list.hidden = true;
+    btn.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", outside, true);
+    if (focus) btn.focus();
+  };
+  const outside = (e) => { if (!wrap.contains(e.target)) close(false); };
+  const highlight = (li) => {
+    opts().forEach((o) => o.classList.toggle("hi", o === li));
+    li?.scrollIntoView({ block: "nearest" });
+  };
+  const open = () => {
+    render();
+    list.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    highlight(opts()[sel.selectedIndex]);
+    list.scrollIntoView({ block: "nearest", behavior: "smooth" }); // near the bottom of the dialog, bring the whole list into view
+    document.addEventListener("pointerdown", outside, true);
+  };
+  const choose = (i) => {
+    if (sel.selectedIndex !== i) {
+      sel.selectedIndex = i;
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    render();
+    close(true);
+  };
+
+  btn.addEventListener("click", () => (list.hidden ? open() : close(true)));
+  list.addEventListener("click", (e) => {
+    const li = e.target.closest("li");
+    if (li) choose(Number(li.dataset.i));
+  });
+  list.addEventListener("pointermove", (e) => { const li = e.target.closest("li"); if (li) highlight(li); });
+  wrap.addEventListener("keydown", (e) => {
+    const all = opts();
+    const at = all.findIndex((o) => o.classList.contains("hi"));
+    if (e.key === "Escape" && !list.hidden) { e.preventDefault(); e.stopPropagation(); close(true); }
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (list.hidden) return open();
+      highlight(all[Math.max(0, Math.min(all.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))]);
+    } else if ((e.key === "Enter" || e.key === " ") && !list.hidden && at >= 0) { e.preventDefault(); choose(at); }
+    else if (e.key === "Tab") close(false);
+  });
+  new MutationObserver(render).observe(sel, { childList: true });
+  sel.addEventListener("change", render);
+  render();
+}
 
 function drawFoodAmount(food) {
   foodPicked = food;
   if (!foodTouched) defaultFoodAmount(food);
-  $("#food-title").textContent = foodEditing ? (recipeEditorOpen() ? "Edit ingredient" : "Edit food") : "How much?";
+  $("#food-title").textContent = foodEditing ? (recipeEditorOpen() ? "Edit ingredient" : "Edit food") : "How much did you eat?";
+  // The food's label, with its serving size set to what's being eaten right now. Calories and macros follow it.
   $("#food-body").innerHTML = `
     <form id="food-amount" class="food-form">
-      <div><div class="name">${esc(food.name)}</div>${food.brand ? `<div class="meta muted">${esc(food.brand)}</div>` : ""}</div>
-      ${mealSelect()}
-      <div class="food-qty">
-        <label>Amount <input id="food-qty" type="number" inputmode="decimal" min="0.01" max="10000" step="any" value="${esc(foodQty)}" required></label>
-        <label>Unit <select id="food-unit">${foodUnitOptions(food)}</select></label>
+      <div class="sz-facts food-label" aria-live="polite">
+        <div class="szf-top"><b>${esc(food.name)}</b>${food.brand ? `<small>${esc(food.brand)}</small>` : ""}</div>
+        <div class="szf-serving fl-serving">
+          <label for="food-qty">Serving size</label>
+          <div class="fl-amount">
+            <input id="food-qty" type="number" inputmode="decimal" min="0.01" max="10000" step="any" aria-label="Amount" value="${esc(foodQty)}" required>
+            <select id="food-unit" aria-label="Unit">${foodUnitOptions(food)}</select>
+          </div>
+          <small id="fl-grams" class="szf-grams"></small>
+        </div>
+        <div class="szf-kcal"><span>Calories</span><b id="fl-kcal"></b></div>
+        <div class="szf-macros">
+          <span data-k="protein"><b id="fl-protein"></b>Protein</span>
+          <span data-k="carbs"><b id="fl-carbs"></b>Carbs</span>
+          <span data-k="fat"><b id="fl-fat"></b>Fat</span>
+        </div>
       </div>
-      <div id="food-preview" class="food-preview"></div>
-      <div id="food-custom-note">${customFoodNote(food)}</div>
       <p id="food-note" class="food-note muted" hidden></p>
+      ${mealSelect()}
       <p class="error" role="alert"></p>
       ${foodFormButtons()}
+      <div id="food-custom-note">${customFoodNote(food)}</div>
     </form>`;
+  $("#food-amount").querySelectorAll("select").forEach(dropdown);
   drawFoodPreview();
 }
+
+// "Add to Lunch" names where the food goes; a recipe ingredient or an edit just says Add or Save.
+const foodSubmitLabel = () => (foodEditing ? "Save" : recipeEditorOpen() ? "Add" : `Add to ${MEAL_NAMES[foodMeal]}`);
 
 // Back and Add when adding. Cancel, Save and Delete when editing something already logged.
 const foodFormButtons = () => `
   <div class="dlg-actions">
     <button type="button" data-food="back">${foodEditing ? "Cancel" : "Back"}</button>
-    <button class="primary" type="submit">${foodEditing ? "Save" : "Add"}</button>
+    <button class="primary" type="submit" id="food-submit">${foodSubmitLabel()}</button>
   </div>
   ${foodEditing ? `<button type="button" class="link food-delete" data-food="delete-logged">${recipeEditorOpen() ? "Remove from this recipe" : "Delete from this meal"}</button>` : ""}`;
 
@@ -3790,13 +3934,19 @@ function syncFoodAmount() {
   drawFoodPreview();
 }
 
+// Fills the label's numbers for the amount chosen.
 function drawFoodPreview() {
   const f = foodPicked;
   const qty = Number(foodQty);
   const grams = qty > 0 ? foodGrams(f, qty, foodUnit) : 0;
   const t = foodTotals(f, grams);
-  const macro = (v) => (v == null ? "–" : fmtGrams(v));
-  $("#food-preview").innerHTML = `<strong>${fmtKcal(t.kcal)} kcal</strong><span>P ${macro(t.protein)}</span><span>C ${macro(t.carbs)}</span><span>F ${macro(t.fat)}</span><span>${Math.round(grams * 10) / 10} g</span>`;
+  const show = (v, unit = "") => (qty > 0 && v != null ? `${unit ? fmtGrams(v) : fmtKcal(v)}` : "–");
+  $("#fl-kcal").textContent = show(t.kcal);
+  $("#fl-protein").textContent = show(t.protein, "g");
+  $("#fl-carbs").textContent = show(t.carbs, "g");
+  $("#fl-fat").textContent = show(t.fat, "g");
+  // Any unit but grams spells out its weight under the boxes, so the dropdown can stay short.
+  $("#fl-grams").textContent = qty > 0 && foodUnit !== "g" && grams ? `= ${oneDp(grams)} g` : "";
   const note = $("#food-note");
   note.hidden = foodUnit !== "ml";
   note.textContent = f.densityKnown ? `Converted at ${f.gPerMl} g per ml.` : "Counted as 1 g per ml, so this is approximate for anything not water-like.";
@@ -3975,16 +4125,34 @@ function drawFoodScanName() {
   $("#scan-front-name").focus();
 }
 
+// Serving size units for scanned foods. The server stores grams (or ml for liquids), so oz and fl oz are converted on save.
+const SERVING_UNITS = { g: 1, ml: 1, oz: 28.3495, "fl oz": 29.5735 };
+
+// A scanned (or edited) food as a Nutrition Facts label you type straight into. Every value is a box
+// on the label; the required ones glow while empty (CSS: .szf-in:required:placeholder-shown).
 const customFoodFields = (v, note) => {
-  const num = (id, label, value) =>
-    `<label>${label} <input id="${id}" type="number" inputmode="decimal" min="0" max="5000" step="any" value="${value ?? ""}" required></label>`;
+  const num = (id, value, label, cls = "") =>
+    `<input id="${id}" class="szf-in szf-num ${cls}" type="number" inputmode="decimal" min="0" max="5000" step="any" placeholder="?" aria-label="${label}" value="${value ?? ""}" required>`;
+  const macro = (id, k, label, value) =>
+    `<label data-k="${k}"><span class="szf-g">${num(id, value, `${label} (g)`)}g</span>${label}</label>`;
   return `
-      <label>Item name <input id="scan-name" maxlength="80" autocomplete="off" required placeholder="Exactly as on the package" value="${esc(v.name ?? "")}"></label>
-      <label>Brand <input id="scan-brand" maxlength="80" autocomplete="off" value="${esc(v.brand ?? "")}"></label>
-      <label>Serving as printed <input id="scan-serving" maxlength="80" autocomplete="off" value="${esc(v.label ?? "")}"></label>
-      <div class="row">${num("scan-grams", "Serving (g or ml)", v.grams)}${num("scan-kcal", "Calories", v.kcal)}</div>
-      <div class="row">${num("scan-protein", "Protein (g)", v.protein)}${num("scan-carbs", "Carbs (g)", v.carbs)}</div>
-      ${num("scan-fat", "Fat (g)", v.fat)}
+      <div class="sz-facts">
+        <div class="szf-top">
+          <input id="scan-name" class="szf-in szf-name" maxlength="80" autocomplete="off" placeholder="Item name" aria-label="Item name, exactly as on the package" value="${esc(v.name ?? "")}" required>
+          <input id="scan-brand" class="szf-in szf-brand" maxlength="80" autocomplete="off" placeholder="Brand (optional)" aria-label="Brand" value="${esc(v.brand ?? "")}">
+        </div>
+        <div class="szf-serving">
+          <span>Serving size</span>
+          <input id="scan-serving" class="szf-in szf-printed" maxlength="80" autocomplete="off" placeholder="like 1 cup (optional)" aria-label="Serving as printed" value="${esc(v.label ?? "")}">
+          <span class="szf-amt">${num("scan-grams", v.grams, "Serving size amount")}<select id="scan-unit" class="szf-in" aria-label="Serving size unit">${Object.keys(SERVING_UNITS).map((u) => `<option>${u}</option>`).join("")}</select></span>
+        </div>
+        <label class="szf-kcal"><span>Calories</span>${num("scan-kcal", v.kcal, "Calories")}</label>
+        <div class="szf-macros">
+          ${macro("scan-protein", "protein", "Protein", v.protein)}
+          ${macro("scan-carbs", "carbs", "Carbs", v.carbs)}
+          ${macro("scan-fat", "fat", "Fat", v.fat)}
+        </div>
+      </div>
       <p class="food-note muted">${note}</p>
       <p class="error" role="alert"></p>
       <div class="dlg-actions">
@@ -3996,38 +4164,14 @@ const customFoodFields = (v, note) => {
 function drawFoodScanReview(scanId, r) {
   foodPicked = null;
   $("#food-title").textContent = "Here's what I read";
-  const found = r.calories != null;
+  const v = { back: "scan-label", name: foodScanProduct?.name, brand: foodScanProduct?.brand, label: r.serving_label, grams: r.serving_grams, kcal: r.calories, protein: r.protein_g, carbs: r.carbs_g, fat: r.fat_g };
+  const missed = [v.name, v.grams, v.kcal, v.protein, v.carbs, v.fat].some((x) => x == null || x === "");
   $("#food-body").innerHTML = `
-    ${sizzleSays(found ? "Got it! Check my numbers against the package, then save." : "Hmm, some of that was hard to read. Fill in what I missed?", found ? "proud" : "worried")}
-    <div class="sz-facts" id="sz-facts" aria-hidden="true"></div>
+    ${sizzleSays(missed ? "I couldn't read the glowing spots. Tap them and type what's on the package." : "Got it! Check my numbers against the package, then save.", missed ? "worried" : "proud")}
     <form id="food-scan-review" class="food-form" data-scan="${esc(scanId)}">
-      ${customFoodFields(
-        { back: "scan-label", name: foodScanProduct?.name, brand: foodScanProduct?.brand, label: r.serving_label, grams: r.serving_grams, kcal: r.calories, protein: r.protein_g, carbs: r.carbs_g, fat: r.fat_g },
-        "Check these against the package. This food becomes public once 3 people scan the same label and enter the same name. If you change a number, it stays private to you.",
-      )}
+      ${customFoodFields(v, "This food becomes public once 3 people scan the same label and enter the same name. If you change a number, it stays private to you.")}
     </form>`;
-  drawScanFacts();
-  $("#food-scan-review").addEventListener("input", drawScanFacts);
-  if (!foodScanProduct?.name) $("#scan-name").focus();
-}
-
-// The label as Sizzle read it: a Nutrition Facts card that follows the boxes below as they change.
-function drawScanFacts() {
-  const box = $("#sz-facts");
-  if (!box) return;
-  const v = (id) => $(`#${id}`)?.value.trim();
-  const num = (id) => (v(id) === "" || v(id) == null ? "–" : fmtNumber(Number(v(id))));
-  const name = v("scan-name") || "Your food";
-  const serving = [v("scan-serving"), v("scan-grams") ? `${v("scan-grams")} g` : ""].filter(Boolean).join(" · ");
-  box.innerHTML = `
-    <div class="szf-top"><b>${esc(name)}</b>${v("scan-brand") ? `<small>${esc(v("scan-brand"))}</small>` : ""}</div>
-    <div class="szf-serving">${serving ? `Per serving: ${esc(serving)}` : "Per serving"}</div>
-    <div class="szf-kcal"><span>Calories</span><b>${num("scan-kcal")}</b></div>
-    <div class="szf-macros">
-      <span data-k="protein"><b>${num("scan-protein")}g</b>Protein</span>
-      <span data-k="carbs"><b>${num("scan-carbs")}g</b>Carbs</span>
-      <span data-k="fat"><b>${num("scan-fat")}g</b>Fat</span>
-    </div>`;
+  $("#food-scan-review .szf-in:required:placeholder-shown")?.focus();
 }
 
 function drawCustomFoodEdit(food) {
@@ -4042,11 +4186,19 @@ function drawCustomFoodEdit(food) {
     </form>`;
 }
 
+// The serving size in grams (or ml): g and ml pass through unchanged, oz and fl oz are converted.
+function servingInGrams() {
+  const raw = $("#scan-grams").value.trim();
+  const factor = SERVING_UNITS[$("#scan-unit")?.value] ?? 1;
+  if (raw === "" || factor === 1) return raw;
+  return String(Math.round(Number(raw) * factor * 10) / 10);
+}
+
 const customFoodBody = () => ({
   name: $("#scan-name").value,
   brand: $("#scan-brand").value,
   servingLabel: $("#scan-serving").value,
-  servingGrams: $("#scan-grams").value,
+  servingGrams: servingInGrams(),
   kcal: $("#scan-kcal").value,
   protein: $("#scan-protein").value,
   carbs: $("#scan-carbs").value,
@@ -4177,6 +4329,7 @@ async function storeMealItem(item, editing) {
   const shownBefore = mealLogShown() && mealDay === day ? [...mealItems] : null;
   const { item: saved } = await (editing ? api(`meals/${editing.id}`, { method: "PUT", body }) : api("meals", { body }));
   if (!editing && shownBefore) sizzleAfterFood(shownBefore, { ...saved, day });
+  else if (!editing && day === localKey(new Date())) sizzleAfterFoodElsewhere({ ...saved, day }); // from Home, Stats or Recipes
   if (mealLogShown() && mealDay === day) {
     setMealItems(editing ? mealItems.map((it) => (it.id === editing.id ? saved : it)) : [...mealItems, saved], day);
     drawMeals();
@@ -4185,6 +4338,18 @@ async function storeMealItem(item, editing) {
     if (onStats) loadMealStats();
   }
   return saved;
+}
+
+// Food logged with today's list off screen: fetch today to see what came before it, so Sizzle
+// cheers the same way she does on Meals (first meal of the day, protein goal reached).
+async function sizzleAfterFoodElsewhere(saved) {
+  try {
+    const [{ items }] = await Promise.all([api(`meals?day=${saved.day}`), loadGoals()]);
+    mealCache.set(saved.day, items);
+    sizzleAfterFood(items.filter((it) => it.id !== saved.id), saved);
+  } catch {
+    /* Sizzle's cheer is extra; the food is saved */
+  }
 }
 
 /* Adding an exercise: look it up in the exercise catalog, or create one by name. */
@@ -4707,9 +4872,15 @@ const guideClose = `<button type="button" class="exg-close" data-exg="close" ari
 
 let guideAdd = null; // set while previewing a catalog exercise that isn't added yet
 
-async function openExerciseGuide(x, { path = `exercises/${x.id}/guide`, onAdd = null } = {}) {
+// `guide` skips the fetch when the guide is already in hand (Torch's offer fetched it to know there is one).
+async function openExerciseGuide(x, { path = `exercises/${x.id}/guide`, onAdd = null, guide: ready } = {}) {
   guideAdd = onAdd;
   const dlg = $("#exguide");
+  if (ready !== undefined) {
+    dlg.showModal();
+    $("#exg-body").scrollTop = 0;
+    return drawExerciseGuide(x, ready);
+  }
   $("#exg-body").innerHTML = `
     <div class="exg-hero exg-hero-skel">${guideClose}<span class="skel"></span></div>
     <div class="exg-content">
@@ -4910,7 +5081,10 @@ $("#food").addEventListener("close", () => {
   $("#food").classList.remove("food-page");
 });
 $("#food-body").addEventListener("change", (e) => {
-  if (e.target.id === "food-meal") foodMeal = e.target.value;
+  if (e.target.id === "food-meal") {
+    foodMeal = e.target.value;
+    if ($("#food-submit")) $("#food-submit").textContent = foodSubmitLabel();
+  }
   if (e.target.id === "body-day" && e.target.value) changeBodyDay(e.target.value);
   if (e.target.id === "goal-unit") bodyGoalHint();
   if (e.target.id === "goal-kcal") {
@@ -5077,8 +5251,10 @@ document.addEventListener("keydown", (e) => e.key === "Enter" && restoreTapped(e
 const resetLink = location.hash.match(/^#reset=([0-9a-f]{64})$/);
 // The admin panel opens the app at /#view-as=<one-time code> to start a read-only view as a user.
 const viewAsLink = location.hash.match(/^#view-as=([0-9a-f]{64})$/);
+// A beta invite email links to /#beta-code=<code>: open sign-up with the code filled in.
+const betaCodeLink = location.hash.match(/^#beta-code=([A-Za-z0-9-]{8,12})$/);
 if (viewAsLink) {
-  history.replaceState(null, "", location.pathname + location.search);
+  history.replaceState(history.state, "", location.pathname + location.search);
   api("view-as/begin", { body: { token: viewAsLink[1] } })
     .then(() => api("me"))
     .then(({ user: u }) => start(u))
@@ -5086,9 +5262,20 @@ if (viewAsLink) {
       signedOut();
       toast(ex.message, { error: true });
     });
+} else if (betaCodeLink) {
+  history.replaceState(history.state, "", location.pathname + location.search);
+  // Already signed in on this device: just open the app.
+  api("me")
+    .then(({ user: u }) => start(u))
+    .catch(() => {
+      signedOut();
+      selectTab("signup");
+      forms.signup.elements.code.value = betaCodeLink[1].toUpperCase();
+      forms.signup.elements.firstName.focus();
+    });
 } else if (resetLink) {
   resetToken = resetLink[1];
-  history.replaceState(null, "", location.pathname + location.search);
+  history.replaceState(history.state, "", location.pathname + location.search);
   signedOut();
   selectTab("reset");
 } else {

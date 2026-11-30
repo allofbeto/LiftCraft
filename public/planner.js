@@ -136,7 +136,7 @@ async function renderPlan(rawStep) {
   for (let i = 1; i < step; i++) {
     if (planProblem(PLAN_STEPS[i])) step = i;
   }
-  if (step !== rawStep) history.replaceState(null, "", `#/plan/${step}`);
+  if (step !== rawStep) history.replaceState(history.state, "", `#/plan/${step}`);
   plan.at = PLAN_STEPS[step];
   plan.step = step;
   if (plan.at === "target") planFitGoalWeight();

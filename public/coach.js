@@ -100,10 +100,16 @@ const coachNeedsFood = (c) => c.keepGoals !== "keep" && !c.care?.length && !(c.a
 const COACH_STEPS = [
   {
     who: "torch",
-    say: () => coachPlan
+    say: () => coachChat?.welcome
+      ? `Welcome to TorchRep, ${user.firstName}! I'm Torch, and this is the squad. Blaze runs your training, Spark your cardio, Ember keeps your head sharp and Sizzle sorts out food. We're really glad you're here. Want us to plan your first week together?`
+      : coachPlan
       ? `Hey ${user.firstName}! The squad's here. What do you want to do?`
       : `Hey ${user.firstName}! The whole squad's here to set you up: Blaze for training, Spark for cardio, Ember for your head and Sizzle for food. About two minutes of tapping.`,
-    ask: { type: "one", key: "route", options: () => [
+    ask: { type: "one", key: "route", options: () => coachChat?.welcome ? [
+      { id: "chat", label: "Let's do it", detail: "About two minutes of tapping" },
+      { id: "diy", label: "I'll set it up myself", detail: "Your days, your exercises" },
+      { id: "explore", label: "Look around first", detail: "We'll be here when you're ready" },
+    ] : [
       coachPlan && { id: "plan", label: activePlan() ? "See my plan" : "See the plan Blaze built", detail: activePlan() ? `${activePlan().splitName}, ${activePlan().days.length} days a week` : "Ready to start" },
       exercises.filter((x) => x.kind !== "cardio").length >= 2 && { id: "review", label: "Rate my routine", detail: "Blaze reviews your last 4 weeks" },
       { id: "chat", label: coachPlan ? "Build a new plan" : "Build me a plan", detail: "A few taps, we do the rest" },
@@ -393,6 +399,7 @@ async function renderCoach() {
   if (hash.startsWith("#/coach/diy")) return renderDiy(hash === "#/coach/diy/edit");
   if (hash === "#/coach/plan") return coachPlan ? drawCoachPlanScreen() : void (location.hash = "#/coach");
   if (!coachChat || coachChat.started) newCoachChat(); // a finished chat never reopens
+  if (hash === "#/coach/welcome" && !coachChat.trail.length) coachChat.welcome = true; // a new member's first hello
   // "Build my plan" goes straight into the plan chat; #/coach asks first.
   if (hash === "#/coach/new" && !coachChat.answers.route) {
     coachChat.answers.route = "chat";
@@ -505,9 +512,9 @@ function coachFoot(pending) {
 function coachAnswer(value) {
   const { pending } = coachTranscript();
   const s = COACH_STEPS[pending];
-  if (s.ask.key === "route" && (value === "diy" || value === "plan")) {
+  if (s.ask.key === "route" && (value === "diy" || value === "plan" || value === "explore")) {
     coachChat = null;
-    location.hash = value === "plan" ? "#/coach/plan" : activePlan() ? "#/coach/diy/edit" : "#/coach/diy"; // build or change it by hand
+    location.hash = value === "explore" ? "#/" : value === "plan" ? "#/coach/plan" : activePlan() ? "#/coach/diy/edit" : "#/coach/diy"; // build or change it by hand
     return;
   }
   coachChat.answers[s.ask.key] = value;
@@ -788,6 +795,10 @@ function coachPromoVisible() {
   if (coachPlan?.status === "draft") return true;
   try { return localStorage.getItem(COACH_DISMISS) !== "1"; } catch { return true; }
 }
+
+// Nothing to train yet (no folders, no exercises): signing in starts the squad's plan chat, so
+// they plan their workouts with the squad first.
+const needsSquadPlan = () => !folders.length && !exercises.length;
 
 function coachHomeHtml() {
   const plan = activePlan();
