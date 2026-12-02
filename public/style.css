@@ -2834,3 +2834,8 @@ a.fin-ex { color:var(--text); text-decoration:none; }
 .install-steps { margin:4px 0 6px; padding:0 0 0 22px; display:grid; gap:10px; width:100%; text-align:left; font-size:15px; line-height:1.4; }
 .install-steps li::marker { color:var(--torch); font-weight:900; }
 .install-how .primary, .install-how .ghost { width:100%; }
+
+/* Sign-up: agreeing to the Terms and Conditions */
+label.terms-check { display:flex; align-items:flex-start; gap:10px; font-size:13px; font-weight:500; color:var(--muted); line-height:1.4; }
+label.terms-check input { width:20px; min-height:20px; height:20px; flex:none; margin:1px 0 0; padding:0; accent-color:var(--ember); }
+label.terms-check a { color:inherit; text-decoration:underline; }

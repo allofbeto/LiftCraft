@@ -170,6 +170,10 @@ async function signup(request, env, url, ctx) {
   if (!validEmail(email)) return json({ error: "Enter a valid email address." }, 400);
   const problem = passwordProblem(password, email);
   if (problem) return json({ error: problem }, 400);
+  // FormData sends a checked box as "on"; API callers send true.
+  if (!(body.terms === true || body.terms === "on")) {
+    return json({ error: "Please agree to the Terms and Conditions to create an account." }, 400);
+  }
 
   // Beta code: required while sign-up is invite-only, and honored whenever one is given.
   const rawCode = String(body.code || "").trim();
@@ -190,10 +194,10 @@ async function signup(request, env, url, ctx) {
   let result;
   try {
     result = await env.DB.prepare(
-      `INSERT INTO users (public_id, email, first_name, last_name, password_hash, password_salt, password_changed_at, last_active_at, beta_since)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO users (public_id, email, first_name, last_name, password_hash, password_salt, password_changed_at, last_active_at, beta_since, terms_accepted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-      .bind(publicId, email, firstName, lastName, hash, salt, Date.now(), Date.now(), invite ? Date.now() : null)
+      .bind(publicId, email, firstName, lastName, hash, salt, Date.now(), Date.now(), invite ? Date.now() : null, Date.now())
       .run();
   } catch (e) {
     if (invite) await releaseCode(env, invite); // the code wasn't used up after all
