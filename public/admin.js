@@ -49,6 +49,8 @@ const EVENT_LABELS = {
   "admin.beta.approve": "Approved beta application",
   "admin.beta.decline": "Declined beta application",
   "admin.beta.resend": "Resent beta code",
+  "admin.cost_add": "Added a running cost",
+  "admin.cost_remove": "Removed a running cost",
   "account.export": "User downloaded their data",
   "account.delete": "User deleted their account",
   "password.reset": "User reset password",
@@ -173,6 +175,7 @@ const ACCOUNT_FILTERS = [
 
 async function renderSearch() {
   main.innerHTML = `
+    <h1 class="adm-h1">Accounts</h1>
     <form class="adm-search" role="search" id="search-form">
       <input id="q" type="search" placeholder="Search by name, email or account ID" aria-label="Search accounts" value="${esc(acct.q)}" autocomplete="off">
     </form>
@@ -549,6 +552,7 @@ async function loadBeta() {
     list.innerHTML = `<p class="error">${esc(ex.message)}</p>`;
     return;
   }
+  showBetaWaiting(d.counts.pending); // straight away after an approval or decline
   const all = d.counts.pending + d.counts.approved + d.counts.declined;
   const tabs = [["pending", "Pending", d.counts.pending], ["approved", "Approved", d.counts.approved], ["declined", "Declined", d.counts.declined], ["all", "All", all]];
   $("#beta-filters").innerHTML = tabs.map(([k, label, n]) =>
@@ -627,122 +631,6 @@ const betaActions = {
   },
 };
 
-/* ---------- usage ---------- */
-// The whole app at a glance: who's active, what people use, which brain games, and what the AI costs.
-
-let usageDays = 30;
-
-// A small column chart from [{ day, <key> }]. Days with nothing show as an empty slot.
-function chart(series, key, { label, format = num } = {}) {
-  if (!series.length) return `<p class="muted adm-note">Nothing yet.</p>`;
-  const max = Math.max(...series.map((r) => r[key])) || 1;
-  return `<div class="adm-chart" role="img" aria-label="${esc(label || "")}">${series.map((r) =>
-    `<i style="height:${Math.max(4, (r[key] / max) * 100)}%" title="${esc(`${r.day}: ${format(r[key])}`)}"></i>`).join("")}</div>
-    <div class="adm-chart-axis muted"><span>${esc(series[0].day)}</span><span>peak ${format(max)}</span><span>${esc(series.at(-1).day)}</span></div>`;
-}
-
-const stat = (value, label, sub = "") => `<div><strong>${value}</strong><span>${label}</span>${sub ? `<small>${sub}</small>` : ""}</div>`;
-const userLink = (u) => (u.id ? `<a href="#/user/${esc(u.id)}">${esc(u.name)}</a>` : esc(u.name));
-
-async function renderUsage() {
-  main.innerHTML = `<h1 class="adm-h1">Usage</h1><div id="usage"><p class="muted">Loading…</p></div>`;
-  await loadUsage();
-}
-
-async function loadUsage() {
-  const host = $("#usage");
-  if (!host) return;
-  let d;
-  try {
-    d = await api(`admin/usage?days=${usageDays}`);
-  } catch (ex) {
-    host.innerHTML = `<p class="error">${esc(ex.message)}</p>`;
-    return;
-  }
-  const p = d.people, f = d.features, ai = d.ai, b = d.brain;
-  const pct = (n) => (p.total ? `${Math.round((n / p.total) * 100)}% of accounts` : "");
-  host.innerHTML = `
-    <div class="adm-filters" id="usage-days" role="tablist">${[7, 30, 90].map((n) =>
-      `<button type="button" role="tab" data-d="${n}" aria-selected="${n === usageDays}" class="${n === usageDays ? "active" : ""}">Last ${n} days</button>`).join("")}</div>
-
-    <section class="adm-card">
-      <h2>People</h2>
-      <div class="adm-counts adm-counts-big">
-        ${stat(num(p.total), "Accounts", `${num(p.new7)} new this week · ${num(p.new30)} this month`)}
-        ${stat(num(p.active1), "Active today", pct(p.active1))}
-        ${stat(num(p.active7), "Active this week", pct(p.active7))}
-        ${stat(num(p.active30), "Active this month", pct(p.active30))}
-        ${stat(num(p.beta), "Beta testers")}
-        ${stat(num(p.waitlist), "On the waitlist", `${num(p.pendingApplications)} applications waiting`)}
-      </div>
-      <h3 class="adm-sub">People logging something each day</h3>
-      ${chart(d.activeDaily, "n", { label: "Daily active people" })}
-      <h3 class="adm-sub">New accounts per day</h3>
-      ${chart(d.signupsDaily, "n", { label: "New accounts" })}
-    </section>
-
-    <section class="adm-card">
-      <h2>What people use · last ${d.days} days</h2>
-      <table class="adm-table"><thead><tr><th>Feature</th><th>People</th><th>Total</th></tr></thead><tbody>
-        <tr><td>Lifting and cardio</td><td>${num(f.lifters)}</td><td>${num(f.sets)} sets</td></tr>
-        <tr><td>Meals</td><td>${num(f.eaters)}</td><td>${num(f.foods)} foods logged</td></tr>
-        <tr><td>Water</td><td>${num(f.hydrators)}</td><td></td></tr>
-        <tr><td>Brain games</td><td>${num(f.thinkers)}</td><td>${num(f.puzzles)} solved</td></tr>
-        <tr><td>Training plans (AI)</td><td>${num(f.planners)}</td><td>${num(f.plans)} built</td></tr>
-        <tr><td>Label scans (AI)</td><td>${num(f.scanners)}</td><td>${num(f.scans)} scans</td></tr>
-        <tr><td>Squad</td><td></td><td>${num(f.friendships)} friendships made</td></tr>
-        <tr><td>Recipes</td><td></td><td>${num(f.recipes)} created</td></tr>
-      </tbody></table>
-      <h3 class="adm-sub">Sets logged per day</h3>
-      ${chart(d.setsDaily, "n", { label: "Sets per day" })}
-    </section>
-
-    <section class="adm-card">
-      <h2>Brain games · last ${d.days} days</h2>
-      ${b.plays ? `
-        <div class="adm-counts">${stat(num(b.plays), "Puzzles solved")}${stat(num(b.players), "People playing")}${stat(num(b.sudoku), "Sudoku")}${stat(num(b.memory), "Memory")}</div>
-        <table class="adm-table"><thead><tr><th>Game</th><th>Solved</th><th>Players</th><th>Avg time</th><th>Avg mistakes</th></tr></thead><tbody>
-          ${b.games.map((g) => `<tr><td>${esc(g.label)}</td><td>${num(g.plays)}</td><td>${num(g.players)}</td><td>${mins(g.avgSeconds)}</td><td>${g.avgMistakes}</td></tr>`).join("")}
-        </tbody></table>
-        <h3 class="adm-sub">Who plays the most</h3>
-        <table class="adm-table"><thead><tr><th>Person</th><th>Solved</th><th>Favorite</th></tr></thead><tbody>
-          ${b.topPlayers.map((u) => `<tr><td>${userLink(u)}</td><td>${num(u.plays)}</td><td class="muted">${esc(u.top || "")}</td></tr>`).join("")}
-        </tbody></table>
-        <h3 class="adm-sub">Puzzles solved per day</h3>
-        ${chart(b.daily, "n", { label: "Puzzles per day" })}
-        <p class="muted adm-note">Only finished puzzles are recorded, so a game someone started and left isn't counted.</p>`
-      : `<p class="muted">Nobody has solved a brain game in this period.</p>`}
-    </section>
-
-    <section class="adm-card">
-      <h2>AI cost</h2>
-      ${ai.trackingSince ? `
-        <div class="adm-counts adm-counts-big">
-          ${stat(usd(ai.costUsd), `Cost, last ${d.days} days`, `${num(ai.calls)} calls`)}
-          ${stat(usd(ai.costPerActiveUser), "Per active person", "this month's active accounts")}
-          ${stat(usd(ai.allTimeCostUsd), "All time", `${num(ai.allTimeCalls)} calls since ${esc(new Date(ai.trackingSince).toLocaleDateString())}`)}
-          ${stat(num(ai.inputTokens + ai.outputTokens), "Tokens", `${num(ai.inputTokens)} in · ${num(ai.outputTokens)} out`)}
-        </div>
-        <h3 class="adm-sub">By feature</h3>
-        <table class="adm-table"><thead><tr><th>Feature</th><th>Calls</th><th>Cost</th></tr></thead><tbody>
-          ${ai.byFeature.map((r) => `<tr><td>${esc(r.label)}</td><td>${num(r.calls)}</td><td>${usd(r.costUsd)}</td></tr>`).join("")}
-        </tbody></table>
-        <h3 class="adm-sub">Who costs the most</h3>
-        <table class="adm-table"><thead><tr><th>Person</th><th>Calls</th><th>Cost</th></tr></thead><tbody>
-          ${ai.topUsers.map((u) => `<tr><td>${userLink(u)}</td><td>${num(u.calls)}</td><td>${usd(u.costUsd)}</td></tr>`).join("")}
-        </tbody></table>
-        <h3 class="adm-sub">Cost per day</h3>
-        ${chart(ai.daily, "costUsd", { label: "AI cost per day", format: usd })}
-        ${ai.unpricedModels.length ? `<p class="adm-warn">No price on file for ${esc(ai.unpricedModels.join(", "))}, so it's counted at the highest rate. Add it to src/usage.js.</p>` : ""}
-        <p class="muted adm-note">Worked out from the tokens each call used, at the prices in src/usage.js. Calls before ${esc(new Date(ai.trackingSince).toLocaleDateString())} weren't recorded.</p>`
-      : `<p class="muted">No AI calls have been recorded yet. Every training plan, routine review and label scan from now on is.</p>`}
-    </section>`;
-  $("#usage-days").onclick = (e) => {
-    const bt = e.target.closest("[data-d]");
-    if (bt) (usageDays = Number(bt.dataset.d)), loadUsage();
-  };
-}
-
 /* ---------- audit log ---------- */
 
 function eventsTable(events, withTarget) {
@@ -770,10 +658,16 @@ async function renderAudit() {
 
 function route() {
   const [, view, id] = location.hash.split("/");
-  for (const a of document.querySelectorAll(".adm-tabs a")) {
-    a.classList.toggle("active", a.dataset.tab === (["audit", "beta", "waitlist", "usage"].includes(view) ? view : "users"));
+  const section = view === "usage" ? (INSIGHT_VIEWS[id] ? id : "overview") : ["audit", "beta", "waitlist"].includes(view) ? view : "accounts";
+  for (const a of document.querySelectorAll(".adm-nav a")) {
+    const on = a.dataset.nav === section;
+    a.classList.toggle("active", on);
+    on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   }
-  if (view === "usage") return renderUsage();
+  openNav(false);
+  window.scrollTo(0, 0);
+  if (view !== "beta") checkBeta(); // that page counts them itself
+  if (view === "usage") return renderUsage(section);
   if (view === "waitlist") return renderWaitlist();
   if (view === "beta") return renderBeta();
   if (view === "user" && id) return renderUser(id);
@@ -814,11 +708,48 @@ function renderLogin() {
   };
 }
 
+// The side menu slides in on narrow screens; on wide ones it's always there (admin.css).
+function openNav(open) {
+  document.body.classList.toggle("nav-open", open);
+  $("#adm-menu").setAttribute("aria-expanded", String(open));
+}
+$("#adm-menu").onclick = () => openNav(!document.body.classList.contains("nav-open"));
+$("#adm-scrim").onclick = () => openNav(false);
+$("#adm-side").onclick = (e) => e.target.closest("a") && openNav(false); // the page they're already on, too
+document.addEventListener("keydown", (e) => e.key === "Escape" && openNav(false));
+
 $("#adm-logout").onclick = async () => {
   await api("logout", { body: {} }).catch(() => {});
   location.hash = "";
   boot();
 };
+
+/* ---------- new beta applications ---------- */
+// The number waiting for an answer, on the Beta testers menu item, the phone's menu button and the
+// tab title. Checked on every page change and once a minute while the panel is in view.
+let betaWaiting = null; // null until first checked
+function showBetaWaiting(n) {
+  const arrived = betaWaiting !== null && n > betaWaiting ? n - betaWaiting : 0;
+  betaWaiting = n;
+  for (const el of [$("#beta-pill"), $("#menu-pill")]) {
+    el.textContent = n > 99 ? "99+" : n;
+    el.hidden = !n;
+  }
+  $("#beta-pill").setAttribute("aria-label", `${n} waiting for an answer`);
+  $("#adm-menu").setAttribute("aria-label", n ? `Menu, ${n} beta ${n === 1 ? "application" : "applications"} waiting` : "Menu");
+  document.title = n ? `(${n}) TorchRep Admin` : "TorchRep Admin";
+  if (arrived) notice(arrived === 1 ? "New beta application" : `${arrived} new beta applications`);
+}
+async function checkBeta() {
+  if (!document.body.classList.contains("signed-in") || document.hidden) return;
+  try {
+    showBetaWaiting((await api("admin/beta?status=pending")).counts.pending);
+  } catch {
+    /* try again next time */
+  }
+}
+setInterval(checkBeta, 60000);
+document.addEventListener("visibilitychange", checkBeta);
 
 async function boot() {
   let me = null;
@@ -826,8 +757,11 @@ async function boot() {
     ({ user: me } = await api("me"));
   } catch {}
   const signedIn = me?.role === "admin";
-  $(".adm-tabs").hidden = !signedIn;
-  $("#adm-me").hidden = !signedIn;
+  document.body.classList.toggle("signed-in", signedIn);
+  $("#adm-side").hidden = !signedIn;
+  $("#adm-menu").hidden = !signedIn;
+  if (!signedIn) openNav(false);
+  $("#adm-who").textContent = signedIn ? [me.firstName, me.lastName].filter(Boolean).join(" ") || me.email || "" : "";
   if (!signedIn) return renderLogin();
   if (me.appUrl) $("#adm-app").href = me.appUrl;
   window.removeEventListener("hashchange", route);

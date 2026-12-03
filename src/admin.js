@@ -9,7 +9,8 @@ import { collectUserData, exportResponse, deleteUserData } from "./account.js";
 import { audit } from "./security.js";
 import { queueEmail } from "./jobs.js";
 import { handleBetaAdmin, setAccountBeta } from "./beta.js";
-import { enrichUsers, userUsage, usageOverview } from "./admin-usage.js";
+import { enrichUsers, userUsage } from "./admin-usage.js";
+import { insights, addCost, removeCost } from "./admin-insights.js";
 
 const summary = (u, sessions) => ({
   id: u.public_id,
@@ -203,7 +204,9 @@ export async function handleAdmin(request, env, url, ctx, admin) {
 
   if (resource === "users" && !pid && method === "GET") return searchUsers(env, url);
   if (resource === "audit" && !pid && method === "GET") return auditLog(env, url);
-  if (resource === "usage" && !pid && method === "GET") return usageOverview(env, url);
+  if (resource === "usage" && !pid && method === "GET") return insights(env, url);
+  if (resource === "costs" && !pid && method === "POST") return addCost(env, request, admin);
+  if (resource === "costs" && pid && method === "DELETE") return removeCost(env, request, admin, pid);
   if (resource === "waitlist" && !pid && method === "GET") return waitlist(env, url);
   if (resource === "beta") return handleBetaAdmin(request, env, url, ctx, admin, pid, action);
   if (resource !== "users" || !pid || !UUID_RE.test(pid)) return json({ error: "Not found." }, 404);
