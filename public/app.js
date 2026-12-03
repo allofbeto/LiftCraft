@@ -84,7 +84,7 @@ for (const [name, form] of Object.entries(forms)) {
 // Content-Security-Policy blocks inline onerror attributes.)
 document.addEventListener("error", (e) => {
   if (!e.target.matches?.("img.exl-thumb")) return;
-  e.target.replaceWith(Object.assign(document.createElement("span"), { className: "exl-thumb none", textContent: "🏋️" }));
+  e.target.replaceWith(Object.assign(document.createElement("span"), { className: "exl-thumb none", innerHTML: ico("dumbbell") }));
 }, true);
 
 // Shown while an admin is viewing the app as this user (read-only).
@@ -509,7 +509,7 @@ function renderHome() {
     <header class="duo-top">
       <span class="brand-bar"><img class="on-light" src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep"><img class="on-dark" src="/brand/logo-on-dark.webp" width="960" height="287" alt="TorchRep"></span>
       <span class="duo-top-right">
-        <span class="duo-streak" id="duo-streak" aria-label="Day streak"><span aria-hidden="true">\u{1F525}</span><b>\u2013</b></span>
+        <span class="duo-streak" id="duo-streak" aria-label="Day streak"><span aria-hidden="true">${ico("fire")}</span><b>\u2013</b></span>
         <button class="duo-squad" data-go="#/squad" aria-label="Your squad">${SQUAD_ICON}</button>
         <button class="duo-avatar" data-go="#/profile" aria-label="Profile">${avatarHtml({ id: user.id, firstName: user.firstName, lastName: user.lastName, avatarAt: user.avatarAt })}</button>
       </span>
@@ -553,7 +553,7 @@ function renderHome() {
     if (current?.view || !$("#home-kpis")) return; // left Home meanwhile
     const stat = (cls, n, label) => `<div class="duo-stat ${cls}"><span class="n">${n}</span><span class="l">${label}</span></div>`;
     $("#home-kpis").innerHTML =
-      stat("streak", `${p.streak}<span aria-hidden="true">\u{1F525}</span>`, "Day streak") +
+      stat("streak", `${p.streak}<span aria-hidden="true">${ico("fire")}</span>`, "Day streak") +
       stat("week", p.thisWeek, "Days this week") +
       stat("month", p.thisMonth, "This month");
     $("#duo-streak b").textContent = p.streak;
@@ -603,8 +603,8 @@ function renderFolder(id) {
       ${planDay ? `<p class="fd-note">Set by your plan: ${esc(DAY_LONG[planDay.weekday])} is ${esc(planDay.name)}.</p>` : ""}
     </section>
     ${total ? `<button type="button" class="duo-btn duo-btn-go sess-start" data-sess="start-folder" data-id="${f.id}">
-      <span class="sess-play" aria-hidden="true">▶</span><span>Start guided workout</span><small>${total} exercise${total === 1 ? "" : "s"} · rest timer between sets</small></button>` : ""}
-    <div class="dropout" data-dropout="${f.parentId != null ? f.parentId : ""}">⬆ Move out to ${esc(parentName)}</div>
+      <span class="sess-play" aria-hidden="true">${ico("play")}</span><span>Start guided workout</span><small>${total} exercise${total === 1 ? "" : "s"} · rest timer between sets</small></button>` : ""}
+    <div class="dropout" data-dropout="${f.parentId != null ? f.parentId : ""}">${ico("arrow-up")} Move out to ${esc(parentName)}</div>
     ${subs.length ? `${sectionHead("Folders", subs.length)}<div class="list" data-reorder="folders">${subs.map(folderItem).join("")}</div>` : ""}
     ${sectionHead("Exercises", list.length)}
     <div class="list" data-reorder="exercises">${list.length ? list.map(exerciseItem).join("") : (subs.length || elsewhere.length ? `<div class="empty">No exercises filed in this folder</div>` : emptyHero("This folder is empty. Add an exercise to fill it."))}</div>
@@ -654,7 +654,7 @@ async function loadProgress() {
     streak,
     thisWeek,
     thisMonth,
-    weekKpis: [kpi(`${streak}<span class="pf-fire">🔥</span>`, "Day streak"), kpi(thisWeek, "Days this week"), kpi(thisMonth, "This month")].join(""),
+    weekKpis: [kpi(`${streak}<span class="pf-fire">${ico("fire")}</span>`, "Day streak"), kpi(thisWeek, "Days this week"), kpi(thisMonth, "This month")].join(""),
     kpis: [kpi(streak, "Streak", KPI_ICONS.flame), kpi(days.length, "Days trained", KPI_ICONS.dumbbell), kpi(thisMonth, "This month", KPI_ICONS.calendar), kpi(data.exerciseCount, "Exercises", KPI_ICONS.flex)].join(""),
     activity: `
       <h2 class="section">Recent activity</h2>
@@ -945,7 +945,7 @@ app.addEventListener("click", (e) => {
 function unassignedHtml(data) {
   if (!data.unassigned.length) return "";
   return `<p class="pf-foot pf-unassigned">Not counted, no body group yet: ${data.unassigned
-    .map((x) => `<button class="link" data-go="#/exercise/${x.id}">${esc(x.name)}</button>`).join(", ")}. Set it with ✏️ on the exercise.</p>`;
+    .map((x) => `<button class="link" data-go="#/exercise/${x.id}">${esc(x.name)}</button>`).join(", ")}. Set it with ${ico("pencil")} on the exercise.</p>`;
 }
 
 // Progress has four sections: Trophies (the medal case and the squad), Workouts (numbers, body
@@ -3102,7 +3102,7 @@ function sudokuSolved() {
     sudokuStats.best = sudokuSession.score;
     sudokuSaveStats();
   }
-  sudokuStatus(`Solved in ${fmtClock(sudoku.timeMs || 0)}! +${points} points${newBest ? " · New top score!" : ""} 🎉`);
+  sudokuStatus(`Solved in ${fmtClock(sudoku.timeMs || 0)}! +${points} points${newBest ? " · New top score!" : ""} ${ico("party")}`);
   squadSmall({ moment: "ember/puzzle" });
   drawSudokuScores();
   drawSudokuTimer();
@@ -3318,7 +3318,7 @@ function mealSectionsHtml() {
   return Object.entries(MEAL_NAMES).map(([meal, label]) => mealSectionHtml(meal, label, mealItems.filter((it) => it.meal === meal))).join("");
 }
 
-const MEAL_ICONS = { breakfast: "🍳", lunch: "🥗", dinner: "🍲", snack: "🍎" };
+const MEAL_ICONS = { breakfast: ico("egg"), lunch: ico("salad"), dinner: ico("stew"), snack: ico("apple") };
 
 function mealSectionHtml(meal, label, items) {
   const rows = items
@@ -4662,7 +4662,7 @@ function drawExerciseLookup(message = "") {
   const catalogRows = shown.map((c) => {
       const i = exlCatalog.indexOf(c);
       return row(`data-exl="preview" data-i="${i}" aria-label="About ${esc(c.name)}"`,
-        c.image ? `<img class="exl-thumb" src="${esc(c.image)}" alt="" loading="lazy">` : `<span class="exl-thumb none">🏋️</span>`,
+        c.image ? `<img class="exl-thumb" src="${esc(c.image)}" alt="" loading="lazy">` : `<span class="exl-thumb none">${ico("dumbbell")}</span>`,
         c.name, [exlMode === "cardio" ? "" : c.muscle, c.equipment, c.level].filter(Boolean).join(" · "),
         exlJustAdded.has(c.slug)
           ? `<button type="button" class="icon-btn food-quick done" data-exl="quick" data-i="${i}" aria-pressed="true" aria-label="Remove ${esc(c.name)}">✓</button>`
@@ -4670,7 +4670,7 @@ function drawExerciseLookup(message = "") {
   });
   const suggested = q ? [] : suggestedRows(catalogRows);
   const rows = q
-    ? [...mine.map((x) => row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none${x.kind === "cardio" ? " cardio" : ""}">${x.kind === "cardio" ? cardioArt(cardioIcon(x.name, x.icon), 40) : "🏋️"}</span>`, x.name, "Already in your list")), ...catalogRows]
+    ? [...mine.map((x) => row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none${x.kind === "cardio" ? " cardio" : ""}">${x.kind === "cardio" ? cardioArt(cardioIcon(x.name, x.icon), 40) : ico("dumbbell")}</span>`, x.name, "Already in your list")), ...catalogRows]
     : suggested;
   const tail =
     message === "searching" ? `<span class="skel skel-result"></span>`.repeat(rows.length ? 2 : 4)

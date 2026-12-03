@@ -74,9 +74,9 @@ async function renderSummary() {
         <div><b>${w.sets}</b><small>set${w.sets === 1 ? "" : "s"}</small></div>
         <div><b>${w.minutes ?? "–"}</b><small>minutes</small></div>
       </div>
-      ${w.minutes != null ? `<p class="sum-length">⏱ ${esc(lengthLine(w))}</p>` : ""}
+      ${w.minutes != null ? `<p class="sum-length">${ico("stopwatch")} ${esc(lengthLine(w))}</p>` : ""}
       ${prs.length ? `<section class="fin-sec"><h3><img src="/squad/torch-excited.webp" width="22" height="22" alt="">Torch's highlights</h3>
-        <ul class="fin-wins">${prs.map((e) => `<li class="pr"><span aria-hidden="true">🏆</span><span><b>${esc(e.name)}</b>New PR: ${esc(setText(e.best))}</span></li>`).join("")}</ul></section>` : ""}
+        <ul class="fin-wins">${prs.map((e) => `<li class="pr"><span aria-hidden="true">${ico("trophy")}</span><span><b>${esc(e.name)}</b>New PR: ${esc(setText(e.best))}</span></li>`).join("")}</ul></section>` : ""}
       <section class="fin-sec"><h3>Exercises</h3><ul class="fin-list">${w.exercises.map((e) => `
         <li><a class="fin-ex" href="#/exercise/${e.id}"><span class="fin-dot" aria-hidden="true">✓</span>
           <span class="fin-ex-main"><b>${esc(e.name)}</b><small>${e.sets} ${e.kind === "cardio" ? (e.sets === 1 ? "entry" : "entries") : `set${e.sets === 1 ? "" : "s"}`} · best ${esc(setText(e.best))}</small></span>
@@ -109,9 +109,9 @@ function historyShellHtml() {
   return `
     <h2 class="section">Workout history</h2>
     <section class="pf-card hist">
-      <label class="hist-search"><span aria-hidden="true">🔎</span><input type="search" id="hist-q" placeholder="Search exercises or workouts" value="${esc(historyQuery.text)}" autocomplete="off" aria-label="Search your workouts"></label>
+      <label class="hist-search"><span aria-hidden="true">${ico("search")}</span><input type="search" id="hist-q" placeholder="Search exercises or workouts" value="${esc(historyQuery.text)}" autocomplete="off" aria-label="Search your workouts"></label>
       <div class="hist-filters">
-        ${chip("all", "All")}${chip("lift", "Lifting")}${chip("cardio", "Cardio")}${chip("pr", "🏆 PRs")}
+        ${chip("all", "All")}${chip("lift", "Lifting")}${chip("cardio", "Cardio")}${chip("pr", `${ico("trophy")} PRs`)}
         <select id="hist-range" aria-label="How far back">${[[30, "30 days"], [90, "90 days"], [365, "This year"], [0, "All time"]].map(([v, l]) =>
           `<option value="${v}"${historyQuery.range === v ? " selected" : ""}>${l}</option>`).join("")}</select>
       </div>

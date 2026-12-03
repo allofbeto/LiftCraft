@@ -207,7 +207,7 @@ async function loadNutritionLive() {
     <div class="nu-chips">
       ${left !== null ? `<span class="nu-chip${left < 0 ? " warn" : ""}">${left >= 0 ? `${fmtNumber(Math.round(left))} kcal left` : `${fmtNumber(Math.round(-left))} kcal over`}</span>` : ""}
       ${g.protein ? `<span class="nu-chip${now.protein >= g.protein ? " ok" : ""}">${now.protein >= g.protein ? "Protein hit ✓" : `${fmtNumber(Math.round(g.protein - now.protein))} g protein to go`}</span>` : ""}
-      ${water ? `<span class="nu-chip water">\u{1F4A7} ${water.glasses} of ${water.goal} glasses</span>` : ""}
+      ${water ? `<span class="nu-chip water">${ico("drop")} ${water.glasses} of ${water.goal} glasses</span>` : ""}
     </div>`;
 
   // The week: each day's calories against the target, and protein days.

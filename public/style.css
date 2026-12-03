@@ -2839,3 +2839,13 @@ a.fin-ex { color:var(--text); text-decoration:none; }
 label.terms-check { display:flex; align-items:flex-start; gap:10px; font-size:13px; font-weight:500; color:var(--muted); line-height:1.4; }
 label.terms-check input { width:20px; min-height:20px; height:20px; flex:none; margin:1px 0 0; padding:0; accent-color:var(--ember); }
 label.terms-check a { color:inherit; text-decoration:underline; }
+
+/* TorchRep's own icons, where emoji used to be: they take the size of the text around them */
+.ico { display:inline-block; width:1em; height:1em; vertical-align:-.18em; object-fit:contain; flex:none; }
+.sess-play .ico { width:24px; height:24px; vertical-align:middle; }
+.exl-thumb.none .ico, .ch-opt span .ico { vertical-align:middle; }
+.bb-tabs .ico { margin-right:6px; vertical-align:-.2em; }
+.meal-icon .ico { width:1.1em; height:1.1em; }
+.fin-wins li > span:first-child .ico, .sq-item-main .ico { vertical-align:-.2em; }
+.bb-tabs .ico { width:18px; height:18px; }
+.hist-search .ico { width:20px; height:20px; vertical-align:middle; }

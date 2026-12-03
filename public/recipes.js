@@ -99,7 +99,7 @@ function drawRecipeEditor() {
     <div class="topbar">
       <button class="icon-btn" data-act="recipe-back" aria-label="Back">←</button>
       <div class="title">${d.id ? "Edit recipe" : "New recipe"}</div>
-      ${d.id ? `<button class="icon-btn danger" data-act="recipe-delete" aria-label="Delete recipe">🗑</button>` : ""}
+      ${d.id ? `<button class="icon-btn danger" data-act="recipe-delete" aria-label="Delete recipe">${ico("trash")}</button>` : ""}
     </div>
     <section class="panel details">
       <label>Name <input data-f="recipe-name" value="${esc(d.name)}" maxlength="80" autocomplete="off" placeholder="Chicken and rice bowl"></label>

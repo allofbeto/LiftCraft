@@ -99,10 +99,10 @@ function squadNext() {
 // A highlight (a new PR, a streak milestone): shows with "full" or "big" reactions, never with
 // "off", and skips the cooldown. Returns false when it didn't show, so the caller can fall back.
 // The headline stays short ("New PR! 145 lb (+10)") so the banner stays thin.
-function squadBig({ moment, title, value = "", vars = {} }) {
+function squadBig({ moment, title, value = "", icon = "", vars = {} }) {
   if (squadSettings().reactions === "off") return false;
   const headline = [title, value].filter(Boolean).join(" ");
-  squadQueue.push({ kind: "small", moment, headline, line: squadLine(moment, vars), actions: [], highlight: true });
+  squadQueue.push({ kind: "small", moment, headline, headlineIcon: icon, line: squadLine(moment, vars), actions: [], highlight: true });
   squadNext();
   return true;
 }
@@ -123,13 +123,15 @@ function squadSmall({ moment, vars = {}, actions = [], essential = false, onClos
 /* ---------- the banner ---------- */
 
 let smallTimer = null;
-function showSmall({ moment, line, headline = "", highlight = false, calm = false, actions, essential, onClose }, done) {
+function showSmall({ moment, line, headline = "", headlineIcon = "", highlight = false, calm = false, actions, essential, onClose }, done) {
   const chip = document.querySelector("#squad-chip");
   const img = chip.querySelector("img");
   img.src = squadArt(moment);
   chip.querySelector("strong").textContent = squadName(moment);
-  chip.querySelector(".squad-chip-headline").textContent = headline;
-  chip.querySelector(".squad-chip-headline").hidden = !headline;
+  const head = chip.querySelector(".squad-chip-headline");
+  head.textContent = headline;
+  if (headlineIcon) head.insertAdjacentHTML("beforeend", ` ${ico(headlineIcon)}`);
+  head.hidden = !headline && !headlineIcon;
   chip.querySelector("p").textContent = highlight ? `\u201c${line}\u201d` : line;
   chip.classList.toggle("highlight", highlight);
   chip.classList.toggle("calm", calm); // a friendly note, without the flame and fireworks
@@ -306,7 +308,7 @@ function setWin(sets, { day, weight, unit, reps }) {
 const setWins = new Map(); // set id -> win, for the badge on the set list this visit
 const lastWins = new Map(); // exercise id -> { win, at }, for the rest screen
 
-const WIN_ICON = { pr: "\u{1F3C6}", "rep-pr": "\u{1F525}", e1rm: "\u{1F4AA}", heavier: "\u{2B06}\u{FE0F}", more: "\u{1F4C8}", match: "\u{1F91D}" };
+const WIN_ICON = { pr: ico("trophy"), "rep-pr": ico("fire"), e1rm: ico("muscle"), heavier: ico("arrow-up"), more: ico("chart"), match: ico("handshake") };
 // Beating your reps is Torch's department: he brings the news, in his own words.
 const TORCH_WINS = {
   "rep-pr": ["Bro, that's a new best!", "More reps than ever. I'm flexing for you!", "New rep record. Let's gooo!"],
@@ -386,7 +388,7 @@ async function blazeAfterFirstSetToday() {
   }
   const streak = (await loadGame())?.streak ?? streakFrom(days); // counts planned rest days and quests too
   if (STREAK_MILESTONES.includes(streak)) {
-    squadBig({ moment: "blaze/streak", title: `${streak}-day streak!`, value: "\u{1F525}" });
+    squadBig({ moment: "blaze/streak", title: `${streak}-day streak!`, icon: "fire" });
   }
   const weekStart = localKey(startOfWeek(new Date())); // Sunday, like the calendar
   const thisWeek = days.filter((d) => d >= weekStart).length;

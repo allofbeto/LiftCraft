@@ -173,7 +173,7 @@ function drawQuests() {
         <div><b>Level ${g.level}</b><small>${esc(g.title)}</small><span class="lvl-bar"><i style="width:${(g.into / g.need) * 100}%"></i></span><small>${g.need - g.into} XP to Level ${g.level + 1}</small></div>
       </div>
       <div class="qs-card">
-        <span class="qs-flame" aria-hidden="true">\u{1F525}</span>
+        <span class="qs-flame" aria-hidden="true">${ico("fire")}</span>
         <div><b>${g.streak}-day streak</b><small>${streakHint(g)}</small></div>
       </div>
     </section>

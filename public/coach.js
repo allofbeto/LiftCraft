@@ -646,7 +646,7 @@ async function coachStart(btn) {
     if (user.squad) user.squad.trainingDays = plan.days.length;
     await loadLibrary(); // the plan's new exercises
     drawCoach();
-    squadBig({ moment: "blaze/plan", title: "Plan started!", value: "\u{1F525}" });
+    squadBig({ moment: "blaze/plan", title: "Plan started!", icon: "fire" });
   } catch (e) {
     coachChat.error = e.message;
     btn.disabled = false;
@@ -744,7 +744,7 @@ function coachPlanCard(plan, { fresh = false, intro = false } = {}) {
           <small>${d.exercises.length} exercises · ~${mins[i]} min</small></header>
         <ol>${d.exercises.map((e) => `<li><span>${esc(e.name)}</span><em>${esc(planDose(e))}</em></li>`).join("")}</ol>
       </article>`).join("")}</div>
-    ${intro ? `<p class="cp-folders">\u{1F4C1} Starting it gives each day its own folder on Workouts, repeating every week.</p>` : ""}
+    ${intro ? `<p class="cp-folders">${ico("folder")} Starting it gives each day its own folder on Workouts, repeating every week.</p>` : ""}
     ${plan.source === "template" ? `<p class="muted coach-note">Built from Blaze's standard templates. The AI coach wasn't available just now.</p>` : ""}
   </section>`;
 }
@@ -835,7 +835,7 @@ function coachHomeHtml() {
     ? `<span class="duo-kicker">Today</span><h2>${esc(day.name)}</h2><p>${left ? `${left} of ${day.exercises.length} left` : "All done. Great work!"}</p>`
     : `<span class="duo-kicker">Rest day</span><h2>Next: ${esc(day.name)}</h2><p>${inDays === 1 ? "Tomorrow" : WEEKDAYS[day.weekday]}</p>`;
   const guided = today && left && !session
-    ? `<button type="button" class="duo-btn duo-btn-go sess-start" data-sess="start-plan"><span class="sess-play" aria-hidden="true">▶</span><span>Start guided workout</span><small>Rest timer between sets · Blaze calls the next one</small></button>`
+    ? `<button type="button" class="duo-btn duo-btn-go sess-start" data-sess="start-plan"><span class="sess-play" aria-hidden="true">${ico("play")}</span><span>Start guided workout</span><small>Rest timer between sets · Blaze calls the next one</small></button>`
     : "";
   return `<section class="coach-today${today ? "" : " rest"}">
     <header>${head}<button class="duo-link" data-go="#/coach/plan">Plan</button></header>
@@ -915,7 +915,7 @@ document.addEventListener("click", async (ev) => {
       ({ plan: coachPlan } = await api(`coach/plans/${coachPlan.id}/start`, { body: {} }));
       if (user.squad) user.squad.trainingDays = coachPlan.days.length;
       await loadLibrary();
-      squadBig({ moment: "blaze/plan", title: "Plan started!", value: "\u{1F525}" });
+      squadBig({ moment: "blaze/plan", title: "Plan started!", icon: "fire" });
       location.hash = "#/";
     } catch (e) {
       $("#coach-error").textContent = e.message;
@@ -1116,7 +1116,7 @@ async function saveDiy(btn) {
     ({ profile: coachProfile } = await api("coach/profile", { method: "PUT", body: { ...coachProfile, goal: diy.goal, planLater: false } }));
     const edited = diy.edit;
     diy = null;
-    if (!edited) squadBig({ moment: "blaze/plan", title: "Plan started!", value: "\u{1F525}" });
+    if (!edited) squadBig({ moment: "blaze/plan", title: "Plan started!", icon: "fire" });
     else toast("Plan saved");
     location.hash = "#/coach/plan";
   } catch (e) {

@@ -74,7 +74,7 @@ function memDraw() {
       <div><b id="mem-time">${memClock(memSecs())}</b><span>Time</span></div>
       <div><b id="mem-best">${(memStats.best[mem.size] || 0).toLocaleString("en-US")}</b><span>Best</span></div>
     </div>
-    <div class="mem-combo${mem.combo >= 2 ? " on" : ""}" id="mem-combo" aria-live="polite">${mem.combo >= 2 ? `🔥 ×${mem.combo} combo` : "Match pairs in a row for a combo!"}</div>
+    <div class="mem-combo${mem.combo >= 2 ? " on" : ""}" id="mem-combo" aria-live="polite">${mem.combo >= 2 ? `${ico("fire")} ×${mem.combo} combo` : "Match pairs in a row for a combo!"}</div>
     <div class="mem-grid c${cols}${mem.done ? " cleared" : ""}" id="mem-grid" style="--cols:${cols}">
       ${mem.cards.map((c, i) => `
         <button type="button" class="mcard ${c.who}${c.up || c.matched ? " up" : ""}${c.matched ? " matched" : ""}" data-mem="${i}" style="--i:${i}"
@@ -161,7 +161,7 @@ function memHud() {
   $("#mem-score").textContent = mem.score.toLocaleString("en-US");
   const combo = $("#mem-combo");
   combo.classList.toggle("on", mem.combo >= 2);
-  combo.textContent = mem.combo >= 2 ? `🔥 ×${mem.combo} combo` : "Match pairs in a row for a combo!";
+  combo.innerHTML = mem.combo >= 2 ? `${ico("fire")} ×${mem.combo} combo` : "Match pairs in a row for a combo!";
   if (mem.combo >= 2) replay(combo, "bump");
 }
 

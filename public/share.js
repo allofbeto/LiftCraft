@@ -91,6 +91,25 @@ const inviteLink = (code) => {
 };
 
 // The words that go with the picture, with hashtags.
+// Text on the share cards with TorchRep icons in it: a list of strings and { icon } pieces, drawn
+// from x (or centered on it when the context is center-aligned). `size` is the font size, which
+// the icons match. (The shared caption stays plain text, with emoji.)
+function richWidth(ctx, parts, size) {
+  return [].concat(parts).reduce((sum, p) => sum + (typeof p === "string" ? ctx.measureText(p).width : size * 1.25), 0);
+}
+function fillRich(ctx, parts, x, y, size) {
+  const list = [].concat(parts), align = ctx.textAlign;
+  let at = align === "center" ? x - richWidth(ctx, list, size) / 2 : align === "right" ? x - richWidth(ctx, list, size) : x;
+  ctx.textAlign = "left";
+  for (const p of list) {
+    if (typeof p === "string") { ctx.fillText(p, at, y); at += ctx.measureText(p).width; continue; }
+    const img = iconImgs[p.icon];
+    if (img?.complete && img.naturalWidth) ctx.drawImage(img, at, y - size * 0.82, size, size);
+    at += size * 1.25;
+  }
+  ctx.textAlign = align;
+}
+
 function shareCaption() {
   const s = shareState;
   if (s.kind === "level") return `Just hit Level ${s.game?.level} (${s.game?.title}) on TorchRep! 🔥 #TorchRep #fitness #levelup`;
@@ -282,18 +301,18 @@ async function paintWorkout(ctx, W, H, s, logo) {
     `${sum.rows.length} exercise${sum.rows.length === 1 ? "" : "s"}`,
     `${sum.sets} set${sum.sets === 1 ? "" : "s"}`,
     ...(sum.prs ? [`${sum.prs} PR${sum.prs === 1 ? "" : "s"}`] : []),
-    ...(s.streak > 1 ? [`\u{1F525} ${s.streak}-day streak`] : []),
+    ...(s.streak > 1 ? [[{ icon: "fire" }, `${s.streak}-day streak`]] : []),
   ];
   ctx.font = `800 32px ${CARD_FONT}`;
   let x = 64;
   for (const [i, text] of pills.entries()) {
-    const w = ctx.measureText(text).width + 44;
+    const w = richWidth(ctx, text, 32) + 44;
     if (x + w > W - 64) break;
     roundRect(ctx, x, y, w, 62, 31);
     ctx.fillStyle = i === 2 && sum.prs ? "#ff9600" : "rgba(255,255,255,.16)";
     ctx.fill();
     ctx.fillStyle = "#fff";
-    ctx.fillText(text, x + 22, y + 42);
+    fillRich(ctx, text, x + 22, y + 42, 32);
     x += w + 14;
   }
   y += 62 + 44;
@@ -391,7 +410,7 @@ function paintLevel(ctx, W, H, s, logo, poses) {
   y += 70;
   ctx.font = `800 36px ${CARD_FONT}`;
   ctx.fillStyle = "rgba(255,255,255,.85)";
-  ctx.fillText([`${fmtNumber(g.xp)} XP earned`, g.streak > 1 ? `🔥 ${g.streak}-day streak` : ""].filter(Boolean).join("   ·   "), W / 2, y);
+  fillRich(ctx, [`${fmtNumber(g.xp)} XP earned`, ...(g.streak > 1 ? ["   ·   ", { icon: "fire" }, `${g.streak}-day streak`] : [])], W / 2, y, 36);
   ctx.textAlign = "left";
   // The squad cheering along the bottom.
   const room = bottom - y - 70;
@@ -501,7 +520,8 @@ function paintLevelOnPhoto(ctx, W, H, s, logo) {
   ctx.fillText(title, tx + 20, ty + 72);
   ctx.font = `800 30px ${CARD_FONT}`;
   ctx.fillStyle = "rgba(255,255,255,.9)";
-  ctx.fillText(fitText(ctx, [`${fmtNumber(g.xp)} XP`, g.streak > 1 ? `🔥 ${g.streak}-day streak` : ""].filter(Boolean).join("  ·  "), tw), tx, ty + 130);
+  const xpLine = [`${fmtNumber(g.xp)} XP`, ...(g.streak > 1 ? ["  ·  ", { icon: "fire" }, `${g.streak}-day streak`] : [])];
+  fillRich(ctx, richWidth(ctx, xpLine, 30) <= tw ? xpLine : [`${fmtNumber(g.xp)} XP`], tx, ty + 130, 30);
   footer(ctx, W, H, fmt, "Leveling up on TorchRep · torchrep.com");
 }
 

@@ -326,7 +326,7 @@ function goToItem(id) {
 
 function showSessList() {
   const dlg = restDialog();
-  const mark = { done: "✓", later: "⏸", skipped: "–", todo: "" };
+  const mark = { done: "✓", later: ico("pause"), skipped: "–", todo: "" };
   dlg.innerHTML = `
     <div class="rest-card list">
       <button type="button" class="rest-hide" data-sess="${session.rest ? "back-rest" : "hide"}" aria-label="Close">${session.rest ? "Back" : "Close"}</button>
@@ -428,8 +428,8 @@ function finishHtml(s, sets, mins, did) {
         <div><b>${sets.length}</b><small>set${sets.length === 1 ? "" : "s"}</small></div>
         <div><b>${mins}</b><small>minute${mins === 1 ? "" : "s"}</small></div>
       </div>
-      ${(() => { const t = sets.map((x) => x.loggedAt).filter(Boolean).sort(); return t.length >= 2 ? `<p class="sum-length">⏱ ${esc(lengthLine({ minutes: mins, start: t[0], end: t.at(-1) }))}</p>` : ""; })()}
-      ${g ? `<div class="fin-chips">${g.streak ? `<span class="fin-chip streak">🔥 ${g.streak}-day streak</span>` : ""}${g.today?.xp ? `<span class="fin-chip xp">+${fmtNumber(g.today.xp)} XP today</span>` : ""}</div>` : ""}
+      ${(() => { const t = sets.map((x) => x.loggedAt).filter(Boolean).sort(); return t.length >= 2 ? `<p class="sum-length">${ico("stopwatch")} ${esc(lengthLine({ minutes: mins, start: t[0], end: t.at(-1) }))}</p>` : ""; })()}
+      ${g ? `<div class="fin-chips">${g.streak ? `<span class="fin-chip streak">${ico("fire")} ${g.streak}-day streak</span>` : ""}${g.today?.xp ? `<span class="fin-chip xp">+${fmtNumber(g.today.xp)} XP today</span>` : ""}</div>` : ""}
       ${wins.length ? `<section class="fin-sec"><h3><img src="/squad/torch-excited.webp" width="22" height="22" alt="">Torch's highlights</h3>
         <ul class="fin-wins">${wins.map(({ set, win }) => `<li class="${win.kind}"><span aria-hidden="true">${WIN_ICON[win.kind]}</span><span><b>${esc(set.name || "")}</b>${esc(win.text)}</span></li>`).join("")}</ul></section>` : ""}
       <section class="fin-sec"><h3>Your workout</h3><ul class="fin-list">${rows}</ul></section>

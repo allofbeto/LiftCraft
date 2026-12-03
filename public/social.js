@@ -247,13 +247,13 @@ async function renderSquad() {
 
 function feedText(i) {
   const d = i.data;
-  if (i.kind === "trophy") return { icon: "🏅", text: `earned <b>${esc(d.label)}</b>` };
-  if (i.kind === "level") return { icon: "⭐", text: `reached <b>Level ${d.level}</b>: ${esc(d.title)}` };
+  if (i.kind === "trophy") return { icon: ico("medal"), text: `earned <b>${esc(d.label)}</b>` };
+  if (i.kind === "level") return { icon: ico("star"), text: `reached <b>Level ${d.level}</b>: ${esc(d.title)}` };
   if (i.kind === "workout") {
-    return { icon: d.challenge ? "⚡" : "🔥", text: `${d.challenge ? "crushed the" : "finished"} <b>${esc(d.title)}</b>`,
+    return { icon: d.challenge ? ico("bolt") : ico("fire"), text: `${d.challenge ? "crushed the" : "finished"} <b>${esc(d.title)}</b>`,
       meta: [`${d.exercises} exercise${d.exercises === 1 ? "" : "s"}`, `${d.sets} set${d.sets === 1 ? "" : "s"}`, d.minutes ? `${d.minutes} min` : ""].filter(Boolean).join(" · ") };
   }
-  return { icon: "💪", text: `trained ${esc(whenText(d.day).toLowerCase())}`,
+  return { icon: ico("muscle"), text: `trained ${esc(whenText(d.day).toLowerCase())}`,
     meta: [`${d.exercises} exercise${d.exercises === 1 ? "" : "s"}`, d.sets ? `${d.sets} entr${d.sets === 1 ? "y" : "ies"}` : "", d.minutes ? `${d.minutes} min cardio` : ""].filter(Boolean).join(" · ") };
 }
 
@@ -292,7 +292,7 @@ function drawSquad() {
             <div class="sq-item-main"><p><b>${i.who.me ? "You" : esc(i.who.name)}</b> ${t.text} <span aria-hidden="true">${t.icon}</span></p>
               ${t.meta ? `<small>${esc(t.meta)}</small>` : ""}<small class="sq-ago">${ago(i.at)} ago</small></div>
             <button type="button" class="sq-cheer${i.cheered ? " on" : ""}" data-social="cheer" data-item="${esc(i.key)}" aria-pressed="${i.cheered}"
-              aria-label="Cheer${i.cheers ? `, ${i.cheers} so far` : ""}">🔥<span>${i.cheers || ""}</span></button>
+              aria-label="Cheer${i.cheers ? `, ${i.cheers} so far` : ""}">${ico("fire")}<span>${i.cheers || ""}</span></button>
           </div>`;
         }).join("")}</div>`
       : `<p class="muted">Workouts, level-ups and medals from you and your friends show up here.</p>`}`;
@@ -372,8 +372,8 @@ function askChallenge() {
       <h2>Where are you training?</h2>
       <p class="rest-sub">Five exercises, 3 sets each, with a rest timer. It changes every day.</p>
       <div class="ch-where">
-        <button type="button" class="ch-opt" data-social="challenge" data-where="home"><span aria-hidden="true">🏠</span><b>At home</b><small>No equipment</small></button>
-        <button type="button" class="ch-opt" data-social="challenge" data-where="gym"><span aria-hidden="true">🏋️</span><b>At the gym</b><small>Machines and dumbbells</small></button>
+        <button type="button" class="ch-opt" data-social="challenge" data-where="home"><span aria-hidden="true">${ico("house")}</span><b>At home</b><small>No equipment</small></button>
+        <button type="button" class="ch-opt" data-social="challenge" data-where="gym"><span aria-hidden="true">${ico("dumbbell")}</span><b>At the gym</b><small>Machines and dumbbells</small></button>
       </div>
     </div>`;
   openSessDialog(dlg);
