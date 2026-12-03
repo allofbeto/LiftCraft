@@ -10,6 +10,7 @@ import { handleAccount } from "./account.js";
 import { withSecurityHeaders, rejectCrossSite } from "./security.js";
 import { setRow, convertNoteSets, createSet, updateSet, deleteSet } from "./sets.js";
 import { handleCoach } from "./coach.js";
+import { recordAi } from "./usage.js";
 import { handleGame } from "./game.js";
 import { handleSocial } from "./social.js";
 
@@ -384,7 +385,7 @@ async function startScan(request, env, user) {
   return { scanId, image, mediaType: body.mediaType };
 }
 
-async function askAboutPhoto(env, scan, { system, schema, prompt, maxTokens, effort }) {
+async function askAboutPhoto(env, scan, { system, schema, prompt, maxTokens, effort, userId, feature }) {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, timeout: 30_000, maxRetries: 1 });
   try {
     const response = await client.messages.parse({
@@ -400,6 +401,7 @@ async function askAboutPhoto(env, scan, { system, schema, prompt, maxTokens, eff
         ],
       }],
     });
+    await recordAi(env, userId, feature, response.model || SCAN_MODEL, response.usage);
     return { reading: response.stop_reason === "end_turn" ? response.parsed_output : null };
   } catch (e) {
     console.error(e);
@@ -420,6 +422,8 @@ async function readProductFront(request, env, user) {
     prompt: "Read the name and brand from the front of this package.",
     maxTokens: 1024,
     effort: "low",
+    userId: user.id,
+    feature: "front",
   });
   if (refused) return refused;
   const name = normalizeName(reading?.name).slice(0, 80);
@@ -437,6 +441,8 @@ async function readLabel(request, env, user) {
     prompt: "Read this nutrition label.",
     maxTokens: 4096,
     effort: "medium",
+    userId: user.id,
+    feature: "label",
   });
   if (refused) return refused;
   if (!reading?.is_nutrition_label) {

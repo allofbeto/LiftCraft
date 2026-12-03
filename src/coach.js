@@ -14,6 +14,7 @@
 // session each time (public/coach.js), so they follow real progress.
 
 import Anthropic from "@anthropic-ai/sdk";
+import { recordAi } from "./usage.js";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { json } from "./util.js";
@@ -336,7 +337,7 @@ function checkPlan(out, a, pool, own, dayIds) {
   return { days, summary: out.summary.replace(/\s+/g, " ").trim().slice(0, 500), fixes };
 }
 
-async function askClaude(env, a, pool, own, dayIds) {
+async function askClaude(env, a, pool, own, dayIds, userId) {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, timeout: 120_000, maxRetries: 1 });
   const response = await client.beta.messages.parse({
     model: COACH_MODEL,
@@ -347,6 +348,7 @@ async function askClaude(env, a, pool, own, dayIds) {
     output_config: { effort: "medium", format: betaZodOutputFormat(CoachPlan) },
     messages: [{ role: "user", content: prompt(a, pool, own, dayIds) }],
   });
+  await recordAi(env, userId, "plan", response.model || COACH_MODEL, response.usage);
   if (response.stop_reason !== "end_turn") {
     console.error("coach: stopped", response.stop_reason, response.stop_details);
     return null;
@@ -364,13 +366,13 @@ const FALLBACK_SUMMARY = {
   bro: "Each day focuses on one area, so you can give every muscle group lots of attention.",
 };
 
-async function buildPlan(env, a, catalog, own) {
+async function buildPlan(env, a, catalog, own, userId) {
   const pool = candidates(catalog, a);
   const dayIds = SPLITS[a.split].days[a.weekdays.length];
   let result = null;
   if (env.ANTHROPIC_API_KEY) {
     try {
-      result = checkPlan(await askClaude(env, a, pool, own, dayIds), a, pool, own, dayIds);
+      result = checkPlan(await askClaude(env, a, pool, own, dayIds, userId), a, pool, own, dayIds);
     } catch (e) {
       console.error("coach:", e);
     }
@@ -505,7 +507,7 @@ export async function handleCoach(request, env, user, { method, id, sub, section
       .bind(user.id, Date.now() - 864e5).first();
     if (used >= DAILY_BUILDS) return json({ error: "That's a lot of plans for one day. Try again tomorrow." }, 429);
     const own = await lifterHistory(env, user.id);
-    const { plan, source } = await buildPlan(env, answers, catalog, own);
+    const { plan, source } = await buildPlan(env, answers, catalog, own, user.id);
     // Their own rest between sets, when they picked one instead of Blaze's.
     if (answers.restSec) for (const d of plan.days) for (const e of d.exercises) e.restSec = answers.restSec;
     // One draft at a time: an older one that was never started goes.
@@ -745,6 +747,7 @@ async function reviewRoutine(env, userId, body) {
         output_config: { effort: "low", format: betaZodOutputFormat(RoutineReview) },
         messages: [{ role: "user", content: JSON.stringify({ goal, experience, weeklyCardioTargetMinutes: cardioGoal, ...facts }) }],
       });
+      await recordAi(env, userId, "review", response.model || COACH_MODEL, response.usage);
       const r = response.stop_reason === "end_turn" ? response.parsed_output : null;
       if (r?.headline && r.fixes?.length) {
         const clip = (t, n) => String(t).replace(/\s+/g, " ").trim().slice(0, n);

@@ -122,32 +122,71 @@ function ask({ title, message = "", label = "", type = "text", placeholder = "",
   });
 }
 
+/* ---------- filters ---------- */
+// A row of dropdowns that stay in the page's state while you move around the admin panel.
+
+const usd = (n) => (!n ? "$0.00" : n < 1 ? `$${n.toFixed(4)}` : `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const num = (n) => Number(n || 0).toLocaleString();
+const mins = (sec) => (sec >= 60 ? `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, "0")}s` : `${sec}s`);
+
+function selectField(label, name, options, value) {
+  return `<label class="adm-filter"><span>${label}</span><select data-f="${name}">${options.map(([v, l]) =>
+    `<option value="${v}"${String(v) === String(value) ? " selected" : ""}>${l}</option>`).join("")}</select></label>`;
+}
+
+// Renders `fields` ([label, name, options]) into `host`, and calls onChange(name, value) on any change.
+function filterBar(host, fields, state, onChange) {
+  host.innerHTML = fields.map(([label, name, options]) => selectField(label, name, options, state[name])).join("")
+    + `<button type="button" class="adm-clear" data-clear hidden>Clear filters</button>`;
+  const clear = host.querySelector("[data-clear]");
+  const sync = () => (clear.hidden = !fields.some(([, name, options]) => String(state[name]) !== String(options[0][0])));
+  sync();
+  host.onchange = (e) => {
+    const sel = e.target.closest("select[data-f]");
+    if (!sel) return;
+    state[sel.dataset.f] = sel.value;
+    sync();
+    onChange(sel.dataset.f);
+  };
+  clear.onclick = () => {
+    for (const [, name, options] of fields) state[name] = options[0][0];
+    filterBar(host, fields, state, onChange);
+    onChange("clear");
+  };
+}
+
 /* ---------- accounts ---------- */
 
-let query = "";
+const acct = { q: "", status: "", role: "", beta: "", active: "", idle: "", joined: "", ai: "", sort: "newest", page: 0 };
 let searchTimer;
+const ANY = ["", "Any"];
+const ACCOUNT_FILTERS = [
+  ["Status", "status", [ANY, ["active", "Active"], ["suspended", "Suspended"]]],
+  ["Role", "role", [ANY, ["user", "Users"], ["admin", "Admins"]]],
+  ["Beta tester", "beta", [ANY, ["yes", "Beta testers"], ["no", "Not beta"]]],
+  ["Last active", "active", [ANY, ["1", "Today"], ["7", "Past 7 days"], ["30", "Past 30 days"]]],
+  ["Gone quiet", "idle", [ANY, ["30", "No activity in 30 days"], ["90", "No activity in 90 days"]]],
+  ["Joined", "joined", [ANY, ["7", "Past 7 days"], ["30", "Past 30 days"], ["90", "Past 90 days"]]],
+  ["Used AI", "ai", [ANY, ["yes", "Has used AI"], ["no", "Never used AI"]]],
+  ["Sort by", "sort", [["newest", "Newest"], ["oldest", "Oldest"], ["active", "Last active"], ["name", "Name"], ["cost", "AI cost, high to low"], ["sets", "Sets logged"], ["brain", "Brain games played"]]],
+];
 
 async function renderSearch() {
   main.innerHTML = `
     <form class="adm-search" role="search" id="search-form">
-      <input id="q" type="search" placeholder="Search by name, email or account ID" aria-label="Search accounts" value="${esc(query)}" autocomplete="off">
+      <input id="q" type="search" placeholder="Search by name, email or account ID" aria-label="Search accounts" value="${esc(acct.q)}" autocomplete="off">
     </form>
+    <div class="adm-filterbar" id="acct-filters"></div>
     <p class="muted adm-count" id="count"></p>
-    <div class="adm-list" id="results"><p class="muted">Loading…</p></div>`;
+    <div class="adm-list" id="results"><p class="muted">Loading…</p></div>
+    <div class="adm-more" id="pager"></div>`;
   const q = $("#q");
   q.oninput = () => {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
-      query = q.value.trim();
-      loadResults();
-    }, 250);
+    searchTimer = setTimeout(() => ((acct.q = q.value.trim()), (acct.page = 0), loadResults()), 250);
   };
-  $("#search-form").onsubmit = (e) => {
-    e.preventDefault();
-    query = q.value.trim();
-    loadResults();
-  };
-  q.focus();
+  $("#search-form").onsubmit = (e) => (e.preventDefault(), (acct.q = q.value.trim()), (acct.page = 0), loadResults());
+  filterBar($("#acct-filters"), ACCOUNT_FILTERS, acct, () => ((acct.page = 0), loadResults()));
   loadResults();
 }
 
@@ -155,23 +194,60 @@ async function loadResults() {
   const box = $("#results");
   if (!box) return;
   try {
-    const { users, total } = await api(`admin/users?q=${encodeURIComponent(query)}`);
-    $("#count").textContent = query
-      ? `${users.length} ${users.length === 1 ? "match" : "matches"}${users.length === 50 ? " (showing the first 50)" : ""}`
-      : `${total} ${total === 1 ? "account" : "accounts"}${total > 50 ? ", newest 50 shown" : ""}`;
+    const params = new URLSearchParams(Object.entries(acct).filter(([, v]) => v !== "" && v !== 0));
+    const { users, total, matches, page, pageSize, aiCostUsd } = await api(`admin/users?${params}`);
+    const filtered = Object.entries(acct).some(([k, v]) => v !== "" && !["sort", "page"].includes(k) && v !== 0);
+    $("#count").textContent = filtered
+      ? `${matches} of ${total} ${total === 1 ? "account" : "accounts"} match · ${usd(aiCostUsd)} AI cost`
+      : `${total} ${total === 1 ? "account" : "accounts"} · ${usd(aiCostUsd)} AI cost`;
     box.innerHTML = users.length
       ? users.map((u) => `
         <a class="adm-row" href="#/user/${esc(u.id)}">
           <span class="adm-row-main">
             <strong>${esc(u.firstName)} ${esc(u.lastName)}</strong> ${statusBadges(u)}
             <span class="muted">${esc(u.email)}</span>
+            <span class="adm-row-stats muted">${num(u.sets)} sets · ${num(u.brain)} brain games · AI ${usd(u.aiCostUsd)}${u.aiCalls ? ` (${num(u.aiCalls)} ${u.aiCalls === 1 ? "call" : "calls"})` : ""}</span>
           </span>
-          <span class="adm-row-side muted">Active ${esc(ago(u.lastActiveAt))}</span>
+          <span class="adm-row-side muted">Active ${esc(ago(u.lastActiveAt))}<br>Joined ${esc(ago(u.createdAt))}</span>
         </a>`).join("")
       : `<p class="muted">No accounts match.</p>`;
+    const pages = Math.ceil(matches / pageSize);
+    $("#pager").innerHTML = pages > 1
+      ? `<button type="button" data-p="${page - 1}" ${page ? "" : "disabled"}>← Previous</button><span class="muted">Page ${page + 1} of ${pages}</span><button type="button" data-p="${page + 1}" ${page + 1 < pages ? "" : "disabled"}>Next →</button>`
+      : "";
+    $("#pager").onclick = (e) => {
+      const b = e.target.closest("[data-p]");
+      if (b && !b.disabled) (acct.page = Number(b.dataset.p)), loadResults(), window.scrollTo(0, 0);
+    };
   } catch (ex) {
     box.innerHTML = `<p class="error">${esc(ex.message)}</p>`;
   }
+}
+
+function aiSection(ai) {
+  if (!ai.calls) return `<p class="muted">No AI calls recorded for this account. Usage is recorded from the day tracking was added.</p>`;
+  return `
+    <div class="adm-counts">
+      <div><strong>${usd(ai.costUsd)}</strong><span>Total cost</span></div>
+      <div><strong>${num(ai.calls)}</strong><span>AI calls</span></div>
+      <div><strong>${num(ai.inputTokens)}</strong><span>Tokens in</span></div>
+      <div><strong>${num(ai.outputTokens)}</strong><span>Tokens out</span></div>
+    </div>
+    <table class="adm-table"><thead><tr><th>Feature</th><th>Calls</th><th>Cost</th><th>Last used</th></tr></thead><tbody>
+      ${ai.byFeature.map((f) => `<tr><td>${esc(f.label)}</td><td>${num(f.calls)}</td><td>${usd(f.costUsd)}</td><td class="muted">${esc(ago(f.lastAt))}</td></tr>`).join("")}
+    </tbody></table>
+    <details class="adm-details"><summary>Last ${ai.recent.length} calls</summary>
+      <table class="adm-table"><thead><tr><th>When</th><th>Feature</th><th>Tokens in/out</th><th>Cost</th></tr></thead><tbody>
+        ${ai.recent.map((r) => `<tr><td class="muted">${esc(when(r.at))}</td><td>${esc(r.feature)}</td><td>${num(r.inputTokens)} / ${num(r.outputTokens)}</td><td>${usd(r.costUsd)}</td></tr>`).join("")}
+      </tbody></table></details>`;
+}
+
+function brainSection(b) {
+  if (!b.plays) return `<p class="muted">No brain games solved yet.</p>`;
+  return `<p class="muted adm-note">${num(b.plays)} solved. Only finished puzzles are recorded.</p>
+    <table class="adm-table"><thead><tr><th>Game</th><th>Solved</th><th>Avg time</th><th>Best</th><th>Last played</th></tr></thead><tbody>
+      ${b.games.map((g) => `<tr><td>${esc(g.label)}</td><td>${num(g.plays)}</td><td>${mins(g.avgSeconds)}</td><td>${mins(g.bestSeconds)}</td><td class="muted">${esc(ago(g.lastAt))}</td></tr>`).join("")}
+    </tbody></table>`;
 }
 
 async function renderUser(id) {
@@ -230,6 +306,16 @@ async function renderUser(id) {
         ${count("Exercises", d.counts.exercises)}${count("Sets logged", d.counts.sets)}${count("Foods logged", d.counts.foodsLogged)}
         ${count("Recipes", d.counts.recipes)}${count("Body logs", d.counts.bodyLogs)}${count("Folders", d.counts.folders)}
       </div>
+    </section>
+
+    <section class="adm-card">
+      <h2>AI cost</h2>
+      ${aiSection(d.ai)}
+    </section>
+
+    <section class="adm-card">
+      <h2>Brain games</h2>
+      ${brainSection(d.brain)}
     </section>
 
     <section class="adm-card">
@@ -355,7 +441,6 @@ function deviceName(ua) {
 /* ---------- waitlist ---------- */
 // Everyone who joined from the torchrep.com hero form, plus every beta tester applicant.
 
-let waitQuery = "";
 let waitTimer;
 const BETA_BADGE = {
   pending: () => badge("Beta: pending", "warnb"),
@@ -364,21 +449,31 @@ const BETA_BADGE = {
   declined: () => badge("Beta: declined", "bad"),
 };
 
+const wait = { q: "", beta: "", account: "", joined: "", sort: "newest" };
+const WAIT_FILTERS = [
+  ["Beta application", "beta", [ANY, ["none", "Never applied"], ["pending", "Pending"], ["approved", "Code sent"], ["joined", "Joined"], ["declined", "Declined"]]],
+  ["Account", "account", [ANY, ["yes", "Has an account"], ["no", "No account yet"]]],
+  ["Joined list", "joined", [ANY, ["7", "Past 7 days"], ["30", "Past 30 days"], ["90", "Past 90 days"]]],
+  ["Sort by", "sort", [["newest", "Newest"], ["oldest", "Oldest"], ["name", "Name"]]],
+];
+
 async function renderWaitlist() {
   main.innerHTML = `
     <h1 class="adm-h1">Waitlist</h1>
     <p class="muted">Everyone who joined the waitlist on torchrep.com. Beta tester applicants are added automatically.</p>
     <form class="adm-search" role="search" id="wait-form">
-      <input id="wq" type="search" placeholder="Search by name or email" aria-label="Search the waitlist" value="${esc(waitQuery)}" autocomplete="off">
+      <input id="wq" type="search" placeholder="Search by name or email" aria-label="Search the waitlist" value="${esc(wait.q)}" autocomplete="off">
     </form>
+    <div class="adm-filterbar" id="wait-filters"></div>
     <p class="muted adm-count" id="wait-count"></p>
     <div class="adm-list" id="wait-list"><p class="muted">Loading…</p></div>`;
   const q = $("#wq");
   q.oninput = () => {
     clearTimeout(waitTimer);
-    waitTimer = setTimeout(() => ((waitQuery = q.value.trim()), loadWaitlist()), 250);
+    waitTimer = setTimeout(() => ((wait.q = q.value.trim()), loadWaitlist()), 250);
   };
-  $("#wait-form").onsubmit = (e) => (e.preventDefault(), (waitQuery = q.value.trim()), loadWaitlist());
+  $("#wait-form").onsubmit = (e) => (e.preventDefault(), (wait.q = q.value.trim()), loadWaitlist());
+  filterBar($("#wait-filters"), WAIT_FILTERS, wait, loadWaitlist);
   loadWaitlist();
 }
 
@@ -386,20 +481,21 @@ async function loadWaitlist() {
   const box = $("#wait-list");
   if (!box) return;
   try {
-    const { people, total } = await api(`admin/waitlist?q=${encodeURIComponent(waitQuery)}`);
-    const testers = people.filter((p) => p.beta).length;
-    $("#wait-count").textContent = waitQuery
-      ? `${people.length} ${people.length === 1 ? "match" : "matches"}`
-      : `${total} on the waitlist${total > 200 ? ", newest 200 shown" : ""} · ${testers} applied to test`;
+    const params = new URLSearchParams(Object.entries(wait).filter(([, v]) => v !== ""));
+    const { people, total, matches } = await api(`admin/waitlist?${params}`);
+    const filtered = ["q", "beta", "account", "joined"].some((k) => wait[k]);
+    $("#wait-count").textContent = filtered
+      ? `${matches} of ${total} match${matches > 200 ? ", first 200 shown" : ""}`
+      : `${total} on the waitlist${total > 200 ? ", first 200 shown" : ""}`;
     box.innerHTML = people.length ? people.map((p) => `
       <div class="adm-row">
         <span class="adm-row-main">
-          <strong>${esc(p.firstName)} ${esc(p.lastName)}</strong> ${p.beta ? BETA_BADGE[p.beta]() : ""}
+          <strong>${esc(p.firstName)} ${esc(p.lastName)}</strong> ${p.beta ? BETA_BADGE[p.beta]() : ""}${p.accountId ? badge("Has account", "ok") : ""}
           <span class="muted">${esc(p.email)}${p.accountId ? ` · <a href="#/user/${esc(p.accountId)}">account</a>` : ""}${p.beta ? ` · <a href="#/beta">application</a>` : ""}</span>
         </span>
         <span class="adm-row-side muted">Joined ${esc(ago(p.joinedAt))}</span>
       </div>`).join("")
-      : `<p class="muted">${waitQuery ? "No one matches." : "No one on the waitlist yet."}</p>`;
+      : `<p class="muted">${filtered ? "No one matches." : "No one on the waitlist yet."}</p>`;
   } catch (ex) {
     box.innerHTML = `<p class="error">${esc(ex.message)}</p>`;
   }
@@ -412,13 +508,33 @@ let betaFilter = "pending";
 const DEVICE = { iphone: "iPhone", android: "Android" };
 const TRAINS = { new: "Just getting started", some: "Trains 1–2× a week", regular: "Trains 3–4× a week", daily: "Trains 5+× a week" };
 
+const bsearch = { q: "", device: "", training: "", code: "", sort: "newest" };
+let betaTimer;
+const BETA_FILTERS = [
+  ["Phone", "device", [ANY, ["iphone", "iPhone"], ["android", "Android"]]],
+  ["Training", "training", [ANY, ["new", "Just getting started"], ["some", "1–2× a week"], ["regular", "3–4× a week"], ["daily", "5+× a week"]]],
+  ["Code", "code", [ANY, ["unused", "Sent, not used yet"], ["used", "Used to sign up"]]],
+  ["Sort by", "sort", [["newest", "Newest"], ["oldest", "Oldest"], ["name", "Name"]]],
+];
+
 async function renderBeta() {
   main.innerHTML = `
     <h1 class="adm-h1">Beta testers</h1>
     <p class="muted">Applications from the torchrep.com footer form. Approving one emails them a one-time code to enter when they sign up.
       To make an existing account a tester, open the account and use Make beta tester.</p>
+    <form class="adm-search" role="search" id="beta-form">
+      <input id="bq" type="search" placeholder="Search by name, email or what they wrote" aria-label="Search applications" value="${esc(bsearch.q)}" autocomplete="off">
+    </form>
+    <div class="adm-filterbar" id="beta-selects"></div>
     <div class="adm-filters" id="beta-filters" role="tablist"></div>
     <div class="adm-list" id="beta-list"><p class="muted">Loading…</p></div>`;
+  const q = $("#bq");
+  q.oninput = () => {
+    clearTimeout(betaTimer);
+    betaTimer = setTimeout(() => ((bsearch.q = q.value.trim()), loadBeta()), 250);
+  };
+  $("#beta-form").onsubmit = (e) => (e.preventDefault(), (bsearch.q = q.value.trim()), loadBeta());
+  filterBar($("#beta-selects"), BETA_FILTERS, bsearch, loadBeta);
   await loadBeta();
 }
 
@@ -427,7 +543,8 @@ async function loadBeta() {
   if (!list) return;
   let d;
   try {
-    d = await api(`admin/beta?status=${betaFilter}`);
+    const params = new URLSearchParams({ status: betaFilter, ...Object.fromEntries(Object.entries(bsearch).filter(([, v]) => v !== "")) });
+    d = await api(`admin/beta?${params}`);
   } catch (ex) {
     list.innerHTML = `<p class="error">${esc(ex.message)}</p>`;
     return;
@@ -442,7 +559,7 @@ async function loadBeta() {
   };
 
   list.innerHTML = d.applications.length ? d.applications.map(betaCard).join("")
-    : `<p class="muted">${betaFilter === "pending" ? "No applications waiting. Nice." : "Nothing here yet."}</p>`;
+    : `<p class="muted">${Object.entries(bsearch).some(([k, v]) => v && k !== "sort") ? "No applications match." : betaFilter === "pending" ? "No applications waiting. Nice." : "Nothing here yet."}</p>`;
   list.onclick = (e) => {
     const b = e.target.closest("[data-beta]");
     if (!b) return;
@@ -510,6 +627,122 @@ const betaActions = {
   },
 };
 
+/* ---------- usage ---------- */
+// The whole app at a glance: who's active, what people use, which brain games, and what the AI costs.
+
+let usageDays = 30;
+
+// A small column chart from [{ day, <key> }]. Days with nothing show as an empty slot.
+function chart(series, key, { label, format = num } = {}) {
+  if (!series.length) return `<p class="muted adm-note">Nothing yet.</p>`;
+  const max = Math.max(...series.map((r) => r[key])) || 1;
+  return `<div class="adm-chart" role="img" aria-label="${esc(label || "")}">${series.map((r) =>
+    `<i style="height:${Math.max(4, (r[key] / max) * 100)}%" title="${esc(`${r.day}: ${format(r[key])}`)}"></i>`).join("")}</div>
+    <div class="adm-chart-axis muted"><span>${esc(series[0].day)}</span><span>peak ${format(max)}</span><span>${esc(series.at(-1).day)}</span></div>`;
+}
+
+const stat = (value, label, sub = "") => `<div><strong>${value}</strong><span>${label}</span>${sub ? `<small>${sub}</small>` : ""}</div>`;
+const userLink = (u) => (u.id ? `<a href="#/user/${esc(u.id)}">${esc(u.name)}</a>` : esc(u.name));
+
+async function renderUsage() {
+  main.innerHTML = `<h1 class="adm-h1">Usage</h1><div id="usage"><p class="muted">Loading…</p></div>`;
+  await loadUsage();
+}
+
+async function loadUsage() {
+  const host = $("#usage");
+  if (!host) return;
+  let d;
+  try {
+    d = await api(`admin/usage?days=${usageDays}`);
+  } catch (ex) {
+    host.innerHTML = `<p class="error">${esc(ex.message)}</p>`;
+    return;
+  }
+  const p = d.people, f = d.features, ai = d.ai, b = d.brain;
+  const pct = (n) => (p.total ? `${Math.round((n / p.total) * 100)}% of accounts` : "");
+  host.innerHTML = `
+    <div class="adm-filters" id="usage-days" role="tablist">${[7, 30, 90].map((n) =>
+      `<button type="button" role="tab" data-d="${n}" aria-selected="${n === usageDays}" class="${n === usageDays ? "active" : ""}">Last ${n} days</button>`).join("")}</div>
+
+    <section class="adm-card">
+      <h2>People</h2>
+      <div class="adm-counts adm-counts-big">
+        ${stat(num(p.total), "Accounts", `${num(p.new7)} new this week · ${num(p.new30)} this month`)}
+        ${stat(num(p.active1), "Active today", pct(p.active1))}
+        ${stat(num(p.active7), "Active this week", pct(p.active7))}
+        ${stat(num(p.active30), "Active this month", pct(p.active30))}
+        ${stat(num(p.beta), "Beta testers")}
+        ${stat(num(p.waitlist), "On the waitlist", `${num(p.pendingApplications)} applications waiting`)}
+      </div>
+      <h3 class="adm-sub">People logging something each day</h3>
+      ${chart(d.activeDaily, "n", { label: "Daily active people" })}
+      <h3 class="adm-sub">New accounts per day</h3>
+      ${chart(d.signupsDaily, "n", { label: "New accounts" })}
+    </section>
+
+    <section class="adm-card">
+      <h2>What people use · last ${d.days} days</h2>
+      <table class="adm-table"><thead><tr><th>Feature</th><th>People</th><th>Total</th></tr></thead><tbody>
+        <tr><td>Lifting and cardio</td><td>${num(f.lifters)}</td><td>${num(f.sets)} sets</td></tr>
+        <tr><td>Meals</td><td>${num(f.eaters)}</td><td>${num(f.foods)} foods logged</td></tr>
+        <tr><td>Water</td><td>${num(f.hydrators)}</td><td></td></tr>
+        <tr><td>Brain games</td><td>${num(f.thinkers)}</td><td>${num(f.puzzles)} solved</td></tr>
+        <tr><td>Training plans (AI)</td><td>${num(f.planners)}</td><td>${num(f.plans)} built</td></tr>
+        <tr><td>Label scans (AI)</td><td>${num(f.scanners)}</td><td>${num(f.scans)} scans</td></tr>
+        <tr><td>Squad</td><td></td><td>${num(f.friendships)} friendships made</td></tr>
+        <tr><td>Recipes</td><td></td><td>${num(f.recipes)} created</td></tr>
+      </tbody></table>
+      <h3 class="adm-sub">Sets logged per day</h3>
+      ${chart(d.setsDaily, "n", { label: "Sets per day" })}
+    </section>
+
+    <section class="adm-card">
+      <h2>Brain games · last ${d.days} days</h2>
+      ${b.plays ? `
+        <div class="adm-counts">${stat(num(b.plays), "Puzzles solved")}${stat(num(b.players), "People playing")}${stat(num(b.sudoku), "Sudoku")}${stat(num(b.memory), "Memory")}</div>
+        <table class="adm-table"><thead><tr><th>Game</th><th>Solved</th><th>Players</th><th>Avg time</th><th>Avg mistakes</th></tr></thead><tbody>
+          ${b.games.map((g) => `<tr><td>${esc(g.label)}</td><td>${num(g.plays)}</td><td>${num(g.players)}</td><td>${mins(g.avgSeconds)}</td><td>${g.avgMistakes}</td></tr>`).join("")}
+        </tbody></table>
+        <h3 class="adm-sub">Who plays the most</h3>
+        <table class="adm-table"><thead><tr><th>Person</th><th>Solved</th><th>Favorite</th></tr></thead><tbody>
+          ${b.topPlayers.map((u) => `<tr><td>${userLink(u)}</td><td>${num(u.plays)}</td><td class="muted">${esc(u.top || "")}</td></tr>`).join("")}
+        </tbody></table>
+        <h3 class="adm-sub">Puzzles solved per day</h3>
+        ${chart(b.daily, "n", { label: "Puzzles per day" })}
+        <p class="muted adm-note">Only finished puzzles are recorded, so a game someone started and left isn't counted.</p>`
+      : `<p class="muted">Nobody has solved a brain game in this period.</p>`}
+    </section>
+
+    <section class="adm-card">
+      <h2>AI cost</h2>
+      ${ai.trackingSince ? `
+        <div class="adm-counts adm-counts-big">
+          ${stat(usd(ai.costUsd), `Cost, last ${d.days} days`, `${num(ai.calls)} calls`)}
+          ${stat(usd(ai.costPerActiveUser), "Per active person", "this month's active accounts")}
+          ${stat(usd(ai.allTimeCostUsd), "All time", `${num(ai.allTimeCalls)} calls since ${esc(new Date(ai.trackingSince).toLocaleDateString())}`)}
+          ${stat(num(ai.inputTokens + ai.outputTokens), "Tokens", `${num(ai.inputTokens)} in · ${num(ai.outputTokens)} out`)}
+        </div>
+        <h3 class="adm-sub">By feature</h3>
+        <table class="adm-table"><thead><tr><th>Feature</th><th>Calls</th><th>Cost</th></tr></thead><tbody>
+          ${ai.byFeature.map((r) => `<tr><td>${esc(r.label)}</td><td>${num(r.calls)}</td><td>${usd(r.costUsd)}</td></tr>`).join("")}
+        </tbody></table>
+        <h3 class="adm-sub">Who costs the most</h3>
+        <table class="adm-table"><thead><tr><th>Person</th><th>Calls</th><th>Cost</th></tr></thead><tbody>
+          ${ai.topUsers.map((u) => `<tr><td>${userLink(u)}</td><td>${num(u.calls)}</td><td>${usd(u.costUsd)}</td></tr>`).join("")}
+        </tbody></table>
+        <h3 class="adm-sub">Cost per day</h3>
+        ${chart(ai.daily, "costUsd", { label: "AI cost per day", format: usd })}
+        ${ai.unpricedModels.length ? `<p class="adm-warn">No price on file for ${esc(ai.unpricedModels.join(", "))}, so it's counted at the highest rate. Add it to src/usage.js.</p>` : ""}
+        <p class="muted adm-note">Worked out from the tokens each call used, at the prices in src/usage.js. Calls before ${esc(new Date(ai.trackingSince).toLocaleDateString())} weren't recorded.</p>`
+      : `<p class="muted">No AI calls have been recorded yet. Every training plan, routine review and label scan from now on is.</p>`}
+    </section>`;
+  $("#usage-days").onclick = (e) => {
+    const bt = e.target.closest("[data-d]");
+    if (bt) (usageDays = Number(bt.dataset.d)), loadUsage();
+  };
+}
+
 /* ---------- audit log ---------- */
 
 function eventsTable(events, withTarget) {
@@ -538,8 +771,9 @@ async function renderAudit() {
 function route() {
   const [, view, id] = location.hash.split("/");
   for (const a of document.querySelectorAll(".adm-tabs a")) {
-    a.classList.toggle("active", a.dataset.tab === (["audit", "beta", "waitlist"].includes(view) ? view : "users"));
+    a.classList.toggle("active", a.dataset.tab === (["audit", "beta", "waitlist", "usage"].includes(view) ? view : "users"));
   }
+  if (view === "usage") return renderUsage();
   if (view === "waitlist") return renderWaitlist();
   if (view === "beta") return renderBeta();
   if (view === "user" && id) return renderUser(id);

@@ -80,15 +80,30 @@ const application = (r) => ({
 });
 
 // GET /api/admin/beta?status=pending|approved|declined|all
+// GET /api/admin/beta?status=&q=&device=&training=&code=&sort=
+//   status pending | approved | declined | all     q  name, email or what they wrote
+//   device iphone | android    training new | some | regular | daily
+//   code   unused | used (approved ones that haven't / have signed up)    sort  newest | oldest | name
 async function listApplications(env, url) {
   const status = url.searchParams.get("status") || "pending";
-  const where = ["pending", "approved", "declined"].includes(status) ? "WHERE b.status = ?1" : "WHERE ?1 = ?1";
+  const q = (url.searchParams.get("q") || "").trim().toLowerCase().slice(0, 100);
+  const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const device = ["iphone", "android"].includes(url.searchParams.get("device")) ? url.searchParams.get("device") : "";
+  const training = ["new", "some", "regular", "daily"].includes(url.searchParams.get("training")) ? url.searchParams.get("training") : "";
+  const code = ["unused", "used"].includes(url.searchParams.get("code")) ? url.searchParams.get("code") : "";
+  const sort = ["newest", "oldest", "name"].includes(url.searchParams.get("sort")) ? url.searchParams.get("sort") : "newest";
+  const conds = [["pending", "approved", "declined"].includes(status) ? "b.status = ?1" : "?1 = ?1"];
+  conds.push("(?2 = '' OR lower(b.email) LIKE ?3 ESCAPE '\\' OR lower(b.first_name || ' ' || b.last_name) LIKE ?3 ESCAPE '\\' OR lower(b.note) LIKE ?3 ESCAPE '\\')");
+  if (device) conds.push(`b.device = '${device}'`);
+  if (training) conds.push(`b.training = '${training}'`);
+  if (code) conds.push(code === "used" ? "b.status = 'approved' AND b.redeemed_at IS NOT NULL" : "b.status = 'approved' AND b.redeemed_at IS NULL");
+  const order = { newest: "b.created_at DESC", oldest: "b.created_at ASC", name: "lower(b.first_name || ' ' || b.last_name)" }[sort];
   const [{ results }, { results: counts }] = await Promise.all([
     env.DB.prepare(
       `SELECT b.*, u.public_id AS account_id FROM beta_testers b LEFT JOIN users u ON u.email = b.email
-       ${where} ORDER BY b.created_at DESC LIMIT 200`,
+       WHERE ${conds.join(" AND ")} ORDER BY ${order} LIMIT 200`,
     )
-      .bind(status)
+      .bind(status, q, like)
       .all(),
     env.DB.prepare("SELECT status, COUNT(*) AS n FROM beta_testers GROUP BY status").all(),
   ]);

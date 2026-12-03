@@ -9,6 +9,7 @@ import { collectUserData, exportResponse, deleteUserData } from "./account.js";
 import { audit } from "./security.js";
 import { queueEmail } from "./jobs.js";
 import { handleBetaAdmin, setAccountBeta } from "./beta.js";
+import { enrichUsers, userUsage, usageOverview } from "./admin-usage.js";
 
 const summary = (u, sessions) => ({
   id: u.public_id,
@@ -25,22 +26,62 @@ const summary = (u, sessions) => ({
   activeSessions: sessions,
 });
 
+const PAGE = 50;
+const likeOf = (q) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+const pick = (url, name, allowed) => (allowed.includes(url.searchParams.get(name)) ? url.searchParams.get(name) : "");
+
+// GET /api/admin/users?q=&status=&role=&beta=&active=&joined=&sort=&page=
+//   status  active | suspended        role   admin | user       beta  yes | no
+//   active  1 | 7 | 30 (days)         idle   30 | 90 (no activity for that long, or never)
+//   joined  7 | 30 | 90 (days)        ai     yes | no (has used the AI features)
+//   sort    newest | oldest | active | name | cost | sets | brain
 async function searchUsers(env, url) {
   const q = (url.searchParams.get("q") || "").trim().toLowerCase().slice(0, 100);
-  const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const status = pick(url, "status", ["active", "suspended"]);
+  const role = pick(url, "role", ["admin", "user"]);
+  const beta = pick(url, "beta", ["yes", "no"]);
+  const active = Number(pick(url, "active", ["1", "7", "30"])) || 0;
+  const idle = Number(pick(url, "idle", ["30", "90"])) || 0;
+  const joined = Number(pick(url, "joined", ["7", "30", "90"])) || 0;
+  const ai = pick(url, "ai", ["yes", "no"]);
+  const sort = pick(url, "sort", ["newest", "oldest", "active", "name", "cost", "sets", "brain"]) || "newest";
+  const page = Math.max(0, Math.floor(Number(url.searchParams.get("page")) || 0));
   const now = Date.now();
+
+  // Filters in SQL; the per-account numbers and the sort that needs them in code (a few thousand rows at most).
+  const where = ["(?1 = '' OR lower(u.email) LIKE ?2 ESCAPE '\\' OR lower(u.first_name || ' ' || u.last_name) LIKE ?2 ESCAPE '\\' OR u.public_id = ?1)"];
+  if (status) where.push(`u.status = '${status}'`);
+  if (role) where.push(role === "admin" ? "u.role = 'admin'" : "u.role != 'admin'");
+  if (beta) where.push(beta === "yes" ? "u.beta_since IS NOT NULL" : "u.beta_since IS NULL");
+  if (active) where.push(`u.last_active_at >= ${now - active * 864e5}`);
+  if (idle) where.push(`(u.last_active_at IS NULL OR u.last_active_at < ${now - idle * 864e5})`);
+  if (joined) where.push(`u.created_at >= datetime('now','-${joined} days')`);
+  if (ai) where.push(`${ai === "yes" ? "" : "NOT "}EXISTS (SELECT 1 FROM ai_usage a WHERE a.user_id = u.id)`);
+
   const [{ results }, total] = await Promise.all([
     env.DB.prepare(
-      `SELECT u.*, (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?1 AND s.impersonator_id IS NULL) AS n
-       FROM users u
-       WHERE ?2 = '' OR lower(u.email) LIKE ?3 ESCAPE '\\' OR lower(u.first_name || ' ' || u.last_name) LIKE ?3 ESCAPE '\\' OR u.public_id = ?2
-       ORDER BY u.id DESC LIMIT 50`,
-    )
-      .bind(now, q, like)
-      .all(),
+      `SELECT u.*, (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > ?3 AND s.impersonator_id IS NULL) AS n
+       FROM users u WHERE ${where.join(" AND ")} ORDER BY u.id DESC LIMIT 3000`,
+    ).bind(q, likeOf(q), now).all(),
     env.DB.prepare("SELECT COUNT(*) AS n FROM users").first(),
   ]);
-  return json({ users: results.map((u) => summary(u, u.n)), total: total.n });
+  const numbers = await enrichUsers(env, results.map((u) => u.id));
+  const rows = results.map((u) => ({ ...summary(u, u.n), ...numbers.get(u.id), _id: u.id }));
+  const by = {
+    newest: (a, b) => b._id - a._id,
+    oldest: (a, b) => a._id - b._id,
+    active: (a, b) => (b.lastActiveAt || "").localeCompare(a.lastActiveAt || ""),
+    name: (a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`),
+    cost: (a, b) => b.aiCostUsd - a.aiCostUsd || b._id - a._id,
+    sets: (a, b) => b.sets - a.sets || b._id - a._id,
+    brain: (a, b) => b.brain - a.brain || b._id - a._id,
+  }[sort];
+  rows.sort(by);
+  const shown = rows.slice(page * PAGE, (page + 1) * PAGE).map(({ _id, ...r }) => r);
+  return json({
+    users: shown, total: total.n, matches: rows.length, page, pageSize: PAGE,
+    aiCostUsd: Math.round(rows.reduce((s, r) => s + r.aiCostUsd, 0) * 10000) / 10000, // across everyone who matched
+  });
 }
 
 async function userDetail(env, request, admin, target) {
@@ -71,9 +112,12 @@ async function userDetail(env, request, admin, target) {
   ])).map((r) => r.results);
 
   await audit(env, request, { actor: admin, action: "admin.view_user", target: target.public_id });
+  const usage = await userUsage(env, target.id);
   return json({
     user: summary(target, sessions.filter((s) => !s.view_as).length),
     counts: counts[0],
+    ai: usage.ai,
+    brain: usage.brain,
     sessions: sessions.map((s) => ({
       signedInAt: msToIso(s.created_at),
       lastSeenAt: msToIso(s.last_seen_at),
@@ -94,23 +138,39 @@ const eventRow = (e) => ({
   details: JSON.parse(e.details || "{}"),
 });
 
-// GET /api/admin/waitlist?q= : waitlist signups, newest first, with any beta application and account.
+// GET /api/admin/waitlist?q=&beta=&account=&joined=&sort=
+//   beta     none | pending | approved | joined | declined   (their beta tester application)
+//   account  yes | no                                         (whether they've made an account)
+//   joined   7 | 30 | 90 (days)    sort  newest | oldest | name
 async function waitlist(env, url) {
   const q = (url.searchParams.get("q") || "").trim().toLowerCase().slice(0, 100);
-  const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  const [{ results }, total] = await Promise.all([
+  const beta = pick(url, "beta", ["none", "pending", "approved", "joined", "declined"]);
+  const account = pick(url, "account", ["yes", "no"]);
+  const joined = Number(pick(url, "joined", ["7", "30", "90"])) || 0;
+  const sort = pick(url, "sort", ["newest", "oldest", "name"]) || "newest";
+  const where = ["(?1 = '' OR lower(w.email) LIKE ?2 ESCAPE '\\' OR lower(w.first_name || ' ' || w.last_name) LIKE ?2 ESCAPE '\\')"];
+  if (beta === "none") where.push("b.id IS NULL");
+  else if (beta === "joined") where.push("b.id IS NOT NULL AND b.redeemed_at IS NOT NULL");
+  else if (beta === "approved") where.push("b.status = 'approved' AND b.redeemed_at IS NULL");
+  else if (beta) where.push(`b.status = '${beta}'`);
+  if (account) where.push(account === "yes" ? "u.id IS NOT NULL" : "u.id IS NULL");
+  if (joined) where.push(`w.created_at >= ${Date.now() - joined * 864e5}`);
+  const order = { newest: "w.created_at DESC", oldest: "w.created_at ASC", name: "lower(w.first_name || ' ' || w.last_name)" }[sort];
+  const [{ results }, total, matches] = await Promise.all([
     env.DB.prepare(
       `SELECT w.*, b.id AS beta_id, b.status AS beta_status, b.redeemed_at AS beta_redeemed, u.public_id AS account_id
        FROM waitlist w LEFT JOIN beta_testers b ON b.email = w.email LEFT JOIN users u ON u.email = w.email
-       WHERE ?1 = '' OR lower(w.email) LIKE ?2 ESCAPE '\\' OR lower(w.first_name || ' ' || w.last_name) LIKE ?2 ESCAPE '\\'
-       ORDER BY w.created_at DESC LIMIT 200`,
-    )
-      .bind(q, like)
-      .all(),
+       WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT 200`,
+    ).bind(q, likeOf(q)).all(),
     env.DB.prepare("SELECT COUNT(*) AS n FROM waitlist").first(),
+    env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM waitlist w LEFT JOIN beta_testers b ON b.email = w.email LEFT JOIN users u ON u.email = w.email
+       WHERE ${where.join(" AND ")}`,
+    ).bind(q, likeOf(q)).first(),
   ]);
   return json({
     total: total.n,
+    matches: matches.n,
     people: results.map((w) => ({
       firstName: w.first_name,
       lastName: w.last_name,
@@ -143,6 +203,7 @@ export async function handleAdmin(request, env, url, ctx, admin) {
 
   if (resource === "users" && !pid && method === "GET") return searchUsers(env, url);
   if (resource === "audit" && !pid && method === "GET") return auditLog(env, url);
+  if (resource === "usage" && !pid && method === "GET") return usageOverview(env, url);
   if (resource === "waitlist" && !pid && method === "GET") return waitlist(env, url);
   if (resource === "beta") return handleBetaAdmin(request, env, url, ctx, admin, pid, action);
   if (resource !== "users" || !pid || !UUID_RE.test(pid)) return json({ error: "Not found." }, 404);

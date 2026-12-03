@@ -114,6 +114,7 @@ export async function deleteUserData(env, userId) {
     d("DELETE FROM puzzle_solves WHERE user_id = ?"),
     d("DELETE FROM user_goals WHERE user_id = ?"),
     d("DELETE FROM label_scans WHERE user_id = ?"),
+    d("UPDATE ai_usage SET user_id = NULL WHERE user_id = ?"), // the cost stays in the totals, the person doesn't
     d("DELETE FROM custom_food_scans WHERE user_id = ?"),
     d("DELETE FROM custom_food_reports WHERE user_id = ?"),
     d("DELETE FROM password_resets WHERE user_id = ?"),
