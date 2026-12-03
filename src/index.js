@@ -1163,10 +1163,20 @@ async function workoutHistory(env, user, onlyDay) {
       if (topLb != null && (prev == null || topLb > prev)) best.set(e.id, topLb);
       return { id: e.id, name: e.name, kind: e.kind, sets: e.rows.length, pr, best: setRow(top) };
     });
-    const times = rows.map((r) => r.logged_at).filter(Boolean).sort();
-    const span = times.length >= 2 ? Math.round((Date.parse(times.at(-1)) - Date.parse(times[0])) / 60000) : null;
-    out.push({ day, sets: rows.length, exercises, prs, start: times[0] || null, end: times.at(-1) || null,
-      minutes: span == null ? null : Math.max(1, span + 2) }); // plus a couple of minutes for the last set
+    // How long it ran: from the first set to the last, plus a couple of minutes for a last set of
+    // lifting. Cardio starts its time before it was logged, so a single cardio entry has a length
+    // too. (Same as workoutSpan in public/history.js.)
+    let start = Infinity, end = -Infinity, lastCardio = false;
+    for (const r of rows) {
+      const t = r.logged_at ? Date.parse(r.logged_at) : NaN;
+      if (!Number.isFinite(t)) continue;
+      start = Math.min(start, t - (r.duration_sec || 0) * 1000);
+      if (t >= end) { end = t; lastCardio = r.duration_sec != null; }
+    }
+    const timed = Number.isFinite(end);
+    const stamp = (ms) => new Date(ms).toISOString().slice(0, 19); // back to wall-clock, as stored
+    out.push({ day, sets: rows.length, exercises, prs, start: timed ? stamp(start) : null, end: timed ? stamp(end) : null,
+      minutes: timed ? Math.max(1, Math.round((end - start) / 60000) + (lastCardio ? 0 : 2)) : null });
   }
   out.reverse();
   return onlyDay ? { workout: out.find((w) => w.day === onlyDay) || null } : { workouts: out.slice(0, 400) };

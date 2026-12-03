@@ -30,7 +30,11 @@ const MOMENTS = {
   "spark/longest": ["spark", "exhausted", ["That was SO long... I need a nap.", "My legs are noodles. Worth it.", "Longest one yet! Drink some water, okay?"]],
   "spark/session": ["spark", "competitive", ["Race you tomorrow!", "Nice! Same time tomorrow?", "Bet I can go longer next time!"]],
   "blaze/level": ["blaze", "impressed", ["You're a {title} now. Keep climbing.", "Level up! I knew you had it.", "Another level. Don't let it go to your head."]],
+  // Every quest done: the flame with the most quests that day takes the bow (see leadFlame in game.js).
   "torch/quests": ["torch", "excited", ["ALL QUESTS DONE! Legendary!", "Quest board cleared, bro!", "That's a perfect day!"]],
+  "sizzle/quests": ["sizzle", "delighted", ["Every quest done. Chef's kiss!", "The whole board, cleared. Delicious!", "Perfect day, and it's all cooked up."]],
+  "ember/quests": ["ember", "triumphant", ["All quests complete. Elegantly done.", "A flawless day, by my calculations.", "Quest board cleared. Statistically impressive."]],
+  "spark/quests": ["spark", "excited", ["ALL DONE! Can we do it again tomorrow?!", "Quest board cleared! I'm so hyped!", "A perfect day! Race you to tomorrow!"]],
   "sizzle/water": ["sizzle", "delighted", ["Hydration goal: crushed!", "Look at you, all juicy and hydrated!", "Water goal done. Chef's kiss!"]],
   "blaze/plan": ["blaze", "confident", ["Your plan is locked in. Let's work.", "New plan. Same fire.", "I made this one just for you."]],
   "blaze/return": ["blaze", "embarrassed", ["I definitely wasn't waiting for you.", "Missed you. Don't make it weird.", "Welcome back. Ready when you are."]],
@@ -286,12 +290,19 @@ function setWin(sets, { day, weight, unit, reps }) {
   }
   // Against the same set last time.
   const lastDay = prior.filter((s) => s.day < day).reduce((m, s) => (s.day > m ? s.day : m), "");
-  if (!lastDay) return null;
   const n = sets.filter((s) => s.day === day && s.durationSec == null).length; // this is set n + 1 today
-  const then = prior.filter((s) => s.day === lastDay)[n];
-  if (!then) return null;
-  const thenLb = toLb(then.weight, then.unit);
-  const thenReps = winReps(then);
+  const then = lastDay ? prior.filter((s) => s.day === lastDay)[n] : null;
+  const thenLb = then ? toLb(then.weight, then.unit) : 0;
+  const thenReps = then ? winReps(then) : 0;
+  if (!then) {
+    // Nothing to compare with from last time: holding the same weight and reps as the set
+    // before it today is worth a nod too.
+    const prev = prior.filter((s) => s.day === day).reduce((m, s) => (!m || s.id > m.id ? s : m), null);
+    if (prev && Math.abs(lb - toLb(prev.weight, prev.unit)) < 0.01 && reps === winReps(prev)) {
+      return { kind: "match", short: "Steady", text: `${reps} × ${nice(w)} again on set ${n + 1}`, sub: "" };
+    }
+    return null;
+  }
   if (lb > thenLb + 0.01) {
     const plus = then.unit === unit ? `+${Number((w - then.weight).toFixed(2))} ${unit}` : "Heavier";
     return { kind: "heavier", short: plus, text: `${plus} on set ${n + 1} vs last time`, sub: `Last time: ${thenReps} × ${fmtW(then.weight, then.unit)}` };
@@ -315,9 +326,9 @@ const TORCH_WINS = {
   e1rm: ["Strongest you've ever been, on paper!", "That 1RM just went up. Respect.", "Your strength's climbing. I see it!"],
   heavier: ["More weight than last time. Love it!", "Heavier! That's how we grow.", "You added weight. Torch approves."],
   more: ["Extra reps! Every one counts.", "Beat last time. That's progress!", "More reps, more gains. Keep it up!"],
-  match: ["Matched last time. Solid!", "Same as last time. Next time, one more.", "Holding steady. Now let's beat it."],
+  match: ["Matched it. That's consistency!", "Strong as last time. Solid work!", "Locked in. Every steady set adds up.", "Holding the line. I'm proud of you!"],
 };
-const TORCH_FACE = { "rep-pr": "torch-excited", e1rm: "torch-excited", heavier: "torch-excited", more: "torch-excited", match: "torch-confused" };
+const TORCH_FACE = { "rep-pr": "torch-excited", e1rm: "torch-excited", heavier: "torch-excited", more: "torch-excited", match: "torch-excited" };
 
 function showSetWin(win, set, exerciseId) {
   setWins.set(set.id, win);
@@ -347,7 +358,7 @@ function showSetWin(win, set, exerciseId) {
 // The win on the rest screen, for a few minutes after the set.
 function lastWinHtml(exerciseId) {
   const w = lastWins.get(exerciseId);
-  if (!w || Date.now() - w.at > 6 * 60000 || w.win.kind === "match") return "";
+  if (!w || Date.now() - w.at > 6 * 60000) return "";
   return `<p class="rest-win ${w.win.kind}"><img src="/squad/torch-excited.webp" width="22" height="22" alt="Torch:"> ${esc(w.win.text)}</p>`;
 }
 

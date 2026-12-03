@@ -656,12 +656,13 @@ async function loadProgress() {
     thisMonth,
     weekKpis: [kpi(`${streak}<span class="pf-fire">${ico("fire")}</span>`, "Day streak"), kpi(thisWeek, "Days this week"), kpi(thisMonth, "This month")].join(""),
     kpis: [kpi(streak, "Streak", KPI_ICONS.flame), kpi(days.length, "Days trained", KPI_ICONS.dumbbell), kpi(thisMonth, "This month", KPI_ICONS.calendar), kpi(data.exerciseCount, "Exercises", KPI_ICONS.flex)].join(""),
-    activity: `
+    recent: `
       <h2 class="section">Recent activity</h2>
       ${active.length
         ? `<section class="pf-card pf-list">${active.slice(0, 5).map(activityRow).join("")}</section>`
-        : emptyHero("Log a set to start tracking your progress.", "blaze-confident")}
-      <h2 class="section">Brain breaks</h2>
+        : emptyHero("Log a set to start tracking your progress.", "blaze-confident")}`,
+    brain: `
+      <h2 class="section">Brain games</h2>
       <section class="pf-card pf-brain">
         <span class="pf-brain-icon">${BRAIN_ICON}</span>
         <div class="pf-brain-stats">
@@ -953,6 +954,16 @@ function unassignedHtml(data) {
 // (the plan and daily calorie and macro targets).
 const PROGRESS_SECTIONS = ["trophies", "workouts", "body", "nutrition"];
 
+// Under the streak row on Workouts: Body focus, Workout history and Brain games, one at a time.
+const WORKOUT_SUBS = [["focus", "Body focus"], ["history", "Workout history"], ["brain", "Brain games"]];
+let workoutSub = (() => {
+  try { const v = localStorage.getItem("progressSub"); return WORKOUT_SUBS.some(([id]) => id === v) ? v : "focus"; } catch { return "focus"; }
+})();
+function workoutSubTabs() {
+  return `<div class="pg-tabs sub" role="tablist" aria-label="Workout progress">${WORKOUT_SUBS.map(([id, label]) =>
+    `<button role="tab" data-act="pg-sub" data-sub="${id}" aria-selected="${id === workoutSub}" class="${id === workoutSub ? "active" : ""}">${label}</button>`).join("")}</div>`;
+}
+
 function progressTabs(section) {
   const tab = (id, label) => `<button role="tab" aria-selected="${id === section}" class="${id === section ? "active" : ""}" data-go="#/progress${id === "trophies" ? "" : `/${id}`}">${label}</button>`;
   return `<div class="pg-tabs four" role="tablist" aria-label="Progress sections">${tab("trophies", "Trophies")}${tab("workouts", "Workouts")}${tab("body", "Body")}${tab("nutrition", "Nutrition")}</div>`;
@@ -970,9 +981,10 @@ async function renderProgress() {
          <button class="sq-card" data-go="#/squad"><span class="sq-card-art">${idleSprite("spark", { small: true })}${idleSprite("torch", { small: true })}</span>
            <span><b>Your squad</b><small>Add friends with a code, see their workouts and medals</small></span><span class="item-chev">${CHEVRON}</span></button>`
       : `<div class="pf-kpis pf-kpis-card" id="pf-kpis">${`<span class="skel pf-kpi-skel"></span>`.repeat(4)}</div>
-         <div id="pf-history">${historyShellHtml()}</div>
-         <section class="pf-card" id="pf-focus">${focusShellHtml()}</section>
-         <div id="pf-activity"></div>`}`;
+         ${workoutSubTabs()}
+         <div data-sub-panel="focus"${workoutSub === "focus" ? "" : " hidden"}><section class="pf-card" id="pf-focus">${focusShellHtml()}</section></div>
+         <div data-sub-panel="history"${workoutSub === "history" ? "" : " hidden"}><div id="pf-history">${historyShellHtml()}</div><div id="pf-recent"></div></div>
+         <div data-sub-panel="brain"${workoutSub === "brain" ? "" : " hidden"}><div id="pf-brain"></div></div>`}`;
   if (section === "body" || section === "nutrition") return loadBody();
   if (section === "trophies") {
     return void loadTrophies().then(() => {
@@ -983,8 +995,9 @@ async function renderProgress() {
   const [progress] = await Promise.all([loadProgress(), loadFocus()]);
   if (current?.view !== "progress" || current.section !== "workouts" || !$("#pf-kpis")) return; // navigated away while loading
   $("#pf-kpis").innerHTML = progress.kpis;
-  $("#pf-activity").innerHTML = progress.activity;
-  animateIn($("#pf-activity"));
+  $("#pf-recent").innerHTML = progress.recent;
+  $("#pf-brain").innerHTML = progress.brain;
+  animateIn($(`[data-sub-panel="${workoutSub}"]`));
 }
 
 // The Torch Squad's settings: how chatty the characters are, Sizzle's meal reminder, Blaze's weekly goal.
@@ -2272,6 +2285,7 @@ const actions = {
     await api(`exercises/${x.id}`, { method: "DELETE" });
     exercises = exercises.filter((e) => e.id !== x.id);
     archived = archived.filter((e) => e.id !== x.id);
+    sessionForget(x.id);
     location.hash = x.folderId != null ? `#/folder/${x.folderId}` : "#/workouts";
   },
   "pick-day"(d) {
@@ -2331,6 +2345,19 @@ const actions = {
     detail.exercise.split = !detail.exercise.split;
     saveExercise(); // persist the unilateral setting on the exercise
     drawExercise();
+  },
+  "pg-sub"(d) {
+    if (!WORKOUT_SUBS.some(([id]) => id === d.sub)) return;
+    workoutSub = d.sub;
+    try { localStorage.setItem("progressSub", workoutSub); } catch { /* storage blocked */ }
+    for (const b of document.querySelectorAll(".pg-tabs.sub button")) {
+      const on = b.dataset.sub === workoutSub;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on);
+    }
+    for (const p of document.querySelectorAll("[data-sub-panel]")) p.hidden = p.dataset.subPanel !== workoutSub;
+    const shown = $(`[data-sub-panel="${workoutSub}"]`);
+    if (shown) animateIn(shown);
   },
   "focus-days"(d) {
     focusDays = Number(d.days);
@@ -2408,6 +2435,7 @@ async function setArchived(x, on) {
   exercises = exercises.filter((e) => e.id !== x.id);
   archived = archived.filter((e) => e.id !== x.id);
   (on ? archived : exercises).push({ ...x, archived: on ? 1 : 0 });
+  if (on) sessionForget(x.id); // mid-workout: the guided workout carries on without it
   if (!on) exercises.sort((a, b) => a.name.localeCompare(b.name)); // back in a sensible spot until the next load
 }
 
@@ -2424,6 +2452,7 @@ async function deleteExerciseRow(id, btn) {
   await api(`exercises/${id}`, { method: "DELETE" });
   exercises = exercises.filter((e) => e.id !== id);
   archived = archived.filter((e) => e.id !== id);
+  sessionForget(id);
   if (row) await collapseOut(row);
   toast(`Deleted ${x.name}`);
   route();
@@ -2611,11 +2640,9 @@ async function onDragEnd() {
   }
 }
 
+// Redraw the page they're on (Workouts, a folder, Home…) after a drag or a reload, never another one.
 function rerenderCurrent() {
-  flip(app, ".item", () => {
-    if (current?.view === "folder") renderFolder(current.id);
-    else renderHome();
-  });
+  flip(app, ".item", () => renderView(current || { view: "" }));
 }
 
 async function reload() {
@@ -2724,9 +2751,21 @@ function drawSudokuScores() {
 }
 
 // The session clock, plus the lifetime totals with the time not yet banked.
+// The big clock: in a guided workout's rest, the countdown; otherwise, the rest so far since the
+// last set (if one was logged in the last half hour); otherwise, how long this brain break has run.
 function drawSudokuTimer() {
   const now = Date.now();
-  $("#sudoku-timer").textContent = fmtClock(now - sudokuSessionAt);
+  const r = typeof session !== "undefined" ? session?.rest : null;
+  const sinceSet = lastSetAt && now - lastSetAt < 30 * 60000 ? now - lastSetAt : 0;
+  const [clock, label, mode] = r
+    ? r.up ? ["Go!", "Rest's up", "rest up"] : [fmtClock(restLeft() * 1000), "Rest left", "rest"]
+    : sinceSet ? [fmtClock(sinceSet), "Resting since your last set", "rest"]
+    : [fmtClock(now - sudokuSessionAt), "This brain break", ""];
+  const t = $("#sudoku-timer");
+  t.textContent = clock;
+  t.className = `sudoku-timer ${mode}`;
+  t.setAttribute("aria-label", label);
+  $("#sudoku-timer-k").textContent = label;
   const total = sudokuStats.timeMs + (sudokuOpenedAt ? now - sudokuOpenedAt : 0);
   const solved = sudokuStats.completed;
   $("#sudoku-total").textContent = `${fmtDuration(total)} solving in all · ${solved} puzzle${solved === 1 ? "" : "s"} solved`;
@@ -2835,7 +2874,7 @@ function openSudoku({ rest = false } = {}) {
   drawSudokuScores();
   drawSudokuTimer();
   clearInterval(sudokuTick);
-  sudokuTick = setInterval(drawSudokuTimer, 1000);
+  sudokuTick = setInterval(drawSudokuTimer, 500); // half a second, so a rest countdown stays crisp
   drawSudokuRest();
   $("#sudoku").showModal();
   // Which game: what they told Ember (sudoku, memory), or the one they played last.
@@ -2877,7 +2916,7 @@ document.addEventListener("click", (e) => {
 // The rest countdown inside the puzzle (session.js ticks it).
 function drawSudokuRest() {
   let bar = $("#sudoku-rest");
-  if (!sudokuForRest || !session?.rest) return bar && bar.remove();
+  if (!session?.rest || (!sudokuForRest && !session.rest.up)) return bar && bar.remove();
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "sudoku-rest";
@@ -2890,13 +2929,15 @@ function drawSudokuRest() {
   bar.classList.toggle("up", !!r.up);
   bar.style.setProperty("--p", r.up ? 1 : restLeft() / r.total);
   bar.innerHTML = r.up
-    ? `<span class="sr-txt"><b>Rest's up!</b> ${esc(what)} is waiting</span><button type="button" class="sr-go" data-act="sudoku-back">Back to it ›</button>`
+    ? `<span class="sr-txt"><b>Rest's up!</b> ${esc(what)} is waiting</span><span class="sr-btns"><button type="button" class="sr-more" data-act="sudoku-more">+30s</button><button type="button" class="sr-go" data-act="sudoku-back">Back to it ›</button></span>`
     : `<span class="sr-track"><i></i></span><span class="sr-txt"><b>${fmtRest(restLeft())}</b> rest left · ${esc(what)}</span>`;
 }
 let sudokuRestUp = false;
+let sudokuLift = false; // set when "Back to it" closes the game
 function sudokuRestTick() {
-  if (!$("#sudoku")?.open || !sudokuForRest) return;
-  const up = !!session?.rest?.up;
+  if (!$("#sudoku")?.open || !session?.rest) return;
+  const up = !!session.rest.up;
+  if (!sudokuForRest && !up) return;
   if (up && !sudokuRestUp) $("#sudoku").classList.add("rest-up-flash"); // a flash when it's time
   sudokuRestUp = up;
   drawSudokuRest();
@@ -3000,7 +3041,7 @@ function drawSudokuPad() {
 function sudokuStatus(msg) {
   const el = $("#sudoku-status");
   if (!el) return;
-  if (msg) { el.textContent = msg; return; }
+  if (msg) { el.innerHTML = msg; return; } // callers pass plain text without markup
   const left = [...sudoku.entries].filter((d) => d === "0").length;
   el.textContent = left ? `${left} square${left === 1 ? "" : "s"} left` : "Checking…";
 }
@@ -3149,11 +3190,26 @@ $("#sudoku").addEventListener("close", () => {
   memClose();
   $("#sudoku").classList.remove("rest-up-flash");
   // Back from a brain break mid-workout: the rest screen, with the clock where it is.
-  if (sudokuForRest && session?.rest) showRest();
+  const lift = sudokuLift; // "Back to it": straight to the set, no rest screen in between
+  sudokuLift = false;
+  if (lift && session?.rest) goToItem(session.rest.id, { fromRest: true });
+  else if (session?.rest) showRest(); // a guided workout's rest still going (or just ran out): back to its countdown, however the game was opened
   sudokuForRest = sudokuRestUp = false;
   drawSudokuRest();
 });
-$("#sudoku").addEventListener("click", (e) => { if (e.target.closest('[data-act="sudoku-back"]')) $("#sudoku").close(); });
+$("#sudoku").addEventListener("click", (e) => {
+  if (e.target.closest('[data-act="sudoku-back"]')) {
+    sudokuLift = !!session?.rest?.up;
+    $("#sudoku").close();
+  }
+  else if (e.target.closest('[data-act="sudoku-more"]')) {
+    // Not ready to lift yet: 30 more seconds, and the "rest's up" flash goes away.
+    bumpRest(30);
+    sudokuRestUp = false;
+    $("#sudoku").classList.remove("rest-up-flash");
+    drawSudokuRest();
+  }
+});
 $("#sudoku-close").addEventListener("click", () => $("#sudoku").close());
 $("#sudoku-new").addEventListener("click", async () => {
   if (!(await askConfirm({ title: "Start a new puzzle?", message: "Your current progress will be lost.", confirmLabel: "New puzzle" }))) return;
@@ -4711,6 +4767,7 @@ function onExerciseQuery() {
 async function postExercise(fields) {
   const { exercise } = await api("exercises", { body: { ...fields, folderId: exlFolderId } });
   exercises.push(exercise);
+  sessionNewExercise?.(exercise); // added from a guided workout's list: it joins the workout
   return exercise;
 }
 
@@ -4718,6 +4775,7 @@ async function postExercise(fields) {
 async function addExercise(fields) {
   try {
     const exercise = await postExercise(fields);
+    sessionNewExerciseOpened?.(exercise.id);
     $("#exguide").close();
     $("#exlookup").close();
     location.hash = `#/exercise/${exercise.id}`;
@@ -4744,6 +4802,7 @@ async function quickAddExercise(c, btn) {
     if (added) {
       await api(`exercises/${added}`, { method: "DELETE" }); // made a moment ago in this sheet, so nothing's logged on it
       exercises = exercises.filter((x) => x.id !== added);
+      sessionNewExerciseUndone?.(added);
       exlJustAdded.delete(c.slug);
       mark(false);
       toast(`Removed ${c.name}`);
@@ -5023,6 +5082,7 @@ $("#exlookup").addEventListener("close", () => {
   clearTimeout(exlTimer);
   exlSeq++;
   if (exlAddedHere && location.hash === exlHash) route(); // show what was quick-added
+  sessionAddClosed?.(); // opened from a guided workout's list: back to it
 });
 $("#exl-q").addEventListener("input", onExerciseQuery);
 $("#exl-create").addEventListener("click", createTypedExercise);
@@ -5048,6 +5108,7 @@ $("#exl-form").addEventListener("submit", (e) => {
   const own = exercises.find((x) => sameName(x.name, q));
   const match = exlCatalog.find((c) => sameName(c.name, q));
   if (own) {
+    sessionPickExisting?.(own);
     $("#exlookup").close();
     location.hash = `#/exercise/${own.id}`;
   } else if (match) addExercise(catalogFields(match));
@@ -5061,6 +5122,7 @@ $("#exl-results").addEventListener("click", (e) => {
     exlWhy = "";
     drawExerciseLookup();
   } else if (b.dataset.exl === "open") {
+    sessionPickExisting?.(exercises.find((x) => x.id === Number(b.dataset.id)));
     $("#exlookup").close();
     location.hash = `#/exercise/${b.dataset.id}`;
   } else {

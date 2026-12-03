@@ -14,6 +14,7 @@ async function loadGame() {
     const next = await api(`game?day=${localKey(new Date())}`);
     const prev = game;
     game = next;
+    noteQuestOrder(next);
     $("#tabbar").classList.toggle("quests-due", next.today.done < next.today.quests.length); // the flame glows until they're done
     celebrateGame(prev, next);
   } catch {
@@ -36,17 +37,27 @@ const GAME_PATHS = /^(exercises\/\d+\/sets|sets\/|meals|water|puzzles|coach\/pla
 
 /* ---------- celebrations ---------- */
 
+// A level earned mid-workout waits: it shows once the guided workout is over and its "Workout
+// done!" screen is closed. Let's go just closes it, back to whatever screen they were on.
+let levelUpWaiting = null; // { from, g }
+const levelUpHeld = () => !!(session || sessFinishing);
+
 function celebrateGame(prev, g) {
   if (g.level > g.levelSeen) {
     // A first visit to the game starts at level 1 with nothing to celebrate; anything above is earned.
-    if (g.levelSeen > 0) celebrateLevelUp(g.levelSeen, g);
-    api("game/seen", { body: { level: g.level } }).catch(() => {});
-    g.levelSeen = g.level;
+    if (g.levelSeen > 0 && levelUpHeld()) {
+      // Not marked seen yet, so a reload mid-workout doesn't lose it: the workout's end asks again.
+      levelUpWaiting = { from: Math.min(levelUpWaiting?.from ?? g.levelSeen, g.levelSeen), g };
+    } else {
+      if (g.levelSeen > 0) celebrateLevelUp(g.levelSeen, g);
+      api("game/seen", { body: { level: g.level } }).catch(() => {});
+      g.levelSeen = g.level;
+    }
   }
   const t = g.today;
   const before = prev?.today?.day === t.day ? prev.today.done : null;
   if (before != null && before < t.quests.length && t.done === t.quests.length) {
-    squadBig({ moment: "torch/quests", title: "Daily quests done!", value: "+50 XP" });
+    squadBig({ moment: `${leadFlame(t.quests, t.day)}/quests`, title: "Daily quests done!", value: "+50 XP" });
   }
 }
 
@@ -56,6 +67,17 @@ function celebrateGame(prev, g) {
 // bursts around the screen and the XP bar filling for the next level. Tap Let's go to carry on.
 
 const SQUAD_CHEERS = ["torch", "spark", "blaze", "ember", "sizzle"];
+// After a guided workout: the level-up it held back, if any.
+function releaseLevelUp() {
+  const w = levelUpWaiting;
+  if (!w || levelUpHeld()) return;
+  levelUpWaiting = null;
+  const g = game && game.level >= w.g.level ? game : w.g;
+  celebrateLevelUp(w.from, g);
+  api("game/seen", { body: { level: g.level } }).catch(() => {});
+  g.levelSeen = g.level;
+}
+
 function celebrateLevelUp(from, g) {
   const motion = motionOK();
   const newRank = Math.floor((from - 1) / 10) !== Math.floor((g.level - 1) / 10);
@@ -148,6 +170,42 @@ async function renderQuests() {
   drawQuests();
 }
 
+// The order today's quests got finished in, kept on this device so the last one finished can be
+// told apart later (the server only knows what's done, not when). Quests already done the first time
+// today's state is seen (before this device was watching) have no known time, so they aren't ordered;
+// un-doing one drops it, and finishing it again puts it last.
+const QUEST_ORDER_KEY = "torchrep-quest-order";
+function questRecord(day) {
+  try {
+    const rec = JSON.parse(localStorage.getItem(QUEST_ORDER_KEY) || "null");
+    if (rec?.day === day) return rec;
+  } catch { /* none */ }
+  return null;
+}
+const questOrder = (day) => questRecord(day)?.ids || [];
+function noteQuestOrder(g) {
+  const t = g?.today;
+  if (!t) return;
+  const doneNow = t.quests.filter((q) => q.done).map((q) => q.id);
+  const rec = questRecord(t.day) || { day: t.day, ids: [], base: doneNow };
+  rec.base = rec.base.filter((id) => doneNow.includes(id));
+  rec.ids = rec.ids.filter((id) => doneNow.includes(id));
+  for (const id of doneNow) if (!rec.base.includes(id) && !rec.ids.includes(id)) rec.ids.push(id);
+  try { localStorage.setItem(QUEST_ORDER_KEY, JSON.stringify(rec)); } catch { /* storage blocked */ }
+}
+
+// Who gets the spotlight when every quest is done: the flame with the most of the day's quests
+// (Sizzle with 2 of the 3 means Sizzle). When each has one, the flame whose quest was finished last.
+function leadFlame(quests, day) {
+  const count = {};
+  for (const q of quests) count[q.who] = (count[q.who] || 0) + 1;
+  const most = Math.max(0, ...Object.values(count));
+  const order = questOrder(day);
+  const contenders = quests.filter((q) => count[q.who] === most);
+  const lead = contenders.reduce((best, q) => (order.indexOf(q.id) > order.indexOf(best.id) ? q : best), contenders[0])?.who;
+  return ["torch", "sizzle", "ember", "spark"].includes(lead) ? lead : "torch";
+}
+
 function drawQuests() {
   const g = game;
   if (!g) {
@@ -156,7 +214,7 @@ function drawQuests() {
   }
   const t = g.today;
   const all = t.done === t.quests.length;
-  const host = all ? "torch" : t.quests.find((q) => !q.done)?.who || "torch";
+  const host = all ? leadFlame(t.quests, t.day) : t.quests.find((q) => !q.done)?.who || "torch";
   app.innerHTML = `
     <section class="quest-hero">
       <div class="quest-art">${idleSprite(host)}</div>

@@ -115,7 +115,7 @@ function shareCaption() {
   if (s.kind === "level") return `Just hit Level ${s.game?.level} (${s.game?.title}) on TorchRep! 🔥 #TorchRep #fitness #levelup`;
   if (s.kind === "code") return `Join my squad on TorchRep! My friend code is ${s.code} 🔥 Tap to add me: ${inviteLink(s.code)}`;
   const sum = shareSummary(s);
-  return `${sum.title}: ${sum.rows.length} exercises, ${sum.sets} sets${sum.prs ? `, ${sum.prs} PR${sum.prs === 1 ? "" : "s"}` : ""}${s.streak > 1 ? `, ${s.streak}-day streak` : ""} 💪 #TorchRep #workout #gymtok`;
+  return `${sum.title}: ${sum.rows.length} exercises, ${sum.sets} sets${sum.minutes ? `, ${fmtLength(sum.minutes)}` : ""}${sum.prs ? `, ${sum.prs} PR${sum.prs === 1 ? "" : "s"}` : ""}${s.streak > 1 ? `, ${s.streak}-day streak` : ""} 💪 #TorchRep #workout #gymtok`;
 }
 
 /* ---------- what goes on the workout card ---------- */
@@ -149,6 +149,7 @@ function shareSummary(s) {
     rows,
     sets: s.sets.length,
     prs: rows.filter((r) => r.pr).length,
+    minutes: workoutSpan(s.sets)?.minutes ?? null,
     art: allCardio ? "/squad/spark-excited.webp" : "/squad/torch-excited.webp",
   };
 }
@@ -301,6 +302,7 @@ async function paintWorkout(ctx, W, H, s, logo) {
     `${sum.rows.length} exercise${sum.rows.length === 1 ? "" : "s"}`,
     `${sum.sets} set${sum.sets === 1 ? "" : "s"}`,
     ...(sum.prs ? [`${sum.prs} PR${sum.prs === 1 ? "" : "s"}`] : []),
+    ...(sum.minutes ? [[{ icon: "stopwatch" }, fmtLength(sum.minutes)]] : []),
     ...(s.streak > 1 ? [[{ icon: "fire" }, `${s.streak}-day streak`]] : []),
   ];
   ctx.font = `800 32px ${CARD_FONT}`;

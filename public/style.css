@@ -484,6 +484,9 @@ dialog h3 { margin:0 0 12px; }
 .sudoku-head { display:flex; align-items:center; justify-content:space-between; margin-bottom:4px; }
 .sudoku-head h3 { margin:0; }
 .sudoku-timer { text-align:center; font-size:clamp(44px, 14vw, 64px); font-weight:800; line-height:1.1; font-variant-numeric:tabular-nums; color:var(--accent); }
+.sudoku-timer.rest { color:var(--ember); }
+.sudoku-timer.up { color:var(--sizzle); }
+.sudoku-timer-k { margin:0 0 6px; text-align:center; font-size:12.5px; font-weight:700; color:var(--muted); }
 .sudoku-scores { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:12px 0 14px; }
 .sudoku-scores > div { display:grid; justify-items:center; gap:2px; background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:8px 4px; }
 .sudoku-scores strong { font-size:22px; font-variant-numeric:tabular-nums; }
@@ -2075,16 +2078,16 @@ body > .card .logo { margin-bottom:22px; }
 .rest-custom-err { flex-basis:100%; margin:0; min-height:0; text-align:center; font-size:12px; font-weight:700; color:var(--danger, #e5484d); }
 .rest-custom-err:empty { display:none; }
 .rest-sub.small { font-size:12px; }
-.rest-pill { position:fixed; z-index:60; left:50%; translate:-50% 0; bottom:calc(env(safe-area-inset-bottom) + 76px); display:flex; align-items:center; gap:10px;
-  padding:8px 14px 8px 8px; border-radius:999px; border:2px solid var(--torch); background:var(--card); color:var(--text); cursor:pointer;
-  box-shadow:0 4px 0 var(--torch-edge), 0 12px 30px rgba(0,0,0,.3); animation:rise 260ms var(--ease) backwards; max-width:calc(100% - 24px); }
+.rest-pill { position:fixed; z-index:60; left:50%; translate:-50% 0; bottom:calc(env(safe-area-inset-bottom) + 76px); display:flex; align-items:center; gap:8px;
+  padding:5px 12px 5px 6px; border-radius:999px; border:2px solid var(--blaze); background:var(--card); color:var(--text); cursor:pointer;
+  box-shadow:0 3px 0 var(--blaze-edge), 0 10px 24px rgba(0,0,0,.3); animation:rise 260ms var(--ease) backwards; max-width:calc(100% - 24px); }
 .rest-pill[hidden] { display:none; }
-.rp-ring { --p:1; flex:none; width:30px; height:30px; border-radius:50%; background:conic-gradient(var(--torch) calc(var(--p) * 360deg), var(--line) 0); transition:--p 400ms linear;
-  -webkit-mask:radial-gradient(circle, transparent 9px, #000 10px); mask:radial-gradient(circle, transparent 9px, #000 10px); }
-.rest-pill b { font-size:17px; font-weight:900; font-variant-numeric:tabular-nums; }
-.rp-what { font-size:13px; font-weight:700; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.rp-open { font-size:18px; color:var(--muted); }
-.rest-pill.up { border-color:var(--sizzle); box-shadow:0 4px 0 var(--sizzle-edge), 0 12px 30px rgba(0,0,0,.3); animation:rest-pulse 1.2s ease-in-out infinite; }
+.rp-ring { --p:1; flex:none; width:24px; height:24px; border-radius:50%; background:conic-gradient(var(--blaze) calc(var(--p) * 360deg), var(--line) 0); transition:--p 400ms linear;
+  -webkit-mask:radial-gradient(circle, transparent 7px, #000 8px); mask:radial-gradient(circle, transparent 7px, #000 8px); }
+.rest-pill b { font-size:15px; font-weight:900; font-variant-numeric:tabular-nums; }
+.rp-what { font-size:12px; font-weight:700; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.rp-open { font-size:16px; color:var(--muted); }
+.rest-pill.up { border-color:var(--sizzle); box-shadow:0 3px 0 var(--sizzle-edge), 0 10px 24px rgba(0,0,0,.3); animation:rest-pulse 1.2s ease-in-out infinite; }
 .rest-pill.up .rp-ring { background:var(--sizzle); }
 .rest-pill.up b { color:var(--sizzle); }
 body:has(#tabbar[hidden]) .rest-pill { bottom:calc(env(safe-area-inset-bottom) + 16px); }
@@ -2141,7 +2144,7 @@ body:has(#tabbar[hidden]) .rest-pill { bottom:calc(env(safe-area-inset-bottom) +
   animation:win-in 520ms var(--ease-spring) both; }
 .win-pop.rep-pr, .win-pop.e1rm { background:linear-gradient(120deg, var(--torch), var(--go) 55%, var(--blaze)); }
 .win-pop.heavier { background:linear-gradient(120deg, var(--sizzle), var(--ember)); }
-.win-pop.match { background:linear-gradient(120deg, #6b6276, #4a4152); }
+.win-pop.match { background:linear-gradient(120deg, var(--torch), var(--ember)); }
 .win-pop.out { animation:win-out 420ms var(--ease) forwards; }
 .win-pop b { display:block; font-size:16px; font-weight:900; line-height:1.25; }
 .win-pop small { display:block; font-size:12.5px; font-weight:700; opacity:.9; }
@@ -2839,6 +2842,17 @@ a.fin-ex { color:var(--text); text-decoration:none; }
 label.terms-check { display:flex; align-items:flex-start; gap:10px; font-size:13px; font-weight:500; color:var(--muted); line-height:1.4; }
 label.terms-check input { width:20px; min-height:20px; height:20px; flex:none; margin:1px 0 0; padding:0; accent-color:var(--ember); }
 label.terms-check a { color:inherit; text-decoration:underline; }
+.rest-return { font-weight:800; color:var(--blaze-ink, var(--blaze)); }
+.rest-actions .rest-adj.solo { order:1; flex:1 1 100%; height:40px; }
+.rest-adj.solo { grid-template-columns:1fr; }
+.rest-adj.solo button { color:var(--sizzle); }
+.sudoku-rest .sr-btns { display:flex; gap:8px; align-items:center; }
+.sudoku-rest .sr-more { padding:6px 12px; border-radius:999px; border:2px solid var(--line); background:var(--card); color:var(--text); font-weight:800; cursor:pointer; }
+.sudoku-rest.up { flex-wrap:wrap; }
+.sudoku-rest.up .sr-txt { flex:1 1 100%; }
+.sudoku-rest.up .sr-btns { flex:1 1 100%; }
+.sudoku-rest.up .sr-btns button { flex:1; white-space:nowrap; }
+.sess-more-k { margin-top:6px; }
 
 /* TorchRep's own icons, where emoji used to be: they take the size of the text around them */
 .ico { display:inline-block; width:1em; height:1em; vertical-align:-.18em; object-fit:contain; flex:none; }
@@ -2848,4 +2862,8 @@ label.terms-check a { color:inherit; text-decoration:underline; }
 .meal-icon .ico { width:1.1em; height:1.1em; }
 .fin-wins li > span:first-child .ico, .sq-item-main .ico { vertical-align:-.2em; }
 .bb-tabs .ico { width:18px; height:18px; }
+
+/* Workouts: the sub-tabs under the streak row sit in the page, not stuck to the top like the main ones */
+.pg-tabs.sub { position:static; margin:4px 0 16px; }
+.pg-tabs.sub button { font-size:clamp(12px, 3.4vw, 14px); }
 .hist-search .ico { width:20px; height:20px; vertical-align:middle; }

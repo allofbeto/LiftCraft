@@ -33,6 +33,23 @@ const clock12 = (stamp) => {
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 };
 const fmtLength = (min) => (min == null ? "" : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min`);
+// How long a workout ran, from its sets: first set to last, plus a couple of minutes for a last set
+// of lifting; cardio counts from when it started (its time, before it was logged). Null when no set
+// has a time. The server works it out the same way for summaries (workoutHistory in src/index.js).
+function workoutSpan(sets) {
+  let start = Infinity, end = -Infinity, lastCardio = false;
+  for (const x of sets) {
+    const t = x.loggedAt ? Date.parse(x.loggedAt) : NaN;
+    if (!Number.isFinite(t)) continue;
+    start = Math.min(start, t - (x.durationSec || 0) * 1000);
+    if (t >= end) { end = t; lastCardio = x.durationSec != null; }
+  }
+  if (!Number.isFinite(end)) return null;
+  const pad = (n) => String(n).padStart(2, "0");
+  const stamp = (ms) => { const d = new Date(ms); return `${localKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+  return { minutes: Math.max(1, Math.round((end - start) / 60000) + (lastCardio ? 0 : 2)), start: stamp(start), end: stamp(end) };
+}
+
 // "41 min · 7:40 – 8:21 AM"
 function lengthLine(w) {
   if (w.minutes == null) return "";
