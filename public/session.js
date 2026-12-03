@@ -19,6 +19,10 @@ try { lastSetAt = Number(localStorage.getItem(LAST_SET_KEY)) || 0; } catch { /* 
 const sessToday = () => localKey(new Date());
 const fmtRest = (sec) => (sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`);
 const sessReps = (i) => (i.repsLow ? (i.repsLow === i.repsHigh ? `${i.repsLow}` : `${i.repsLow}–${i.repsHigh}`) : "");
+// What a set of this one asks for: "8–12" reps, or "30s" for a hold. Empty when nothing says.
+const sessIsHold = (i) => measureOf(exercises.find((x) => x.id === i.id)) === "hold";
+const sessAmount = (i) => (sessIsHold(i) ? (i.repsLow || i.holdSec ? `${holdTarget(i)}s` : "") : sessReps(i));
+const sessDose = (i) => (sessAmount(i) ? `${sessAmount(i)} ${sessIsHold(i) ? "hold" : "reps"}` : "");
 
 function saveSession() {
   try {
@@ -85,7 +89,7 @@ function startPlanSession() {
   if (!day) return;
   const items = day.exercises.map((e) => {
     const x = exercises.find((y) => y.id === e.exerciseId);
-    return x && { id: x.id, name: x.name, kind: x.kind, sets: x.kind === "cardio" ? 1 : e.sets, repsLow: e.repsLow, repsHigh: e.repsHigh, restSec: e.restSec || 90 };
+    return x && { id: x.id, name: x.name, kind: x.kind, sets: x.kind === "cardio" ? 1 : e.sets, repsLow: e.repsLow, repsHigh: e.repsHigh, holdSec: e.holdSec, restSec: e.restSec || 90 };
   }).filter(Boolean);
   startSession(day.name, items, { folderId: day.folderId ?? null });
 }
@@ -97,7 +101,7 @@ function startFolderSession(folderId, restSec = 0) {
   const day = folderPlanDay(folderId);
   const plan = day ? day.exercises.map((e) => ({ e, x: exercises.find((y) => y.id === e.exerciseId) })).filter((p) => p.x) : [];
   const items = [
-    ...plan.map(({ e, x }) => ({ id: x.id, name: x.name, kind: x.kind, sets: e.sets, repsLow: e.repsLow, repsHigh: e.repsHigh, restSec: e.restSec })),
+    ...plan.map(({ e, x }) => ({ id: x.id, name: x.name, kind: x.kind, sets: e.sets, repsLow: e.repsLow, repsHigh: e.repsHigh, holdSec: e.holdSec, restSec: e.restSec })),
     ...exercises.filter((x) => x.folderId === folderId && !plan.some((p) => p.x.id === x.id)).map((x) => ({
       id: x.id, name: x.name, kind: x.kind, sets: x.kind === "cardio" ? 1 : 3, repsLow: 0, repsHigh: 0, restSec: x.kind === "cardio" ? 0 : restSec,
     })),
@@ -151,7 +155,7 @@ function sessionBarHtml(x) {
   const allSets = done >= item.sets;
   const now = item.kind === "cardio"
     ? allSets ? "Done" : "Log it when you're finished"
-    : allSets ? `All ${item.sets} sets done` : `Set ${done + 1} of ${item.sets}${sessReps(item) ? ` · ${sessReps(item)} reps` : ""}`;
+    : allSets ? `All ${item.sets} sets done` : `Set ${done + 1} of ${item.sets}${sessDose(item) ? ` · ${sessDose(item)}` : ""}`;
   return `<section class="sess-bar" id="sess-bar">
     <div class="sess-top">
       <span class="sess-title">${esc(session.title)}</span>
@@ -283,7 +287,7 @@ function drawRest() {
     body = `
       <p class="rest-k">${r.up ? "Time for" : "Next up"}</p>
       <h2>${item.kind === "cardio" ? "Round" : "Set"} ${r.setNo} of ${item.sets}</h2>
-      <p class="rest-sub">${esc(item.name)}${sessReps(item) ? ` · ${sessReps(item)} reps` : ""}${lastSet ? `<br>Last set: ${esc(setText(lastSet))}` : ""}</p>
+      <p class="rest-sub">${esc(item.name)}${sessDose(item) ? ` · ${sessDose(item)}` : ""}${lastSet ? `<br>Last set: ${esc(setText(lastSet))}` : ""}</p>
       ${lastWinHtml(item.id)}
       <button type="button" class="rest-pick-link" data-sess="rest-pick" data-id="${item.id}">${CLOCK_GLYPH} ${fmtRest(itemRest(item))} between sets · Change</button>
       <div class="rest-actions">
@@ -300,7 +304,7 @@ function drawRest() {
       <p class="rest-k">${back ? "Come back to it?" : "Up next"}</p>
       <div class="rest-next">
         <span class="rest-next-art">${item.kind === "cardio" ? cardioArt(cardioIcon(item.name, exercises.find((x) => x.id === item.id)?.icon), 56) : DUMBBELL_ICON}</span>
-        <span><b>${esc(item.name)}</b><small>${item.kind === "cardio" ? "Cardio" : `${item.sets} sets${sessReps(item) ? ` × ${sessReps(item)}` : ""}${item.restSec ? ` · ${fmtRest(itemRest(item))} rest` : ""}`}</small></span>
+        <span><b>${esc(item.name)}</b><small>${item.kind === "cardio" ? "Cardio" : `${item.sets} sets${sessAmount(item) ? ` × ${sessAmount(item)}` : ""}${item.restSec ? ` · ${fmtRest(itemRest(item))} rest` : ""}`}</small></span>
       </div>
       ${back ? `<p class="rest-sub">You put this one off earlier.</p>` : ""}
       <div class="rest-actions">
@@ -447,7 +451,7 @@ function showSessList() {
       <div class="sess-list">${sessShown().map((i, n) => `
         <button type="button" class="sess-row ${i.state}${i.id === session.at ? " cur" : ""}" data-sess="go" data-id="${i.id}">
           <span class="sess-n">${mark[i.state] || n + 1}</span>
-          <span class="sess-row-main"><b>${esc(i.name)}</b><small>${i.state === "later" ? "Later" : i.state === "skipped" ? "Skipped" : i.kind === "cardio" ? "Cardio" : `${i.sets} sets${sessReps(i) ? ` × ${sessReps(i)}` : ""}`}</small></span>
+          <span class="sess-row-main"><b>${esc(i.name)}</b><small>${i.state === "later" ? "Later" : i.state === "skipped" ? "Skipped" : i.kind === "cardio" ? "Cardio" : `${i.sets} sets${sessAmount(i) ? ` × ${sessAmount(i)}` : ""}`}</small></span>
         </button>`).join("")}</div>
       ${more.length ? `<p class="rest-k sess-more-k">More from ${esc(folder?.name || "this folder")}</p>
       <div class="sess-list">${more.map((x) => `
@@ -502,7 +506,11 @@ function finishHtml(s, sets, mins, did, span) {
   for (const x of sets) (byEx.get(x.exerciseId) || byEx.set(x.exerciseId, []).get(x.exerciseId)).push(x);
   const lb = (x) => (x.unit === "kg" ? x.weight * LB_PER_KG : x.weight || 0);
   const bestOf = (list) => list.reduce((b, x) => {
-    if (x.durationSec != null) return !b || x.durationSec > b.durationSec ? x : b; // cardio: the longest
+    if (x.style === "assisted") { // the least help, then the most reps
+      const reps = (s) => s.reps ?? Math.min(s.repsLeft ?? 0, s.repsRight ?? 0);
+      return !b || b.style !== "assisted" || lb(x) < lb(b) || (lb(x) === lb(b) && reps(x) > reps(b)) ? x : b;
+    }
+    if (x.durationSec != null) return !b || x.durationSec > b.durationSec ? x : b; // cardio or a hold: the longest
     const r = x.reps ?? Math.min(x.repsLeft ?? 0, x.repsRight ?? 0);
     const br = b ? b.reps ?? Math.min(b.repsLeft ?? 0, b.repsRight ?? 0) : -1;
     return !b || lb(x) > lb(b) || (lb(x) === lb(b) && r > br) ? x : b;

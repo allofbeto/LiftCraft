@@ -70,7 +70,7 @@ async function squadFeed(env, user, ids) {
     env.DB.prepare(`SELECT id, public_id, first_name, last_name, avatar_at FROM users WHERE id IN (${marks(ids.length)})`).bind(...ids),
     env.DB.prepare(`SELECT * FROM feed WHERE user_id IN (${marks(ids.length)}) AND created_at > ? ORDER BY created_at DESC LIMIT 80`).bind(...ids, since),
     env.DB.prepare(
-      `SELECT user_id, day, COUNT(*) AS sets, COUNT(DISTINCT exercise_id) AS exercises, SUM(COALESCE(duration_sec, 0)) AS sec, MAX(created_at) AS at
+      `SELECT user_id, day, COUNT(*) AS sets, COUNT(DISTINCT exercise_id) AS exercises, SUM(CASE WHEN style = 'hold' THEN 0 ELSE COALESCE(duration_sec, 0) END) AS sec, MAX(created_at) AS at
        FROM sets WHERE user_id IN (${marks(ids.length)}) AND day >= ? GROUP BY user_id, day ORDER BY day DESC LIMIT 120`,
     ).bind(...ids, sinceDay),
   ]);

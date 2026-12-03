@@ -58,7 +58,7 @@ async function loadLog(env, userId) {
   const q = (sql) => env.DB.prepare(sql).bind(userId);
   const [sets, meals, water, puzzles, goals, plans, user] = await env.DB.batch([
     q(`SELECT s.day, s.exercise_id AS ex, s.weight, s.unit, COALESCE(s.reps, MIN(s.reps_left, s.reps_right)) AS reps,
-              s.duration_sec AS sec, x.kind FROM sets s JOIN exercises x ON x.id = s.exercise_id
+              s.duration_sec AS sec, s.style, x.kind FROM sets s JOIN exercises x ON x.id = s.exercise_id
        WHERE s.user_id = ? ORDER BY s.day, s.id`),
     q("SELECT day, COUNT(DISTINCT meal) AS slots, SUM(protein) AS protein FROM meal_items WHERE user_id = ? GROUP BY day"),
     q("SELECT day, glasses FROM water_logs WHERE user_id = ?"),
@@ -97,7 +97,7 @@ function dayFacts(log) {
     f.exercises.add(s.ex);
     if (s.kind === "cardio") f.cardioSec += s.sec || 0;
     else f.sets++;
-    if (s.weight != null && s.kind !== "cardio") {
+    if (s.weight != null && s.kind !== "cardio" && !s.style) {
       const lb = s.unit === "kg" ? s.weight * LB_PER_KG : s.weight;
       f.dayBest.set(s.ex, Math.max(f.dayBest.get(s.ex) ?? 0, lb));
     }

@@ -695,11 +695,15 @@ function coachNextDay(plan) {
 }
 
 const fmtReps = (e) => (e.repsLow === e.repsHigh ? `${e.repsLow}` : `${e.repsLow}–${e.repsHigh}`);
+// A hold's target in seconds: the plan's own, else by experience.
+const holdTarget = (e) => e.holdSec || { new: 20, seasoned: 45 }[activePlan()?.answers?.experience] || 30;
 // "3 × 8–12 · 1:30 rest", or "Cardio" (with its target) for a cardio exercise in the plan.
 function planDose(e, { rest = " rest" } = {}) {
   const x = exercises.find((y) => y.id === e.exerciseId);
   if (x?.kind === "cardio") return targetText(x) ? `Cardio · ${targetText(x)}` : "Cardio";
-  return `${e.sets} × ${fmtReps(e)}${e.restSec ? ` · ${fmtRest(e.restSec)}${rest}` : ""}`;
+  // A draft plan's new exercises aren't in the library yet, so their name says what they are.
+  const hold = (x ? measureOf(x) : guessMeasure(e.name)) === "hold";
+  return `${e.sets} × ${hold ? `${holdTarget(e)}s hold` : fmtReps(e)}${e.restSec ? ` · ${fmtRest(e.restSec)}${rest}` : ""}`;
 }
 
 // Each training day's color, in week order: the squad's colors.
@@ -853,14 +857,18 @@ function coachTargetHtml(x, sets) {
   if (!days.length) return "";
   const day = days.find((d) => d.weekday === wd) || days[0];
   const e = day.exercises.find((y) => y.exerciseId === x.id);
-  const t = coachNextWeight(sets, e);
-  const weight = t
-    ? t.up ? `Try <b>${fmtNumber(t.weight)} ${t.unit}</b>: you earned +${t.step}` : `Stay at <b>${fmtNumber(t.weight)} ${t.unit}</b> and beat your reps`
-    : `Pick a weight you could do about ${e.repsHigh + 2} times`;
+  const measure = measureOf(x);
+  const t = measure === "weight" || measure === "reps" ? coachNextWeight(sets, e) : null;
+  const help = measure === "assisted" ? sets.findLast((s) => s.style === "assisted") : null;
+  const weight = measure === "hold" ? "beat your longest"
+    : measure === "assisted" ? (help?.weight ? `Last help: <b>${fmtNumber(help.weight)} ${help.unit}</b>. Try a little less` : "Pick enough help for clean reps")
+    : t
+      ? t.up ? `Try <b>${fmtNumber(t.weight)} ${t.unit}</b>: you earned +${t.step}` : `Stay at <b>${fmtNumber(t.weight)} ${t.unit}</b> and beat your reps`
+      : measure === "reps" ? "beat your reps" : `Pick a weight you could do about ${e.repsHigh + 2} times`;
   return `<div class="coach-strip">
     <img src="${SQUAD_FACE.blaze}" width="36" height="36" alt="">
     <div><span class="coach-strip-k">Plan · ${esc(day.name)}</span>
-      <span class="coach-strip-v"><b>${e.sets} × ${fmtReps(e)}</b> · ${weight}</span>
+      <span class="coach-strip-v"><b>${e.sets} × ${measure === "hold" ? `${holdTarget(e)}s` : fmtReps(e)}</b> · ${weight}</span>
       ${e.tip ? `<small>${esc(e.tip)}</small>` : ""}</div>
   </div>`;
 }
@@ -869,7 +877,7 @@ function coachTargetHtml(x, sets) {
 // the smallest jump. Looks at the last day logged before today.
 function coachNextWeight(sets, e) {
   const today = localKey(new Date());
-  const before = sets.filter((s) => s.day < today && s.weight != null && s.durationSec == null);
+  const before = sets.filter((s) => s.day < today && s.weight != null && !s.style && s.durationSec == null);
   if (!before.length) return null;
   const last = before.reduce((m, s) => (s.day > m ? s.day : m), "");
   const day = before.filter((s) => s.day === last);
@@ -983,7 +991,7 @@ function renderDiy(edit) {
     diy = { edit, goal, days: {}, error: "" };
     for (const d of plan?.days || []) {
       diy.days[d.weekday] = { name: d.name, exercises: d.exercises.filter((e) => exercises.some((x) => x.id === e.exerciseId))
-        .map((e) => ({ exerciseId: e.exerciseId, sets: e.sets, repsLow: e.repsLow, repsHigh: e.repsHigh, restSec: e.restSec ?? 90 })) };
+        .map((e) => ({ exerciseId: e.exerciseId, sets: e.sets, repsLow: e.repsLow, repsHigh: e.repsHigh, holdSec: e.holdSec, restSec: e.restSec ?? 90 })) };
     }
   }
   drawDiy();
@@ -1031,7 +1039,9 @@ function drawDiy() {
               <span class="diy-ex-name">${esc(x?.name || "")}</span>
               ${cardio ? `<span class="diy-ex-cardio">Cardio</span>` : `
               <label>Sets<input data-diy-f="sets" type="number" inputmode="numeric" min="1" max="10" value="${e.sets}"></label>
-              <label>Reps<input data-diy-f="reps" inputmode="numeric" value="${e.repsLow === e.repsHigh ? e.repsLow : `${e.repsLow}-${e.repsHigh}`}" maxlength="5"></label>
+              ${measureOf(x) === "hold"
+                ? `<label>Seconds<input data-diy-f="hold" type="number" inputmode="numeric" min="5" max="600" value="${holdTarget(e)}"></label>`
+                : `<label>Reps<input data-diy-f="reps" inputmode="numeric" value="${e.repsLow === e.repsHigh ? e.repsLow : `${e.repsLow}-${e.repsHigh}`}" maxlength="5"></label>`}
               <label>Rest<select data-diy-f="rest">${DIY_RESTS.map((r) => `<option value="${r}"${r === e.restSec ? " selected" : ""}>${r ? fmtRest(r) : "None"}</option>`).join("")}</select></label>`}
               <button type="button" class="icon-btn" data-diy="remove" aria-label="Remove ${esc(x?.name || "")}">✕</button>
             </div>`;
@@ -1091,6 +1101,8 @@ document.addEventListener("change", (ev) => {
     if (!day.name) day.name = folders.find((fo) => fo.id === fid)?.name || "";
   } else if (e && f === "sets") {
     e.sets = Math.min(10, Math.max(1, Math.round(Number(el.value)) || 1));
+  } else if (e && f === "hold") {
+    e.holdSec = Math.min(600, Math.max(5, Math.round(Number(el.value)) || 30));
   } else if (e && f === "reps") {
     const [lo, hi] = el.value.split(/[^\d]+/).filter(Boolean).map(Number);
     e.repsLow = Math.min(50, Math.max(1, lo || e.repsLow));

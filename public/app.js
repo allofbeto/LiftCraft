@@ -1110,6 +1110,7 @@ async function renderExercise(id) {
   unit = "lb";
   lastWeight = lastLoggedWeight(detail.sets);
   editingSet = null;
+  extraWeight = null;
   timeModeManual = false;
   if (current.stats) drawExerciseStats();
   else drawExercise();
@@ -1120,7 +1121,8 @@ async function renderExercise(id) {
 // The weight of the most recently logged set, so the weight box always ghosts it. Sets logged in
 // the other unit are converted to pounds, the unit shown first. (detail.sets is oldest first.)
 function lastLoggedWeight(sets) {
-  const last = sets.findLast((s) => s.weight !== null);
+  const style = styleFor(measureOf(detail?.exercise)); // help weight and lifted weight stay apart
+  const last = sets.findLast((s) => s.weight !== null && setStyle(s) === style);
   if (!last) return "";
   return last.unit === "kg" ? String(Math.round(last.weight * LB_PER_KG * 2) / 2) : String(last.weight);
 }
@@ -1141,11 +1143,111 @@ const fmtGap = (s) =>
   s >= 3600 ? `${Math.floor(s / 3600)}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
 const fmtWeightNum = (w) => String(Number(w.toFixed(2)));
 const setReps = (s) => (s.reps === null ? `L ${s.repsLeft} / R ${s.repsRight}` : String(s.reps));
-const isCardioSet = (s) => s.durationSec != null;
-const setText = (s) =>
-  isCardioSet(s)
-    ? [fmtCardioTime(s.durationSec), s.distance ? `${fmtWeightNum(s.distance)} ${s.distanceUnit}` : "", cardioPace(s)].filter(Boolean).join(" \u00b7 ")
-    : `${s.weight === null ? "Bodyweight" : `${fmtWeightNum(s.weight)} ${s.unit}`} × ${setReps(s)}`;
+const isCardioSet = (s) => s.durationSec != null && s.style !== "hold";
+const setText = (s) => {
+  if (isCardioSet(s)) return [fmtCardioTime(s.durationSec), s.distance ? `${fmtWeightNum(s.distance)} ${s.distanceUnit}` : "", cardioPace(s)].filter(Boolean).join(" \u00b7 ");
+  const weight = s.weight === null ? "" : `${fmtWeightNum(s.weight)} ${s.unit}`;
+  if (s.style === "hold") return `${fmtCardioTime(s.durationSec)} hold${s.weight ? ` \u00b7 ${weight}` : ""}`;
+  if (s.style === "assisted") return `${s.weight ? `${weight} help` : "No help"} × ${setReps(s)}`;
+  return `${weight || "Bodyweight"} × ${setReps(s)}`;
+};
+// What it takes to log this set again (undoing a delete).
+const setBody = (s) => ({
+  day: s.day, loggedAt: s.loggedAt, style: setStyle(s),
+  ...(isCardioSet(s)
+    ? { durationSec: s.durationSec, distance: s.distance ?? "", distanceUnit: s.distanceUnit }
+    : { weight: s.weight ?? "", unit: s.unit, ...(s.style === "hold" ? { durationSec: s.durationSec } : s.reps === null ? { repsLeft: s.repsLeft, repsRight: s.repsRight } : { reps: s.reps }) }),
+});
+
+/* ---------- the strength log form: it follows the exercise's measure ---------- */
+
+let extraWeight = null; // reps and holds: is the added-weight box open? null = as the last set had it
+
+function showsAddedWeight() {
+  if (extraWeight !== null) return extraWeight;
+  const style = styleFor(measureOf(detail.exercise));
+  const last = detail.sets.findLast((s) => setStyle(s) === style && !isCardioSet(s));
+  return !!last && last.weight !== null;
+}
+
+function strengthFormHtml(x, unitLabel) {
+  const measure = measureOf(x);
+  const optional = measure === "reps" || measure === "hold";
+  const open = !optional || showsAddedWeight();
+  const label = measure === "assisted" ? "Help" : optional ? "Added" : "Weight";
+  const weight = `<div class="fld" id="weight-fld"${open ? "" : " hidden"}><div class="lbl">${label} (<button type="button" class="unit-btn" data-act="toggle-unit">${unitLabel}</button>)</div>
+      <input class="big" name="weight" type="number" inputmode="decimal" min="0" step="any" aria-label="${measure === "assisted" ? "Help weight" : "Weight"}" placeholder="${esc(lastWeight)}"></div>`;
+  const reps = (name, text, aria) => `<div class="fld"><div class="lbl">${text}</div>
+      <input class="big" name="${name}" type="number" inputmode="numeric" min="0" step="1" aria-label="${aria}" placeholder="0"></div>`;
+  let amount;
+  if (measure === "hold") {
+    const last = detail.sets.findLast((s) => s.style === "hold");
+    amount = `<div class="fld"><div class="lbl">Time held</div>
+      <input class="big" name="hold" data-mode="sec" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="done"
+        aria-label="Time held, mm:ss" placeholder="${last ? timeValue(last.durationSec, "sec") : "mm:ss"}"></div>`;
+  } else amount = x.split ? reps("repsL", "Left", "Left reps") + reps("repsR", "Right", "Right reps") : reps("reps", "Reps", "Reps");
+  return `<div class="log-row">
+      ${measure === "hold" ? amount + weight : weight + amount}
+      <button class="save-btn" type="submit" aria-label="Save set">${SAVE_ICON}</button>
+    </div>
+    ${measure === "hold" ? `<button type="button" class="ghost hold-timer" data-act="hold-timer" data-hold-timer>Start timer</button>
+      <p class="form-hint muted">Start, get into position, then tap Stop. Or type it: 45 is 45 seconds, 130 is 1:30.</p>` : ""}
+    ${measure === "assisted" ? `<p class="form-hint muted">The help from the machine or band. Less help is better; 0 means none.</p>` : ""}
+    ${optional ? `<button type="button" class="link weight-toggle" data-act="toggle-extra-weight" aria-expanded="${open}">${open ? "Remove added weight" : "+ Add weight"}</button>` : ""}`;
+}
+
+// A new best on a hold or an assisted or bodyweight move: Torch's banner and the badge on the set.
+function celebrateRecord(set, exerciseId, { short, title, value }) {
+  const win = { kind: "pr", big: true, short, text: `${title} ${value}` };
+  setWins.set(set.id, win);
+  lastWins.set(exerciseId, { win, at: Date.now() });
+  if (!squadBig({ moment: "torch/pr", title, value })) burstFrom($(".save-btn"));
+  drawSets();
+  $(".sets-list .set-row")?.classList.add("just-logged");
+}
+
+// Saves a timed hold from the log form.
+async function commitHold() {
+  if (committing) return;
+  if (holdTimer) toggleHoldTimer(); // saving mid-hold stops the clock
+  const form = $("#log-form");
+  const err = form.querySelector(".error");
+  err.textContent = "";
+  const durationSec = parseDuration(form.hold.value, "sec");
+  if (!durationSec) return void (err.textContent = "Use Start timer, or type the time: 45 is 45 seconds.");
+  const withWeight = !$("#weight-fld").hidden;
+  const weight = withWeight ? form.weight.value.trim() || lastWeight : "";
+  committing = true;
+  if (withWeight) lastWeight = weight;
+  const today = localKey(new Date());
+  const firstToday = selDay === today && !exercises.some((x) => x.lastDay === today);
+  const exerciseId = detail.exercise.id;
+  const before = detail.sets.filter((s) => s.style === "hold");
+  try {
+    const { set } = await api(`exercises/${exerciseId}/sets`, { body: { day: selDay, loggedAt: nowStamp(selDay), style: "hold", durationSec, weight, unit } });
+    if (detail?.exercise.id !== exerciseId) return;
+    detail.sets.push(set);
+    sortSets();
+    syncCounts();
+    drawExercise();
+    $(".sets-list .set-row")?.classList.add("just-logged");
+    $(".save-btn")?.classList.add("logged");
+    // Longer than any hold carrying at least this much.
+    const lb = (s) => (s.weight === null ? 0 : toLb(s.weight, s.unit));
+    const rivals = before.filter((s) => lb(s) >= lb(set) - 0.01);
+    if (!before.length) {
+      if (!celebrateFirstEntry(detail.exercise.name, false)) burstFrom($(".save-btn"));
+    } else if (rivals.length && set.durationSec > Math.max(...rivals.map((s) => s.durationSec))) {
+      celebrateRecord(set, exerciseId, { short: "Longest", title: "Longest hold!", value: fmtCardioTime(set.durationSec) });
+    } else burstFrom($(".save-btn"));
+    if (firstToday) blazeAfterFirstSetToday();
+    if (selDay === today) sessionAfterSet(exerciseId);
+  } catch (ex) {
+    err.textContent = ex.message;
+  } finally {
+    committing = false;
+  }
+}
 
 /* ---------- cardio: time and distance ---------- */
 
@@ -1248,6 +1350,7 @@ function setsHtml() {
 
 function setEditHtml(s, n) {
   if (isCardioSet(s)) return cardioEditHtml(s, n);
+  const hold = s.style === "hold";
   const num = (name, value, label, mode = "numeric") =>
     `<label class="set-fld"><span>${label}</span><input name="${name}" type="number" inputmode="${mode}" min="0" step="${mode === "decimal" ? "any" : "1"}" value="${value ?? ""}"></label>`;
   return `
@@ -1255,9 +1358,10 @@ function setEditHtml(s, n) {
       <form class="set-edit" data-id="${s.id}" data-unit="${s.unit}" novalidate>
         <span class="set-n">${n}</span>
         <div class="set-fields">
-          <label class="set-fld"><span>Weight (<button type="button" class="unit-btn" data-act="set-edit-unit">${s.unit === "lb" ? "Lb" : "Kg"}</button>)</span>
-            <input name="weight" type="number" inputmode="decimal" min="0" step="any" value="${s.weight ?? ""}" placeholder="Bodyweight"></label>
-          ${s.reps === null ? num("repsLeft", s.repsLeft, "Left") + num("repsRight", s.repsRight, "Right") : num("reps", s.reps, "Reps")}
+          ${hold ? `<label class="set-fld"><span>Time held</span><input name="hold" data-mode="sec" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" value="${fmtCardioTime(s.durationSec)}"></label>` : ""}
+          <label class="set-fld"><span>${s.style === "assisted" ? "Help" : hold ? "Added" : "Weight"} (<button type="button" class="unit-btn" data-act="set-edit-unit">${s.unit === "lb" ? "Lb" : "Kg"}</button>)</span>
+            <input name="weight" type="number" inputmode="decimal" min="0" step="any" value="${s.weight ?? ""}" placeholder="${s.style === "assisted" ? "0" : "Bodyweight"}"></label>
+          ${hold ? "" : s.reps === null ? num("repsLeft", s.repsLeft, "Left") + num("repsRight", s.repsRight, "Right") : num("reps", s.reps, "Reps")}
         </div>
         <p class="error" role="alert"></p>
         <div class="set-edit-actions">
@@ -1552,7 +1656,7 @@ function drawExercise() {
       right: `<button class="icon-btn" data-act="exercise-guide" aria-label="How to do it" title="How to do it">${INFO_ICON}</button>
               <button class="icon-btn" data-go="#/exercise/${x.id}/stats" aria-label="Stats" title="Stats">${CHART_ICON}</button>
               <button class="icon-btn" data-act="open-sudoku" aria-label="Brain break" title="Brain break">${BRAIN_ICON}</button>
-              ${x.kind === "cardio" ? "" : `<button class="icon-btn${x.split ? " on" : ""}" data-act="toggle-split" aria-pressed="${x.split ? "true" : "false"}" aria-label="${x.split ? "Stop logging left and right separately" : "Split into left and right"}" title="Left / right split">${SPLIT_ICON}</button>`}
+              ${x.kind === "cardio" || measureOf(x) === "hold" ? "" : `<button class="icon-btn${x.split ? " on" : ""}" data-act="toggle-split" aria-pressed="${x.split ? "true" : "false"}" aria-label="${x.split ? "Stop logging left and right separately" : "Split into left and right"}" title="Left / right split">${SPLIT_ICON}</button>`}
               <button class="icon-btn" data-act="toggle-details" aria-label="Edit details" title="Edit details">${EDIT_ICON}</button>
               <button class="icon-btn danger" data-act="delete-exercise" aria-label="Delete exercise" title="Delete">${TRASH_ICON}</button>`,
     })}
@@ -1573,9 +1677,10 @@ function drawExercise() {
      <div class="exd-scroll"><div class="panel details">
       <label>Name <input data-f="exname" value="${esc(x.name)}" maxlength="80"></label>
       <label>Type
-        <select data-f="kind">
-          <option value="strength"${x.kind !== "cardio" ? " selected" : ""}>Strength: weight and reps</option>
-          <option value="cardio"${x.kind === "cardio" ? " selected" : ""}>Cardio: time and distance</option>
+        <select data-f="type">
+          ${[["weight", "Strength: weight and reps"], ["reps", "Bodyweight: reps, weight optional"], ["hold", "Hold: time, weight optional"],
+            ["assisted", "Assisted: help weight and reps"], ["cardio", "Cardio: time and distance"]].map(([v, t]) =>
+            `<option value="${v}"${v === (x.kind === "cardio" ? "cardio" : measureOf(x)) ? " selected" : ""}>${t}</option>`).join("")}
         </select>
       </label>
       ${x.kind === "cardio" ? `<fieldset class="exn-set">
@@ -1647,18 +1752,7 @@ function drawExercise() {
     <section class="panel">
       <h2 class="day-title">${fmtDay(keyToDate(selDay))}</h2>
       <form id="log-form" novalidate>
-        ${x.kind === "cardio" ? cardioFormHtml() : `<div class="log-row">
-          <div class="fld"><div class="lbl">Weight (<button type="button" class="unit-btn" data-act="toggle-unit">${unitLabel}</button>)</div>
-            <input class="big" name="weight" type="number" inputmode="decimal" min="0" step="any" aria-label="Weight" placeholder="${esc(lastWeight)}"></div>
-          ${x.split
-            ? `<div class="fld"><div class="lbl">Left</div>
-                 <input class="big" name="repsL" type="number" inputmode="numeric" min="0" step="1" aria-label="Left reps" placeholder="0"></div>
-               <div class="fld"><div class="lbl">Right</div>
-                 <input class="big" name="repsR" type="number" inputmode="numeric" min="0" step="1" aria-label="Right reps" placeholder="0"></div>`
-            : `<div class="fld"><div class="lbl">Reps</div>
-                 <input class="big" name="reps" type="number" inputmode="numeric" min="0" step="1" aria-label="Reps" placeholder="0"></div>`}
-          <button class="save-btn" type="submit" aria-label="Save set">${SAVE_ICON}</button>
-        </div>`}
+        ${x.kind === "cardio" ? cardioFormHtml() : strengthFormHtml(x, unitLabel)}
         <p class="error" role="alert"></p>
       </form>
       <div id="sets-box" class="sets-box">${setsHtml()}</div>
@@ -1888,8 +1982,10 @@ window.addEventListener("pagehide", () => {
   sudokuAccrue(); // bank brain-break time if the modal is open when leaving
 });
 
+app.addEventListener("mousedown", (e) => e.target.closest(".weight-toggle") && e.preventDefault());
+
 app.addEventListener("input", (e) => {
-  if (e.target.name === "duration") return formatTimeInput(e.target);
+  if (e.target.name === "duration" || e.target.name === "hold") return formatTimeInput(e.target);
   const f = e.target.dataset.f;
   if (f === "note") return onNote(e.target.value);
   if (f === "recipe-name" || f === "recipe-servings") return onRecipeField(f, e.target.value);
@@ -1908,10 +2004,15 @@ app.addEventListener("change", (e) => {
   // `change` on an input only fires when its value was modified since focus,
   // so this is exactly "reps box touched, then clicked/tabbed out" → log it.
   if (e.target.name === "reps" || e.target.name === "repsR") return commitSet(false);
-  if (e.target.dataset.f === "kind") {
-    detail.exercise.kind = e.target.value;
-    const row = exercises.find((x) => x.id === detail.exercise.id);
-    if (row) row.kind = e.target.value;
+  if (e.target.dataset.f === "type") {
+    const v = e.target.value;
+    const x = detail.exercise;
+    x.kind = v === "cardio" ? "cardio" : "strength";
+    if (v !== "cardio") x.measure = v;
+    const row = exercises.find((y) => y.id === x.id);
+    if (row) Object.assign(row, { kind: x.kind, measure: x.measure });
+    extraWeight = null;
+    lastWeight = lastLoggedWeight(detail.sets);
     saveExercise();
     return drawExercise(); // the log form changes to match
   }
@@ -1971,8 +2072,12 @@ async function commitSet(explicit, { skipTypo = false } = {}) {
   if (!form) return;
   const err = form.querySelector(".error");
   const split = detail.exercise.split;
+  const measure = measureOf(detail.exercise);
+  if (measure === "hold") return; // holds save through commitHold
+  const style = styleFor(measure);
+  const withWeight = !$("#weight-fld").hidden;
   // Empty weight falls back to the last entered weight (shown as the ghost placeholder).
-  const weight = form.weight.value.trim() || lastWeight;
+  const weight = withWeight ? form.weight.value.trim() || lastWeight : "";
   err.textContent = "";
 
   // Reps: one field normally, separate left/right when the exercise is split.
@@ -2002,9 +2107,13 @@ async function commitSet(explicit, { skipTypo = false } = {}) {
     }
     repsPart = { reps: Number(reps) };
   }
+  if (measure === "assisted" && weight === "") {
+    if (explicit) err.textContent = "Enter the help weight, or 0 for none.";
+    return;
+  }
   // Heaviest set before this one, to spot a likely typo now and a new personal best once it's saved.
-  const previousBest = weight !== "" ? heaviestLogged(detail) : null;
-  const priorSets = detail.sets.slice(); // what this set gets compared with
+  const previousBest = weight !== "" && measure !== "assisted" ? heaviestLogged(detail) : null;
+  const priorSets = detail.sets.filter((s) => setStyle(s) === style && !isCardioSet(s)); // what this set gets compared with
   const fix = skipTypo ? null : likelyTypo(previousBest, weight, unit);
   if (fix !== null) {
     // Torch asks before saving, once: leaving the reps box and tapping Save both try to save.
@@ -2024,9 +2133,9 @@ async function commitSet(explicit, { skipTypo = false } = {}) {
   }
 
   committing = true;
-  lastWeight = weight; // carry the weight into the next set
+  if (withWeight) lastWeight = weight; // carry the weight into the next set
 
-  const body = { day: selDay, loggedAt: nowStamp(selDay), weight, unit, ...repsPart };
+  const body = { day: selDay, loggedAt: nowStamp(selDay), style, weight, unit, ...repsPart };
   const exerciseName = detail.exercise.name;
   const exerciseId = detail.exercise.id;
   // The first set anywhere today, for Blaze's streak and weekly goal.
@@ -2045,6 +2154,25 @@ async function commitSet(explicit, { skipTypo = false } = {}) {
     if (!priorSets.length) {
       // Their first entry ever on this exercise: a cheer from the squad.
       if (!celebrateFirstEntry(exerciseName, false)) burstFrom($(".save-btn"));
+    } else if (measure === "assisted") {
+      // Less help than ever, or more reps than ever with this little help.
+      const reps = repsPart.reps ?? Math.min(repsPart.repsLeft, repsPart.repsRight);
+      const help = toLb(weight, unit);
+      const done = priorSets.filter((s) => winReps(s) > 0);
+      const least = done.length ? Math.min(...done.map((s) => toLb(s.weight, s.unit))) : null;
+      const rivals = done.filter((s) => toLb(s.weight, s.unit) <= help + 0.01);
+      if (reps > 0 && least !== null && help < least - 0.01) {
+        celebrateRecord(set, exerciseId, { short: "Less help", title: "Less help than ever!", value: Number(weight) ? fmtW(weight, unit) : "None at all" });
+      } else if (rivals.length && reps > Math.max(...rivals.map(winReps))) {
+        celebrateRecord(set, exerciseId, { short: "Rep PR", title: "Rep PR!", value: `${reps} reps` });
+      } else burstFrom($(".save-btn"));
+    } else if (weight === "") {
+      // Bodyweight: more reps than ever.
+      const reps = repsPart.reps ?? Math.min(repsPart.repsLeft, repsPart.repsRight);
+      const done = priorSets.filter((s) => s.weight === null);
+      if (done.length && reps > Math.max(...done.map(winReps))) {
+        celebrateRecord(set, exerciseId, { short: "Rep PR", title: "Rep PR!", value: `${reps} reps` });
+      } else burstFrom($(".save-btn"));
     } else if (isWeightPR(previousBest, weight, unit)) {
       // Kept with the set too, for the badge on the list and the workout summary.
       const prWin = { kind: "pr", big: true, short: "PR", text: `New PR: ${fmtW(weight, unit)}` };
@@ -2079,6 +2207,7 @@ app.addEventListener("submit", (e) => {
   if (e.target.id !== "log-form") return;
   e.preventDefault();
   if (detail.exercise.kind === "cardio") commitCardio();
+  else if (measureOf(detail.exercise) === "hold") commitHold();
   else commitSet(true);
 });
 
@@ -2095,6 +2224,11 @@ async function saveSetEdit(form) {
     const c = readCardio(form, form.dataset.distUnit);
     if (c.error) return void (err.textContent = c.error);
     return putSetEdit(form, c, err, btn);
+  }
+  if (f.hold) {
+    const durationSec = parseDuration(f.hold.value, "sec");
+    if (!durationSec) return void (err.textContent = "Enter the time held.");
+    return putSetEdit(form, { style: "hold", durationSec, weight: f.weight.value.trim(), unit: form.dataset.unit }, err, btn);
   }
   const whole = (v) => /^\d+$/.test(v.trim());
   const reps = f.reps ? [f.reps.value] : [f.repsLeft.value, f.repsRight.value];
@@ -2170,11 +2304,7 @@ const actions = {
     toast(`Deleted ${setText(set)}`, {
       action: "Undo",
       onAction: async () => {
-        const { set: back } = await api(`exercises/${exerciseId}/sets`, {
-          body: isCardioSet(set)
-            ? { day: set.day, loggedAt: set.loggedAt, durationSec: set.durationSec, distance: set.distance ?? "", distanceUnit: set.distanceUnit }
-            : { day: set.day, loggedAt: set.loggedAt, weight: set.weight ?? "", unit: set.unit, ...(set.reps === null ? { repsLeft: set.repsLeft, repsRight: set.repsRight } : { reps: set.reps }) },
-        });
+        const { set: back } = await api(`exercises/${exerciseId}/sets`, { body: setBody(set) });
         if (detail?.exercise.id !== exerciseId) return;
         detail.sets.push(back);
         sortSets();
@@ -2340,6 +2470,17 @@ const actions = {
     detail.exercise.muscles = "";
     saveExercise();
     refreshMuscles();
+  },
+  "hold-timer"() {
+    toggleHoldTimer();
+  },
+  "toggle-extra-weight"(d, btn) {
+    // Shown and hidden in place, so reps already typed stay put.
+    const fld = $("#weight-fld");
+    extraWeight = fld.hidden;
+    fld.hidden = !extraWeight;
+    btn.textContent = extraWeight ? "Remove added weight" : "+ Add weight";
+    btn.setAttribute("aria-expanded", extraWeight);
   },
   "toggle-split"() {
     detail.exercise.split = !detail.exercise.split;
@@ -4838,6 +4979,14 @@ function showCardioFields() {
   $("#exn-muscle-set").hidden = cardio || !GROUP_MUSCLES[form.bodyGroup.value];
   if (!form.hidden) $("#exl-title").textContent = cardio ? "Custom cardio" : "Custom exercise";
   $("#exn-save").textContent = cardio ? "Add cardio" : "Add exercise";
+  $("#exn-measure-set").hidden = cardio;
+}
+
+let exnMeasurePicked = false; // until they pick one, the type follows the name
+
+function drawNewMeasure(picked) {
+  $("#exn-measure").innerHTML = MEASURE_CHOICES.map(([v, name, about]) =>
+    `<label><input type="radio" name="measure" value="${v}"${v === picked ? " checked" : ""}><span>${name}</span><small>${about}</small></label>`).join("");
 }
 
 function showExerciseForm(on) {
@@ -4861,6 +5010,8 @@ function createTypedExercise() {
   $("#exn-levels").innerHTML = INTENSITIES.map(([v, about], i) =>
     `<label class="exn-level"><input type="radio" name="intensity" value="${v}"${intensity === v ? " checked" : ""}>
       <span class="exn-level-name">${v}</span><span class="exn-level-about">${about}</span>${levelBars(i)}</label>`).join("");
+  exnMeasurePicked = false;
+  drawNewMeasure(guessMeasure(name));
   $("#exn-muscles").innerHTML = ""; // a fresh form starts from the close match's muscles, or none
   drawNewMuscles(group, like?.targets || []);
   $("#exn-icons").innerHTML = CARDIO_ICON_CHOICES.map((k) => cardioIconPick(k, k === cardioIcon(name || ""), `name="icon"`)).join("");
@@ -4874,6 +5025,13 @@ function createTypedExercise() {
   showCardioFields();
   if (!name) $("#exn-name").focus(); // with a name already, leave the keyboard down so the choices show
 }
+
+document.addEventListener("input", (e) => {
+  if (e.target.id === "exn-name" && !exnMeasurePicked) drawNewMeasure(guessMeasure(e.target.value));
+});
+document.addEventListener("change", (e) => {
+  if (e.target.name === "measure" && e.target.closest("#exl-new")) exnMeasurePicked = true;
+});
 
 // Picking Cardio fills in what most cardio is (full body, moderate), if nothing's picked yet.
 document.addEventListener("change", (e) => {
@@ -4913,6 +5071,7 @@ async function saveNewExercise(e) {
   const cardio = form.kind.value === "cardio";
   const distance = form.tracks.value === "distance";
   await addExercise({ name, bodyGroup, intensity, muscles: cardio ? "" : muscles, kind: form.kind.value,
+    ...(cardio ? {} : { measure: form.measure.value }),
     ...(cardio ? { icon: form.icon.value, tracks: form.tracks.value, distUnit: form.distUnit.value,
       targetSec: Math.round(Number($("#exn-target-min").value) * 60) || 0,
       targetDistance: distance ? Number($("#exn-target-dist").value) || 0 : 0, targetUnit: form.distUnit.value } : {}) });

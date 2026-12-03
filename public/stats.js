@@ -199,7 +199,7 @@ function setMealStatsRange(days) {
 // Every logged set, with its weight in whichever unit the user mostly lifts in.
 // `best` is what one side managed on a left/right set, for strength.
 function exerciseSummary(logged) {
-  const sets = logged.filter((s) => s.durationSec == null).map((s) => ({
+  const sets = logged.filter((s) => s.durationSec == null && !s.style).map((s) => ({
     day: s.day,
     weight: s.weight,
     unit: s.weight === null ? null : s.unit,
@@ -376,11 +376,107 @@ function exerciseRangeHtml(summary) {
       </table></div>`)}`;
 }
 
+/* ---------- holds and assisted moves ---------- */
+
+// Weights in whichever unit the person mostly adds (or is helped) in.
+function commonUnit(sets) {
+  const weighted = sets.filter((s) => s.weight !== null);
+  return weighted.filter((s) => s.unit === "kg").length > weighted.length / 2 ? "kg" : "lb";
+}
+const inUnit = (s, unit) => (s.weight === null ? null : s.unit === unit ? s.weight : unit === "lb" ? s.weight * LB_PER_KG : s.weight / LB_PER_KG);
+
+function holdSummary(logged) {
+  const held = logged.filter((s) => s.style === "hold");
+  const unit = commonUnit(held);
+  return { unit, sets: held.map((s) => ({ day: s.day, sec: s.durationSec, load: inUnit(s, unit), text: setText(s) })) };
+}
+
+function assistedSummary(logged) {
+  const done = logged.filter((s) => s.style === "assisted");
+  const unit = commonUnit(done);
+  return { unit, sets: done.map((s) => ({ day: s.day, help: inUnit(s, unit) ?? 0, reps: s.reps ?? Math.min(s.repsLeft, s.repsRight), text: setText(s) })) };
+}
+
+// The least help that got at least one rep; at the same help, the most reps.
+const leastHelp = (sets) => sets.filter((s) => s.reps > 0)
+  .reduce((b, s) => (!b || s.help < b.help || (s.help === b.help && s.reps > b.reps) ? s : b), null);
+const timeHeld = (sets) => sets.reduce((t, s) => t + s.sec, 0);
+
+function holdRecordsHtml({ sets, unit }) {
+  const longest = bestBy(sets, "sec");
+  const loaded = bestBy(sets.filter((s) => s.load > 0), "load");
+  return `
+    ${statTile(fmtCardioTime(longest.sec), `Longest hold · ${shortDay(longest.day)}`)}
+    ${statTile(fmtCardioTime(timeHeld(sets)), "Time held in all")}
+    ${loaded ? statTile(`${fmtNumber(loaded.load)} ${unit}`, `Most added weight · ${fmtCardioTime(loaded.sec)}`) : statTile(fmtNumber(sets.length), "Holds logged")}
+    ${statTile(groupByDay(sets).length, "Days trained")}`;
+}
+
+function assistedRecordsHtml({ sets, unit }) {
+  const least = leastHelp(sets);
+  const most = bestBy(sets, "reps");
+  return `
+    ${statTile(least ? `${fmtNumber(least.help)} ${unit}` : "–", least ? `Least help · × ${least.reps}, ${shortDay(least.day)}` : "Least help")}
+    ${statTile(most.reps, `Most reps in a set · ${shortDay(most.day)}`)}
+    ${statTile(fmtNumber(sets.length), "Sets logged")}
+    ${statTile(groupByDay(sets).length, "Days trained")}`;
+}
+
+// The shared "over time" view: tiles, a line of each period's best, sets per period, recent days.
+function bestOverTimeHtml(sets, { tiles, best, value, text, title, note }) {
+  const kind = exerciseStatsPeriod;
+  const names = STAT_PERIODS[kind];
+  const periods = statPeriods(kind, sets);
+  const shown = sets.filter((s) => s.day >= periods[0].start);
+  const now = setsIn(sets, periodAt(kind, 0));
+  const prev = setsIn(sets, periodAt(kind, 1));
+  const head = `<div class="stats">
+    ${periodTile(new Set(now.map((s) => s.day)).size, "Sessions", new Set(prev.map((s) => s.day)).size, names)}
+    ${periodTile(now.length, "Sets", prev.length, names)}
+    ${tiles.map(([label, of]) => periodTile(of(now), label, of(prev), names)).join("")}</div>`;
+  if (!shown.length) return `${head}<div class="empty">No sets in these ${names.word}s.</div>`;
+  const points = periods.map((period, i) => ({ period, i, set: best(setsIn(sets, period)) })).filter((x) => x.set);
+  const table = chartTable("View as table", [periodHeading(kind), "Best set"], [...points].reverse().map(({ period, set }) => [period.label, set.text]));
+  const chart = points.length ? statCard(title, note, lineChart({
+    label: `${title} by ${names.word}`,
+    rows: points.map(({ period, i, set }) => ({ x: i / Math.max(periods.length - 1, 1), value: value(set), label: `${period.label} · ${set.text}`, text: text(set) })),
+    xLabels: periodAxis(periods), table,
+  })) : "";
+  const days = groupByDay(shown).slice(-10).reverse();
+  return `${head}${chart}${setsCardHtml(periods, shown, kind)}
+    ${statCard("Recent sessions", "With each day's best set", `<div class="chart-table"><table>
+      <thead><tr><th scope="col">Day</th><th scope="col">Best set</th><th scope="col">Sets</th></tr></thead>
+      <tbody>${days.map(([day, list]) => `<tr><td>${esc(shortDay(day))}</td><td>${esc((best(list) || list[0]).text)}</td><td>${list.length}</td></tr>`).join("")}</tbody>
+    </table></div>`)}`;
+}
+
+const holdRangeHtml = ({ sets }) => bestOverTimeHtml(sets, {
+  tiles: [["Longest", (l) => (l.length ? fmtCardioTime(bestBy(l, "sec").sec) : "–")], ["Time held", (l) => (l.length ? fmtCardioTime(timeHeld(l)) : "–")]],
+  best: (l) => bestBy(l, "sec"), value: (s) => s.sec, text: (s) => fmtCardioTime(s.sec), title: "Longest hold", note: "In seconds",
+});
+
+const assistedRangeHtml = ({ sets, unit }) => bestOverTimeHtml(sets, {
+  tiles: [["Least help", (l) => { const b = leastHelp(l); return b ? `${fmtNumber(b.help)} ${unit}` : "–"; }], ["Most reps", (l) => (l.length ? bestBy(l, "reps").reps : "–")]],
+  best: leastHelp, value: (s) => s.help, text: (s) => `${fmtNumber(s.help)} ${unit} help`, title: "Least help", note: `In ${unit}. Lower is better.`,
+});
+
+/* ---------- bodyweight reps ---------- */
+
+function repsRecordsHtml({ sets, unit }) {
+  const most = bestBy(sets, "best");
+  const loaded = bestBy(sets.filter((s) => s.load > 0), "load");
+  return `
+    ${statTile(most.best, `Most reps in a set · ${shortDay(most.day)}`)}
+    ${statTile(fmtNumber(sets.reduce((t, s) => t + s.best, 0)), "Reps in all")}
+    ${loaded ? statTile(`${fmtNumber(loaded.load)} ${unit}`, `Most added weight · × ${loaded.repsText}`) : statTile(fmtNumber(sets.length), "Sets logged")}
+    ${statTile(groupByDay(sets).length, "Days trained")}`;
+}
+
 /* ---------- one cardio exercise ---------- */
 
 // Every cardio entry, with distances in whichever unit (mi, m or km) the person mostly uses.
 function cardioSummary(logged) {
-  const entries = logged.filter((s) => s.durationSec != null);
+  const entries = logged.filter((s) => s.durationSec != null && s.style !== "hold");
   const counts = { mi: 0, m: 0, km: 0 };
   for (const s of entries) if (s.distanceUnit) counts[s.distanceUnit]++;
   const unit = Object.keys(counts).reduce((a, b) => (counts[b] > counts[a] ? b : a), "mi");
@@ -463,11 +559,17 @@ function cardioRangeHtml(summary) {
       </table></div>`)}`;
 }
 
-// Strength or cardio: the summary and the two views for this exercise.
-const statsKit = (x) =>
-  x.kind === "cardio"
-    ? { summary: cardioSummary(detail.sets), records: cardioRecordsHtml, range: cardioRangeHtml }
-    : { summary: exerciseSummary(detail.sets), records: exerciseRecordsHtml, range: exerciseRangeHtml };
+// The summary and the two views for this exercise, by how it's logged.
+function statsKit(x) {
+  if (x.kind === "cardio") return { summary: cardioSummary(detail.sets), records: cardioRecordsHtml, range: cardioRangeHtml };
+  const measure = measureOf(x);
+  if (measure === "hold") return { summary: holdSummary(detail.sets), records: holdRecordsHtml, range: holdRangeHtml };
+  if (measure === "assisted") return { summary: assistedSummary(detail.sets), records: assistedRecordsHtml, range: assistedRangeHtml };
+  const summary = exerciseSummary(detail.sets);
+  // Bodyweight reps are about reps, even with some weight added now and then: no 1RM.
+  if (measure === "reps") return { summary: { ...summary, weighted: false }, records: repsRecordsHtml, range: exerciseRangeHtml };
+  return { summary, records: exerciseRecordsHtml, range: exerciseRangeHtml };
+}
 
 function drawExerciseStats() {
   const { exercise: x } = detail;
@@ -491,7 +593,7 @@ function drawExerciseStats() {
            <div id="stats-body">${range(summary)}</div>`
         : emptyHero(x.kind === "cardio" ? "Log a session to see stats for this exercise." : "Log a set to see stats for this exercise.", "ember-curious")
     }`;
-  if (summary.sets.length && x.kind !== "cardio") emberExplainStats(); // Ember's note is about 1RM
+  if (summary.sets.length && measureOf(x) === "weight") emberExplainStats(); // Ember's note is about 1RM
 }
 
 function setExerciseStatsPeriod(kind) {

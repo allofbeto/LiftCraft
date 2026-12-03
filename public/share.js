@@ -134,8 +134,15 @@ function shareSummary(s) {
       const dist = best.distance ? `${fmtOne(best.distance)} ${best.distanceUnit} · ` : "";
       return { name: e.name, best: dist + fmtCardioTime(best.durationSec), pr: false };
     }
-    const weighted = e.sets.filter((x) => x.weight != null);
-    if (!weighted.length) return { name: e.name, best: `${Math.max(...e.sets.map(reps))} reps`, pr: false };
+    const plain = e.sets.filter((x) => !x.style);
+    if (!plain.length) {
+      const holds = e.sets.filter((x) => x.style === "hold");
+      if (holds.length) return { name: e.name, best: `${fmtCardioTime(Math.max(...holds.map((x) => x.durationSec)))} hold`, pr: false };
+      const least = e.sets.reduce((m, x) => (lb(x) < lb(m) || (lb(x) === lb(m) && reps(x) > reps(m)) ? x : m));
+      return { name: e.name, best: `${least.weight ? `${fmtOne(least.weight)} ${least.unit} help` : "No help"} × ${reps(least)}`, pr: false };
+    }
+    const weighted = plain.filter((x) => x.weight != null);
+    if (!weighted.length) return { name: e.name, best: `${Math.max(...plain.map(reps))} reps`, pr: false };
     const top = weighted.reduce((m, x) => (lb(x) > lb(m) || (lb(x) === lb(m) && reps(x) > reps(m)) ? x : m));
     const prev = s.before?.[e.id];
     return { name: e.name, best: `${fmtOne(top.weight)} ${top.unit} × ${reps(top)}`, pr: prev != null && lb(top) > prev + 0.01 };

@@ -164,9 +164,13 @@
         <fieldset class="exn-set">
           <legend>Type</legend>
           <div class="tabs exn-kind" role="radiogroup" aria-label="Type">
-            <label><input type="radio" name="kind" value="strength" checked><span>Strength</span><small>Weight and reps</small></label>
+            <label><input type="radio" name="kind" value="strength" checked><span>Strength</span><small>Lifts, bodyweight, holds</small></label>
             <label><input type="radio" name="kind" value="cardio"><span>Cardio</span><small>Time and distance</small></label>
           </div>
+        </fieldset>
+        <fieldset class="exn-set" id="exn-measure-set">
+          <legend>Each set records</legend>
+          <div class="tabs exn-kind exn-measure" id="exn-measure" role="radiogroup" aria-label="Each set records"></div>
         </fieldset>
         <div class="exn-cardio" id="exn-cardio" hidden>
           <fieldset class="exn-set">
@@ -252,6 +256,7 @@
   <script src="/icons.js"></script>
   <script src="/motion.js"></script>
   <script src="/charts.js"></script>
+  <script src="/measure.js"></script>
   <script src="/stats.js"></script>
   <script src="/recipes.js"></script>
   <script src="/body.js"></script>

@@ -141,7 +141,7 @@ async function lifterHistory(env, userId) {
     env.DB.prepare("SELECT id, name, catalog_id AS catalogId FROM exercises WHERE user_id = ? AND kind != 'cardio'").bind(userId).all(),
     env.DB.prepare(
       `SELECT exercise_id AS id, weight, unit, COALESCE(reps, MIN(reps_left, reps_right)) AS reps FROM sets
-       WHERE user_id = ? AND weight IS NOT NULL AND day >= date('now', '-180 days')`,
+       WHERE user_id = ? AND weight IS NOT NULL AND style = '' AND day >= date('now', '-180 days')`,
     ).bind(userId).all(),
   ]);
   const heaviest = new Map();
@@ -431,7 +431,8 @@ async function manualPlan(env, userId, m) {
       name: String(d.name || "").replace(/\s+/g, " ").trim().slice(0, 40) || "Workout",
       exercises: list.map((e) => {
         const low = int(e.repsLow, 1, 50, 8);
-        return { ref: `own:${Number(e.exerciseId)}`, exerciseId: Number(e.exerciseId), name: mine.get(Number(e.exerciseId)),
+        const holdSec = int(e.holdSec, 5, 600, 0); // a timed hold's target, in seconds
+        return { ...(e.holdSec ? { holdSec } : {}), ref: `own:${Number(e.exerciseId)}`, exerciseId: Number(e.exerciseId), name: mine.get(Number(e.exerciseId)),
           sets: int(e.sets, 1, 10, 3), repsLow: low, repsHigh: Math.max(low, int(e.repsHigh, 1, 50, low)), restSec: int(e.restSec, 0, 600, 90), tip: "" };
       }),
     });
@@ -460,7 +461,7 @@ export async function handleCoach(request, env, user, { method, id, sub, section
   if (section === "cardio" && method === "GET") {
     const week = url.searchParams.get("week") || "";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(week)) return json({ error: "Bad week." }, 400);
-    const r = await env.DB.prepare("SELECT COALESCE(SUM(duration_sec), 0) AS sec FROM sets WHERE user_id = ? AND day >= ? AND duration_sec IS NOT NULL")
+    const r = await env.DB.prepare("SELECT COALESCE(SUM(duration_sec), 0) AS sec FROM sets WHERE user_id = ? AND day >= ? AND duration_sec IS NOT NULL AND style != 'hold'")
       .bind(user.id, week).first();
     return json({ minutes: Math.round(r.sec / 60) });
   }

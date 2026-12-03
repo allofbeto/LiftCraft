@@ -42,7 +42,7 @@ function workoutSpan(sets) {
     const t = x.loggedAt ? Date.parse(x.loggedAt) : NaN;
     if (!Number.isFinite(t)) continue;
     start = Math.min(start, t - (x.durationSec || 0) * 1000);
-    if (t >= end) { end = t; lastCardio = x.durationSec != null; }
+    if (t >= end) { end = t; lastCardio = x.durationSec != null && x.style !== "hold"; }
   }
   if (!Number.isFinite(end)) return null;
   const pad = (n) => String(n).padStart(2, "0");

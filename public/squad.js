@@ -227,7 +227,7 @@ const toLb = (w, u) => (u === "kg" ? Number(w) * LB_PER_KG : Number(w));
 function heaviestLogged(detail) {
   let best = null;
   for (const s of detail.sets || []) {
-    if (s.weight === null) continue;
+    if (s.weight === null || s.style) continue; // not help weight, or weight carried through a hold
     const lb = toLb(s.weight, s.unit);
     if (!best || lb > best.lb) best = { weight: s.weight, unit: s.unit, lb };
   }
@@ -272,7 +272,7 @@ function setWin(sets, { day, weight, unit, reps }) {
   const w = Number(weight);
   if (!(w > 0) || !(reps > 0)) return null;
   const lb = toLb(w, unit);
-  const prior = sets.filter((s) => s.weight != null && winReps(s) != null && s.durationSec == null);
+  const prior = sets.filter((s) => s.weight != null && !s.style && winReps(s) != null && s.durationSec == null);
   if (!prior.length) return null;
   const nice = (x) => fmtW(x, unit);
   // A rep PR: more reps than ever at this weight or heavier.

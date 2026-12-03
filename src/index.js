@@ -11,6 +11,7 @@ import { withSecurityHeaders, rejectCrossSite } from "./security.js";
 import { setRow, convertNoteSets, createSet, updateSet, deleteSet } from "./sets.js";
 import { handleCoach } from "./coach.js";
 import { recordAi } from "./usage.js";
+import { MEASURES, guessMeasure } from "./measure.js";
 import { handleGame } from "./game.js";
 import { handleSocial } from "./social.js";
 
@@ -1123,10 +1124,10 @@ function cleanWeekdays(v) {
 async function createFromCatalog(env, userId, folderId, entry) {
   const traits = catalogTraits(entry);
   const r = await env.DB.prepare(
-    `INSERT INTO exercises (user_id, folder_id, name, position, equipment, muscle, catalog_id, body_group, intensity, muscles, kind)
-     SELECT ?, ?, ?, COALESCE(MAX(position), 0) + 1, ?, ?, ?, ?, ?, '', ? FROM exercises WHERE user_id = ? RETURNING id`,
+    `INSERT INTO exercises (user_id, folder_id, name, position, equipment, muscle, catalog_id, body_group, intensity, muscles, kind, measure)
+     SELECT ?, ?, ?, COALESCE(MAX(position), 0) + 1, ?, ?, ?, ?, ?, '', ?, ? FROM exercises WHERE user_id = ? RETURNING id`,
   ).bind(userId, folderId, cleanName(entry.name), cleanName(entry.equipment), cleanName(entry.muscle), entry.id,
-    traits.bodyGroup, traits.intensity, catalogKind(entry), userId).first();
+    traits.bodyGroup, traits.intensity, catalogKind(entry), guessMeasure(entry.name), userId).first();
   return r.id;
 }
 
@@ -1135,8 +1136,10 @@ async function workoutHistory(env, user, onlyDay) {
     `SELECT s.*, x.name AS exercise_name, x.kind FROM sets s JOIN exercises x ON x.id = s.exercise_id
      WHERE s.user_id = ? ORDER BY s.day, s.logged_at IS NULL, s.logged_at, s.id`,
   ).bind(user.id).all();
-  const lb = (r) => (r.weight == null ? null : r.unit === "kg" ? r.weight * 2.20462 : r.weight);
+  // Weight records come from plain sets only: not help weight, not weight carried through a hold.
+  const lb = (r) => (r.weight == null || r.style ? null : r.unit === "kg" ? r.weight * 2.20462 : r.weight);
   const reps = (r) => r.reps ?? Math.min(r.reps_left ?? 0, r.reps_right ?? 0);
+  const help = (r) => (r.unit === "kg" ? r.weight * 2.20462 : r.weight);
   const best = new Map(); // exercise id -> heaviest lb so far, for PRs
   const days = new Map();
   for (const r of results) {
@@ -1153,6 +1156,7 @@ async function workoutHistory(env, user, onlyDay) {
     let prs = 0;
     const exercises = [...byEx.values()].map((e) => {
       const top = e.rows.reduce((m, r) => {
+        if (r.style === "assisted") return !m || m.style !== "assisted" || help(r) < help(m) || (help(r) === help(m) && reps(r) > reps(m)) ? r : m;
         if (r.duration_sec != null) return !m || r.duration_sec > (m.duration_sec || 0) ? r : m;
         return !m || (lb(r) ?? -1) > (lb(m) ?? -1) || ((lb(r) ?? -1) === (lb(m) ?? -1) && reps(r) > reps(m)) ? r : m;
       }, null);
@@ -1171,7 +1175,7 @@ async function workoutHistory(env, user, onlyDay) {
       const t = r.logged_at ? Date.parse(r.logged_at) : NaN;
       if (!Number.isFinite(t)) continue;
       start = Math.min(start, t - (r.duration_sec || 0) * 1000);
-      if (t >= end) { end = t; lastCardio = r.duration_sec != null; }
+      if (t >= end) { end = t; lastCardio = r.duration_sec != null && r.style !== "hold"; }
     }
     const timed = Number.isFinite(end);
     const stamp = (ms) => new Date(ms).toISOString().slice(0, 19); // back to wall-clock, as stored
@@ -1227,7 +1231,7 @@ async function handleData(request, env, url, user) {
     const [f, x] = await Promise.all([
       env.DB.prepare("SELECT id, name, parent_id AS parentId, color, weekdays FROM folders WHERE user_id = ? ORDER BY position, name COLLATE NOCASE").bind(user.id).all(),
       env.DB.prepare(
-        `SELECT x.id, x.name, x.folder_id AS folderId, x.color, x.body_group AS bodyGroup, x.intensity, x.kind, x.icon, x.archived,
+        `SELECT x.id, x.name, x.folder_id AS folderId, x.color, x.body_group AS bodyGroup, x.intensity, x.kind, x.measure, x.icon, x.archived,
                 x.target_sec AS targetSec, x.target_distance AS targetDistance, x.target_unit AS targetUnit,
                 (SELECT COUNT(*) FROM exercise_days d WHERE d.exercise_id = x.id) AS dayCount,
                 (SELECT MAX(day) FROM exercise_days d WHERE d.exercise_id = x.id) AS lastDay,
@@ -1513,19 +1517,20 @@ async function handleData(request, env, url, user) {
       const muscles = cleanMuscles(body.muscles);
       // Cardio when the person says so, or when it's from the catalog's Cardio category.
       const kind = oneOf(KINDS, body.kind) || catalogKind(entry);
+      const measure = oneOf(MEASURES, body.measure) || guessMeasure(name);
       const style = cardioStyle(body);
       const { icon, tracks, distUnit, targetSec, targetDistance, targetUnit } = style;
       const r = await env.DB.prepare(
         `INSERT INTO exercises (user_id, folder_id, name, position, equipment, muscle, catalog_id, body_group, intensity, muscles, kind, icon, tracks, dist_unit,
-                                target_sec, target_distance, target_unit)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                                target_sec, target_distance, target_unit, measure)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(user.id, folderId, name, pos, equipment, muscle, entry ? entry.id : "", bodyGroup, intensity, muscles, kind, icon, tracks, distUnit,
-        targetSec, targetDistance, targetUnit).run();
-      return json({ exercise: { id: r.meta.last_row_id, name, folderId, equipment, muscle, bodyGroup, intensity, muscles, kind, ...style, dayCount: 0, lastDay: null } }, 201);
+        targetSec, targetDistance, targetUnit, measure).run();
+      return json({ exercise: { id: r.meta.last_row_id, name, folderId, equipment, muscle, bodyGroup, intensity, muscles, kind, measure, ...style, dayCount: 0, lastDay: null } }, 201);
     }
     if (method === "GET" && id && !sub) {
       const x = await env.DB.prepare(
-        "SELECT id, name, folder_id AS folderId, equipment, muscle, muscles, body_group AS bodyGroup, intensity, split, catalog_id AS catalogId, kind, icon, tracks, dist_unit AS distUnit, target_sec AS targetSec, target_distance AS targetDistance, target_unit AS targetUnit FROM exercises WHERE id = ? AND user_id = ?",
+        "SELECT id, name, folder_id AS folderId, equipment, muscle, muscles, body_group AS bodyGroup, intensity, split, catalog_id AS catalogId, kind, measure, icon, tracks, dist_unit AS distUnit, target_sec AS targetSec, target_distance AS targetDistance, target_unit AS targetUnit FROM exercises WHERE id = ? AND user_id = ?",
       ).bind(id, user.id).first();
       if (!x) return json({ error: "Not found." }, 404);
       x.split = x.split === 1; // expose as a boolean
@@ -1549,10 +1554,11 @@ async function handleData(request, env, url, user) {
       const { icon, tracks, distUnit, targetSec, targetDistance, targetUnit } = cardioStyle(body);
       await env.DB.prepare(
         `UPDATE exercises SET name = ?, folder_id = ?, equipment = ?, muscle = ?, body_group = ?, intensity = ?, muscles = ?, split = ?, kind = ?,
-                icon = ?, tracks = ?, dist_unit = ?, target_sec = ?, target_distance = ?, target_unit = ? WHERE id = ? AND user_id = ?`,
+                icon = ?, tracks = ?, dist_unit = ?, target_sec = ?, target_distance = ?, target_unit = ?,
+                measure = COALESCE(NULLIF(?, ''), measure) WHERE id = ? AND user_id = ?`,
       ).bind(name, folderId, cleanName(body.equipment), cleanName(body.muscle), oneOf(BODY_GROUPS, body.bodyGroup), oneOf(INTENSITIES, body.intensity),
         cleanMuscles(body.muscles), body.split ? 1 : 0, oneOf(KINDS, body.kind) || "strength", icon, tracks, distUnit,
-        targetSec, targetDistance, targetUnit, id, user.id).run();
+        targetSec, targetDistance, targetUnit, oneOf(MEASURES, body.measure), id, user.id).run();
       return json({ ok: true });
     }
     if (method === "PUT" && id && sub === "archive") {
@@ -1604,7 +1610,7 @@ async function handleData(request, env, url, user) {
       ).bind(user.id, day),
       env.DB.prepare(
         `SELECT exercise_id AS id, MAX(CASE WHEN unit = 'kg' THEN weight * 2.20462 ELSE weight END) AS lb FROM sets
-         WHERE user_id = ? AND day < ? AND weight IS NOT NULL GROUP BY exercise_id`,
+         WHERE user_id = ? AND day < ? AND weight IS NOT NULL AND style = '' GROUP BY exercise_id`,
       ).bind(user.id, day),
     ]);
     return json({
