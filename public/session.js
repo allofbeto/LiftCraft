@@ -146,7 +146,7 @@ function sessionBarHtml(x) {
   const item = sessItem(x.id);
   if (!item) {
     const cur = sessCurrent();
-    return cur ? `<div class="sess-bar other"><span>Workout in progress</span><button type="button" class="sess-chip" data-sess="go" data-id="${cur.id}">Back to ${esc(cur.name)} ›</button></div>` : "";
+    return cur ? `<div class="sess-bar other"><span>Workout in progress</span><button type="button" class="sess-chip" data-sess="go" data-id="${cur.id}">Back to ${esc(cur.name)} ›</button><button type="button" class="sess-chip danger-text" data-sess="end" aria-label="End workout">End</button></div>` : "";
   }
   const shown = sessShown();
   const n = shown.length;
@@ -160,6 +160,7 @@ function sessionBarHtml(x) {
     <div class="sess-top">
       <span class="sess-title">${esc(session.title)}</span>
       <button type="button" class="sess-chip" data-sess="list">Exercise ${idx + 1} of ${n}</button>
+      <button type="button" class="sess-chip danger-text" data-sess="end" aria-label="End workout">End</button>
     </div>
     <div class="sess-dots" aria-hidden="true">${shown.map((i) => `<i class="${i.state}${i.id === item.id ? " cur" : ""}"></i>`).join("")}</div>
     <div class="sess-now"><b>${now}</b>${item.kind !== "cardio" && !allSets ? `<button type="button" class="sess-rest-chip" data-sess="rest-pick" data-id="${item.id}" aria-label="Rest ${fmtRest(itemRest(item))} between sets. Change">${CLOCK_GLYPH}${fmtRest(itemRest(item))} rest</button>` : ""}<span class="sess-resting" id="sess-rest"></span></div>
@@ -253,6 +254,8 @@ function restDialog() {
   return dlg;
 }
 
+const END_LINK = `<button type="button" class="link danger-text" data-sess="end">End workout</button>`;
+
 function showRest({ focus = true } = {}) {
   const dlg = restDialog();
   drawRest();
@@ -294,7 +297,8 @@ function drawRest() {
         <button type="button" class="sess-btn primary big" data-sess="go" data-id="${item.id}" data-ends-rest="1"${r.up ? ' data-starts="1"' : ""}>${r.up ? `Start set ${r.setNo}` : "Skip rest"}</button>
         ${more}
       </div>
-      ${back2}`;
+      ${back2}
+      <div class="rest-alt">${END_LINK}</div>`;
   } else {
     const back = item.state === "later";
     const others = session.items.filter((i) => i.state === "todo" && i.id !== item.id).length;
@@ -316,6 +320,7 @@ function drawRest() {
       <div class="rest-alt">
         ${back ? `<button type="button" class="link" data-sess="drop" data-id="${item.id}">Skip it today</button>` : ""}
         <button type="button" class="link" data-sess="list">Pick another</button>
+        ${END_LINK}
       </div>`;
   }
   // Ember's brain break, for people who said yes in the squad chat: a puzzle while the clock runs.
@@ -465,6 +470,30 @@ function showSessList() {
   openSessDialog(dlg);
 }
 
+// Ending early. With something logged, the usual summary; with nothing, there's nothing to sum up.
+async function endSession() {
+  const s = session;
+  if (!s) return;
+  const ids = new Set(s.items.map((i) => i.id));
+  let logged = true; // can't tell: show the summary
+  try {
+    logged = (await api(`sets?day=${s.day}`)).sets.some((x) => ids.has(x.exerciseId));
+  } catch {
+    /* offline */
+  }
+  if (session !== s) return; // ended some other way while we looked
+  if (logged) return finishSession();
+  closeRest(false);
+  clearInterval(sessTimer);
+  letScreenSleep();
+  session = null;
+  saveSession();
+  drawRestPill();
+  releaseLevelUp();
+  renderView(current || { view: "" });
+  toast("Workout ended. Nothing was logged.");
+}
+
 async function finishSession() {
   const s = session;
   if (!s) return;
@@ -537,7 +566,7 @@ function finishHtml(s, sets, mins, did, span) {
   const when = (k) => (k === 1 ? "tomorrow" : WEEKDAYS[(new Date().getDay() + k) % 7]);
   const cheer = wins.length
     ? wins.length === 1 ? "One new best today. That's how it's done!" : `${wins.length} new bests today. You were on fire!`
-    : did >= s.items.filter((i) => i.state !== "removed").length ? "Every exercise done. That's discipline." : "You showed up and put in the work. That counts.";
+    : s.items.every((i) => i.state === "done" || i.state === "removed") ? "Every exercise done. That's discipline." : "You showed up and put in the work. That counts.";
   return `
     <div class="rest-card finish fin">
       <header class="fin-hero">
@@ -874,7 +903,7 @@ document.addEventListener("click", async (ev) => {
   } else if (act === "list") {
     showSessList();
   } else if (act === "end") {
-    if (await askConfirm({ title: "End this workout?", message: "Everything you logged is saved.", confirmLabel: "End workout" })) finishSession();
+    if (await askConfirm({ title: "End this workout?", message: "Everything you logged is saved.", confirmLabel: "End workout" })) endSession();
   }
 });
 
@@ -884,5 +913,6 @@ function sessionHomeHtml() {
   const cur = sessCurrent();
   const left = sessShown().filter((i) => i.state !== "done" && i.state !== "skipped").length;
   return `<button class="duo-btn duo-btn-go duo-continue sess-resume" data-sess="go" data-id="${cur?.id ?? ""}">
-    <span class="k">Resume workout · ${left} left</span><span class="v">${esc(cur?.name || session.title)}</span></button>`;
+    <span class="k">Resume workout · ${left} left</span><span class="v">${esc(cur?.name || session.title)}</span></button>
+    <div class="rest-alt sess-end-home">${END_LINK}</div>`;
 }

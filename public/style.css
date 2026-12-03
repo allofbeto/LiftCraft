@@ -1847,6 +1847,10 @@ body > .card .logo { margin-bottom:22px; }
 .rest-actions.col { flex-direction:column; }
 .rest-alt { display:flex; flex-wrap:wrap; justify-content:center; gap:4px 16px; }
 .rest-alt .link { font-weight:800; }
+.rest-alt .link.danger-text { color:var(--bad-text); }
+.sess-end-home { margin:-4px 0 12px; }
+.sess-bar.other { grid-template-columns:1fr auto auto; gap:8px; }
+.sess-chip.danger-text { color:var(--bad-text); }
 .sess-list { display:grid; gap:6px; width:100%; margin:6px 0; }
 .sess-row { display:flex; align-items:center; gap:10px; width:100%; padding:10px 12px; border-radius:14px; border:2px solid var(--line); background:var(--card); color:var(--text); text-align:left; cursor:pointer; }
 .sess-row.cur { border-color:var(--torch); }
