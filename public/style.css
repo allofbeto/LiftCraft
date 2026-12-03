@@ -2870,6 +2870,20 @@ label.terms-check a { color:inherit; text-decoration:underline; }
 
 /* Holds, bodyweight reps and assisted moves */
 .hold-timer { width:100%; margin-top:10px; min-height:52px; font-size:17px; font-weight:800; font-variant-numeric:tabular-nums; }
-.hold-timer.on { background:var(--torch); border-color:var(--torch); color:#fff; }
+.hold-dlg { z-index:61; }
+.hold-dlg .rest-card h2 { overflow-wrap:anywhere; }
+.hold-dlg .sess-btn { width:100%; flex:none; }
+.hold-head { display:grid; justify-items:center; gap:6px; }
+.hold-say { margin:0; font-size:15px; font-weight:800; color:var(--muted); }
+.hold-modes { display:grid; grid-template-columns:1fr 1fr; gap:8px; width:100%; }
+.hold-mode { display:grid; align-content:start; gap:4px; padding:12px 8px; border-radius:16px; border:2px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
+.hold-mode b { font-size:17px; font-weight:900; }
+.hold-mode small { font-size:12px; color:var(--muted); }
+.hold-goal { display:flex; align-items:center; justify-content:center; gap:16px; }
+.hold-goal input { width:4.6em; min-width:0; padding:4px 0; text-align:center; font-size:30px; font-weight:900; font-variant-numeric:tabular-nums;
+  border-radius:14px; border:2px dashed var(--line); background:var(--card); color:var(--text); }
+.hold-goal input:focus { border-style:solid; border-color:var(--torch); outline:none; }
+.hold-type { margin:0; font-size:12px; color:var(--muted); }
+.hold-goal button { min-width:60px; min-height:44px; border-radius:14px; border:2px solid var(--line); background:var(--card); color:var(--text); font-weight:800; cursor:pointer; }
 .weight-toggle { display:block; margin-top:10px; font-weight:700; }
 .exn-measure { display:grid; grid-template-columns:1fr 1fr; gap:6px; }

@@ -217,7 +217,7 @@ function sessTick() {
       saveSession();
       try { navigator.vibrate?.([180, 90, 180]); } catch { /* no vibration */ }
       if ($("#rest-dlg")?.open) drawRest();
-      else if (!$("#sudoku")?.open) showRest({ focus: false }); // wherever they are; in a brain game, its own bar speaks up instead
+      else if (!$("#sudoku")?.open && !$("#hold-dlg")?.open) showRest({ focus: false }); // wherever they are; not over a brain game (its own bar speaks up) or a hold being timed
     }
     const ring = $("#rest-dlg .rest-ring");
     if (ring && !session.rest.up) {
@@ -291,7 +291,7 @@ function drawRest() {
       ${lastWinHtml(item.id)}
       <button type="button" class="rest-pick-link" data-sess="rest-pick" data-id="${item.id}">${CLOCK_GLYPH} ${fmtRest(itemRest(item))} between sets · Change</button>
       <div class="rest-actions">
-        <button type="button" class="sess-btn primary big" data-sess="go" data-id="${item.id}" data-ends-rest="1">${r.up ? `Start set ${r.setNo}` : "Skip rest"}</button>
+        <button type="button" class="sess-btn primary big" data-sess="go" data-id="${item.id}" data-ends-rest="1"${r.up ? ' data-starts="1"' : ""}>${r.up ? `Start set ${r.setNo}` : "Skip rest"}</button>
         ${more}
       </div>
       ${back2}`;
@@ -308,7 +308,7 @@ function drawRest() {
       </div>
       ${back ? `<p class="rest-sub">You put this one off earlier.</p>` : ""}
       <div class="rest-actions">
-        <button type="button" class="sess-btn primary big" data-sess="go" data-id="${item.id}"${r.up ? ' data-ends-rest="1"' : ""}>${r.up ? (back ? "Do it now" : `Start ${esc(item.name)}`) : back ? "Move to it now" : `Move to ${esc(item.name)}`}</button>
+        <button type="button" class="sess-btn primary big" data-sess="go" data-id="${item.id}"${r.up ? ' data-ends-rest="1" data-starts="1"' : ""}>${r.up ? (back ? "Do it now" : `Start ${esc(item.name)}`) : back ? "Move to it now" : `Move to ${esc(item.name)}`}</button>
         ${more}
       </div>
       ${oneMore}
@@ -788,6 +788,8 @@ document.addEventListener("click", async (ev) => {
     const item = sessItem(id);
     if (item && item.state !== "done") item.state = "todo"; // brought back from later or skipped
     goToItem(id, { fromRest: !!btn.dataset.endsRest }); // only "Skip rest" / "Start…" end the countdown; "Move to…" keeps it going
+    // "Start set" on a hold: straight into the get-ready countdown, not the exercise page.
+    if (btn.dataset.starts && item && sessIsHold(item)) openHoldDialog({ exerciseId: id, name: item.name, go: true });
   } else if (act === "puzzle") {
     openSudoku({ rest: true }); // opens above the rest screen, sized to fit; the countdown keeps going
   } else if (act === "return") {

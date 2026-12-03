@@ -1190,8 +1190,8 @@ function strengthFormHtml(x, unitLabel) {
       ${measure === "hold" ? amount + weight : weight + amount}
       <button class="save-btn" type="submit" aria-label="Save set">${SAVE_ICON}</button>
     </div>
-    ${measure === "hold" ? `<button type="button" class="ghost hold-timer" data-act="hold-timer" data-hold-timer>Start timer</button>
-      <p class="form-hint muted">Start, get into position, then tap Stop. Or type it: 45 is 45 seconds, 130 is 1:30.</p>` : ""}
+    ${measure === "hold" ? `<button type="button" class="ghost hold-timer" data-act="hold-timer">Start timer</button>
+      <p class="form-hint muted">Use a stopwatch or a countdown. Or type it: 45 is 45 seconds, 130 is 1:30.</p>` : ""}
     ${measure === "assisted" ? `<p class="form-hint muted">The help from the machine or band. Less help is better; 0 means none.</p>` : ""}
     ${optional ? `<button type="button" class="link weight-toggle" data-act="toggle-extra-weight" aria-expanded="${open}">${open ? "Remove added weight" : "+ Add weight"}</button>` : ""}`;
 }
@@ -1209,7 +1209,6 @@ function celebrateRecord(set, exerciseId, { short, title, value }) {
 // Saves a timed hold from the log form.
 async function commitHold() {
   if (committing) return;
-  if (holdTimer) toggleHoldTimer(); // saving mid-hold stops the clock
   const form = $("#log-form");
   const err = form.querySelector(".error");
   err.textContent = "";
@@ -2472,7 +2471,7 @@ const actions = {
     refreshMuscles();
   },
   "hold-timer"() {
-    toggleHoldTimer();
+    openHoldDialog();
   },
   "toggle-extra-weight"(d, btn) {
     // Shown and hidden in place, so reps already typed stay put.
