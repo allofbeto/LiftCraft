@@ -63,6 +63,14 @@ for (const [name, form] of Object.entries(forms)) {
       const body = Object.fromEntries(new FormData(form));
       if (name === "reset") body.token = resetToken;
       const data = await api(AUTH_ENDPOINTS[name], { body });
+      if (data.mfa) return showMfa(data.mfa); // an admin account: on to the authenticator code
+      if (data.signIn) { // an admin reset their password: sign in again, with a code
+        form.reset();
+        resetToken = null;
+        selectTab("login");
+        forms.login.querySelector(".error").textContent = "Password changed. Log in to continue.";
+        return;
+      }
       if (name === "forgot") {
         const notice = form.querySelector(".auth-notice");
         notice.textContent = data.message;
@@ -77,6 +85,30 @@ for (const [name, form] of Object.entries(forms)) {
     } finally {
       btn.disabled = false;
     }
+  });
+}
+
+// Admins signing in on the app get the same second step as on the admin site.
+function showMfa(mfa) {
+  const mount = $("#mfa-mount");
+  forms.login.hidden = true;
+  $("#auth .tabs").hidden = true;
+  mount.hidden = false;
+  mountMfa(mount, {
+    mfa,
+    post: (body) => api("login/mfa", { body }),
+    onDone: async (u) => {
+      mount.hidden = true;
+      mount.replaceChildren();
+      forms.login.reset();
+      await start(u);
+    },
+    onBack: () => {
+      mount.hidden = true;
+      mount.replaceChildren();
+      $("#auth .tabs").hidden = false;
+      selectTab("login");
+    },
   });
 }
 

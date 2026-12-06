@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#17111d">
   <meta name="apple-mobile-web-app-title" content="TorchRep">
   <script src="/theme.js"></script>
+  <script src="/mfa-ui.js"></script>
   <title>TorchRep</title>
   <link rel="icon" type="image/png" href="/brand/favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="/brand/icon-192.png">
@@ -52,6 +53,8 @@
         <button class="primary" type="submit">Log in</button>
         <button class="link center" type="button" data-show="forgot">Forgot password?</button>
       </form>
+
+      <div id="mfa-mount" hidden></div>
 
       <form id="forgot-form" novalidate hidden>
         <h2 class="auth-title">Reset your password</h2>

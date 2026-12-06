@@ -4,6 +4,7 @@ import { queueEmail, enqueue, runJob } from "./jobs.js";
 import { json, jsonWithCookies, toHex, fromHex, sha256, timingSafeEqual, randomToken, clientIp } from "./util.js";
 import { audit, tooMany, hit } from "./security.js";
 import { codeRequired, claimCode, releaseCode, attachCode } from "./beta.js";
+import { startChallenge, finishChallenge } from "./mfa.js";
 
 export { json, toHex };
 
@@ -46,14 +47,15 @@ const clearCookie = (name) => `${name}=; HttpOnly; SameSite=Lax; Path=/; Max-Age
 
 const userAgent = (request) => String(request.headers.get("user-agent") || "").slice(0, 200);
 
-export async function createSession(env, request, userId, { impersonatorId = null, minutes = SESSION_DAYS * 1440 } = {}) {
+// `mfa` marks a session that passed the second sign-in step. Admin sessions without it don't count (see currentUser).
+export async function createSession(env, request, userId, { impersonatorId = null, minutes = SESSION_DAYS * 1440, mfa = false } = {}) {
   const token = randomToken();
   const now = Date.now();
   await env.DB.prepare(
-    `INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_seen_at, user_agent, impersonator_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_seen_at, user_agent, impersonator_id, mfa_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(await sha256(token), userId, now + minutes * MINUTE, now, now, userAgent(request), impersonatorId)
+    .bind(await sha256(token), userId, now + minutes * MINUTE, now, now, userAgent(request), impersonatorId, mfa ? now : null)
     .run();
   return { token, cookie: cookie("session", token, new URL(request.url), minutes * 60) };
 }
@@ -65,7 +67,7 @@ export async function currentUser(request, env, ctx, token = getCookie(request, 
   const now = Date.now();
   const row = await env.DB.prepare(
     `SELECT u.id, u.public_id, u.email, u.first_name, u.last_name, u.role, u.status,
-            u.squad_reactions, u.squad_meal_nudge, u.training_days, u.avatar_at, s.impersonator_id, s.last_seen_at
+            u.squad_reactions, u.squad_meal_nudge, u.training_days, u.avatar_at, s.impersonator_id, s.last_seen_at, s.mfa_at
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`,
   )
@@ -73,6 +75,9 @@ export async function currentUser(request, env, ctx, token = getCookie(request, 
     .first();
   if (!row) return null;
   if (row.status !== "active" && !row.impersonator_id) return null; // suspended
+  // An admin session counts only after the second step. This also covers sessions from before MFA
+  // existed and accounts promoted to admin later. (Viewing as someone is the admin's own MFA'd session.)
+  if (row.role === "admin" && !row.impersonator_id && !row.mfa_at) return null;
 
   if (!row.last_seen_at || now - row.last_seen_at > SEEN_EVERY_MS) {
     const writes = [env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?").bind(now, tokenHash)];
@@ -240,8 +245,27 @@ async function login(request, env, url) {
   const admin = isAdminHost(url);
   if (admin && row.role !== "admin") return json({ error: "Only admin accounts can sign in here." }, 403);
 
+  // Admins go on to the authenticator step instead of getting a session (src/mfa.js).
+  if (row.role === "admin") {
+    const started = await startChallenge(env, row, admin);
+    if (started.error) return json({ error: started.error }, started.status);
+    return json({ mfa: started.mfa });
+  }
+
   const { cookie: c } = await createSession(env, request, row.id, admin ? { minutes: ADMIN_SESSION_HOURS * 60 } : {});
   return json({ user: publicUser(row) }, 200, { "set-cookie": c });
+}
+
+async function loginMfa(request, env) {
+  const body = await request.json().catch(() => ({}));
+  const r = await finishChallenge(request, env, body);
+  if (r.error) return json({ error: r.error }, r.status);
+  const { cookie: c } = await createSession(env, request, r.user.id, {
+    minutes: r.adminHost ? ADMIN_SESSION_HOURS * 60 : SESSION_DAYS * 1440,
+    mfa: true,
+  });
+  const extra = r.recoveryCodes ? { recoveryCodes: r.recoveryCodes } : r.recoveryLeft !== undefined ? { recoveryLeft: r.recoveryLeft } : {};
+  return json({ user: publicUser(r.user), ...extra }, 200, { "set-cookie": c });
 }
 
 async function logout(request, env, url) {
@@ -374,12 +398,14 @@ async function resetPassword(request, env, url, ctx) {
   ]);
   await audit(env, request, { actor: { publicId: row.public_id, role: row.role }, action: "password.reset", target: row.public_id });
 
-  const { cookie: c } = await createSession(env, request, row.id);
   await queueEmail(env, ctx, {
     to: row.email,
     template: "password_changed",
     data: { firstName: row.first_name, appUrl: appUrl(env, url) },
   }).catch((e) => console.error("password changed email:", e));
+  // An admin signs in again afterwards, so the authenticator step can't be skipped.
+  if (row.role === "admin") return json({ ok: true, signIn: true });
+  const { cookie: c } = await createSession(env, request, row.id);
   return json({ user: publicUser(row) }, 200, { "set-cookie": c });
 }
 
@@ -467,6 +493,8 @@ export async function handleAuth(request, env, url, ctx) {
   switch (route) {
     case "POST /api/login":
       return login(request, env, url);
+    case "POST /api/login/mfa":
+      return loginMfa(request, env);
     case "POST /api/logout":
       return logout(request, env, url);
     case "GET /api/me":

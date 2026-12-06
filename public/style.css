@@ -2891,3 +2891,11 @@ label.terms-check a { color:inherit; text-decoration:underline; }
 .hold-goal button { min-width:60px; min-height:44px; border-radius:14px; border:2px solid var(--line); background:var(--card); color:var(--text); font-weight:800; cursor:pointer; }
 .weight-toggle { display:block; margin-top:10px; font-weight:700; }
 .exn-measure { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+
+/* Two-step sign-in (mfa-ui.js) */
+.mfa-form { display:grid; gap:12px; }
+.mfa-setup { display:grid; gap:6px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--bg); }
+.mfa-key-label { margin:0; font-size:12px; color:var(--muted); }
+.mfa-key { font-size:16px; letter-spacing:.08em; word-break:break-all; user-select:all; }
+.mfa-open { font-size:14px; }
+.mfa-codes { list-style:none; margin:0; padding:12px; display:grid; grid-template-columns:1fr 1fr; gap:6px 16px; border:1px solid var(--line); border-radius:10px; background:var(--bg); font-family:ui-monospace,Menlo,monospace; font-size:15px; user-select:all; }

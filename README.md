@@ -71,6 +71,20 @@ Sign up in the app first, then run this with your own email address:
 npx wrangler d1 execute liftcraft-db --local --command "UPDATE users SET role='admin' WHERE email='you@example.com'"
 ```
 
+### Admin two-step sign-in
+
+Admin accounts (on the admin site or the app) sign in with their password and then a 6-digit code from an
+authenticator app. The first sign-in shows a key to add to the app and 8 one-time recovery codes. Authenticator
+secrets are encrypted with `MFA_ENCRYPTION_KEY`, so put a long random string in `.dev.vars` (and, for the live
+site, `npx wrangler secret put MFA_ENCRYPTION_KEY` **before** deploying, or admins can't sign in):
+
+```sh
+printf 'MFA_ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" >> .dev.vars
+```
+
+Lost phone and recovery codes? `scripts/reset-mfa.sh you@example.com [--remote]` clears it, and they set it up again.
+Don't change `MFA_ENCRYPTION_KEY` once admins are enrolled; their codes stop working until you reset them.
+
 ### If something goes wrong
 
 | You see | Fix |

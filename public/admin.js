@@ -699,13 +699,25 @@ function renderLogin() {
     err.textContent = "";
     btn.disabled = true;
     try {
-      await api("login", { body: Object.fromEntries(new FormData(form)) });
+      const data = await api("login", { body: Object.fromEntries(new FormData(form)) });
+      if (data.mfa) return showMfa(data.mfa);
       boot();
     } catch (ex) {
       err.textContent = ex.message;
       btn.disabled = false;
     }
   };
+}
+
+// Admins also enter a code from their authenticator app (set up on first sign-in).
+function showMfa(mfa) {
+  main.innerHTML = '<section class="adm-card adm-login"><div id="mfa-mount"></div></section>';
+  mountMfa($("#mfa-mount"), {
+    mfa,
+    post: (body) => api("login/mfa", { body }),
+    onDone: () => boot(),
+    onBack: renderLogin,
+  });
 }
 
 // The side menu slides in on narrow screens; on wide ones it's always there (admin.css).
