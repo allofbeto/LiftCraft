@@ -224,7 +224,7 @@ const planChoices = (name, chosen, options) => `
 
 const wizNumber = (id, label, value, suffix = "") => `
   <label class="wiz-field">${label}
-    <span class="wiz-input"><input id="${id}" type="number" inputmode="decimal" step="any" value="${esc(value)}">${suffix ? `<em>${suffix}</em>` : ""}</span>
+    <span class="wiz-input"><input id="${id}"${id.endsWith("weight") ? " data-ghost" : ""} type="number" inputmode="decimal" step="any" value="${esc(value)}">${suffix ? `<em>${suffix}</em>` : ""}</span>
   </label>`;
 
 /* ---------- the steps ---------- */

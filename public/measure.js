@@ -6,11 +6,14 @@
 // Each set also carries a style ("", "hold" or "assisted"), so changing an exercise's type never
 // changes what an old set meant.
 
-const MEASURE_CHOICES = [
+// What a new exercise can track, as [value, name, examples]. "time" is a hold or time-only cardio
+// (the form asks which), and "distance" is cardio with time and distance.
+const TRACK_CHOICES = [
   ["weight", "Weight + reps", "Bench, squat"],
-  ["reps", "Reps", "Sit-ups, push-ups"],
-  ["hold", "Hold", "Planks, wall sits"],
-  ["assisted", "Assisted", "Help weight"],
+  ["reps", "Just reps", "Sit-ups, push-ups"],
+  ["time", "Time", "Planks, jump rope"],
+  ["distance", "Time + distance", "Runs, rides, rows"],
+  ["assisted", "Assisted", "Help weight + reps"],
 ];
 
 const measureOf = (x) => (!x || x.kind === "cardio" ? "" : x.measure || "weight");
@@ -88,15 +91,12 @@ function holdDialog() {
     const btn = e.target.closest("[data-hold]");
     if (btn && holdRun) holdActions[btn.dataset.hold](btn);
   });
-  // A typed goal. The box empties when tapped, so the digits don't pile onto the old time; left
-  // empty, the old time stays.
+  // A typed goal. Tap to retype (app.js) empties the box and ghosts the old time; left empty, the
+  // old time stays.
   const goalBox = (e) => holdRun && e.target.matches(".hold-goal input") && e.target;
   dlg.addEventListener("focusin", (e) => {
     const box = goalBox(e);
-    if (!box) return;
-    holdRun.before = holdRun.goal;
-    box.placeholder = box.value;
-    box.value = "";
+    if (box) holdRun.before = holdRun.goal;
   });
   dlg.addEventListener("input", (e) => {
     const box = goalBox(e);
@@ -150,7 +150,7 @@ function drawHoldDialog() {
     body = `${head(blaze, timer ? "Timer: counts down from your goal." : "Stopwatch: counts up until you stop.")}
       <h2>${esc(r.name)}</h2>
       ${timer ? `<div class="hold-goal" role="group" aria-label="Goal time">
-        <button type="button" data-hold="goal" data-by="-5" aria-label="5 seconds less">−5s</button><input type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="go" data-mode="sec" aria-label="Goal time, mm:ss" value="${timeValue(r.goal, "sec")}"><button type="button" data-hold="goal" data-by="5" aria-label="5 seconds more">+5s</button></div>
+        <button type="button" data-hold="goal" data-by="-5" aria-label="5 seconds less">−5s</button><input type="text" data-ghost inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="go" data-mode="sec" aria-label="Goal time, mm:ss" value="${timeValue(r.goal, "sec")}"><button type="button" data-hold="goal" data-by="5" aria-label="5 seconds more">+5s</button></div>
         <p class="hold-type">Tap the time to type it: 45 is 45 seconds, 130 is 1:30.</p>` : ""}
       <button type="button" class="sess-btn primary big" data-hold="start">Start</button>
       <button type="button" class="sess-btn" data-hold="mode" data-mode="${timer ? "stopwatch" : "timer"}">Swap to ${timer ? "stopwatch" : "timer"}</button>

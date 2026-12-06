@@ -159,6 +159,78 @@ function homeTodayHtml() {
   </section>`;
 }
 
+/* ---------- the day's first open: today's quests in a modal ---------- */
+// Once a day for each person on this device: when the app opens, or comes back to the front on a
+// new day. It stays out of the way mid-workout, during setup and on links to somewhere specific.
+
+const DAILY_SEEN_KEY = "torchrep-daily-quests";
+// The reveal: the first quest lands after the title, then one every step. style.css reads both.
+const DAILY_FIRST_MS = 650;
+const DAILY_STEP_MS = 500;
+
+// Returns true when the modal is showing or waiting its turn; onClose then runs after it closes.
+function showDailyQuests(onClose) {
+  const t = game?.today;
+  const today = localKey(new Date());
+  if (!user || user.viewAs || t?.day !== today || !t.quests.length) return false;
+  const key = `${DAILY_SEEN_KEY}:${user.id}`;
+  try { if (localStorage.getItem(key) === today) return false; } catch { return false; } // storage blocked: rather never than every time
+  if (session?.day === today || ["coach", "share", "squad"].includes(current?.view)) return false; // next time
+  const seen = () => { try { localStorage.setItem(key, today); } catch { /* storage blocked */ } };
+  if (current?.view === "quests") { seen(); return false; } // they're already looking at them
+  // Something else is up (a level up, say): wait for it to close.
+  const other = document.querySelector("dialog[open]");
+  if (other) {
+    if (other.id !== "daily-quests") other.addEventListener("close", () => setTimeout(() => showDailyQuests(onClose) || onClose?.()), { once: true });
+    return true;
+  }
+  let dlg = $("#daily-quests");
+  if (!dlg) {
+    dlg = document.createElement("dialog");
+    dlg.id = "daily-quests";
+    dlg.className = "rest-dlg daily-dlg";
+    dlg.setAttribute("aria-labelledby", "daily-title");
+    document.body.append(dlg);
+    dlg.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-daily]");
+      if (!btn && e.target !== dlg) return; // a tap outside the card closes it too
+      dlg.close();
+      if (btn?.dataset.daily === "open") location.hash = "#/quests";
+    });
+  }
+  const done = t.done === t.quests.length;
+  dlg.innerHTML = `
+    <div class="rest-card" style="--first:${DAILY_FIRST_MS}ms;--step:${DAILY_STEP_MS}ms;--n:${t.quests.length}">
+      <div class="rest-head"><span class="daily-rays" aria-hidden="true"></span>${idleSprite(t.quests.find((q) => !q.done)?.who || "torch", { small: true, cls: "rest-art" })}</div>
+      <p class="rest-k">${t.restDay ? "Rest day" : t.planDay ? esc(t.planDay) : "Today"}</p>
+      <h2 id="daily-title">Daily quests</h2>
+      <p class="rest-sub">${done ? "All done already. Nice work!" : `Finish all ${t.quests.length} for a <b>+50 XP</b> bonus`}</p>
+      <div class="quest-list">${t.quests.map((q, i) => `<div class="daily-q" style="--i:${i};--qc:${QUEST_COLOR[q.who]}">${questRow(q, { go: false })}</div>`).join("")}</div>
+      <button type="button" class="primary" data-daily="close">Let's go!</button>
+      <button type="button" class="ghost" data-daily="open">Open quests</button>
+    </div>`;
+  if (onClose) dlg.addEventListener("close", onClose, { once: true });
+  seen();
+  dlg.showModal();
+  // A burst of flame as each quest lands.
+  const run = (dlg.run = (dlg.run || 0) + 1);
+  dlg.querySelectorAll(".daily-q img").forEach((img, i) => setTimeout(() => {
+    if (!dlg.open || dlg.run !== run) return;
+    const r = img.getBoundingClientRect();
+    flameBurst(r.left + r.width / 2, r.top + r.height / 2);
+  }, DAILY_FIRST_MS + i * DAILY_STEP_MS + 250));
+  return true;
+}
+
+// Left open overnight: coming back on a new day brings the new quests.
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState !== "visible" || !user || !game || game.today.day === localKey(new Date())) return;
+  await loadGame();
+  if (current?.view === "quests") drawQuests();
+  else if (!current?.view && $("#home-today")) $("#home-today").outerHTML = homeTodayHtml();
+  showDailyQuests();
+});
+
 /* ---------- the Daily Quest screen ---------- */
 
 async function renderQuests() {
@@ -249,7 +321,7 @@ function streakHint(g) {
   return g.today.plan ? "Train today to keep it going" : "Finish any quest today to keep it going";
 }
 
-function questRow(q) {
+function questRow(q, { go: withGo = true } = {}) {
   const go = {
     plan: q.next ? `<button class="quest-go" data-go="#/exercise/${q.next}">Go</button>` : "",
     workout: `<button class="quest-go" data-go="#/workouts">Go</button>`,
@@ -264,7 +336,7 @@ function questRow(q) {
     <div class="quest-main"><b>${esc(q.title)}</b>
       <span class="quest-bar"><i style="width:${pct(q) * 100}%"></i></span>
       <small>${esc(questLeft(q))}</small></div>
-    ${q.done ? `<span class="q-check big">✓</span>` : go || ""}
+    ${q.done ? `<span class="q-check big">✓</span>` : (withGo && go) || ""}
   </div>`;
 }
 

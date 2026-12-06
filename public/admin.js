@@ -49,6 +49,10 @@ const EVENT_LABELS = {
   "admin.beta.approve": "Approved beta application",
   "admin.beta.decline": "Declined beta application",
   "admin.beta.resend": "Resent beta code",
+  "admin.feedback_done": "Marked feedback done",
+  "admin.feedback_reopen": "Reopened feedback",
+  "admin.feedback_tags": "Tagged feedback",
+  "admin.feedback_delete": "Deleted feedback",
   "admin.cost_add": "Added a running cost",
   "admin.cost_remove": "Removed a running cost",
   "account.export": "User downloaded their data",
@@ -307,7 +311,7 @@ async function renderUser(id) {
       </dl>
       <div class="adm-counts">
         ${count("Exercises", d.counts.exercises)}${count("Sets logged", d.counts.sets)}${count("Foods logged", d.counts.foodsLogged)}
-        ${count("Recipes", d.counts.recipes)}${count("Body logs", d.counts.bodyLogs)}${count("Folders", d.counts.folders)}
+        ${count("Recipes", d.counts.recipes)}${count("Body logs", d.counts.bodyLogs)}${count("Folders", d.counts.folders)}${count("Feedback sent", d.counts.feedback)}
       </div>
     </section>
 
@@ -552,7 +556,7 @@ async function loadBeta() {
     list.innerHTML = `<p class="error">${esc(ex.message)}</p>`;
     return;
   }
-  showBetaWaiting(d.counts.pending); // straight away after an approval or decline
+  showWaiting("beta", d.counts.pending); // straight away after an approval or decline
   const all = d.counts.pending + d.counts.approved + d.counts.declined;
   const tabs = [["pending", "Pending", d.counts.pending], ["approved", "Approved", d.counts.approved], ["declined", "Declined", d.counts.declined], ["all", "All", all]];
   $("#beta-filters").innerHTML = tabs.map(([k, label, n]) =>
@@ -631,6 +635,155 @@ const betaActions = {
   },
 };
 
+/* ---------- feedback ---------- */
+// What beta testers send from the button in the app: search, filter, tag, mark done, reply or
+// delete, and a count for each tester.
+
+const FEEDBACK_BADGE = { bug: () => badge("Bug", "bad"), idea: () => badge("Idea", "info"), other: () => badge("Other", "warnb") };
+const fbState = { q: "", status: "open", kind: "", tag: "", from: "", sort: "newest" };
+let fbData = { feedback: [], testers: [] };
+
+async function renderFeedback() {
+  main.innerHTML = `
+    <h1 class="adm-h1">Feedback</h1>
+    <p class="muted">Sent by beta testers from the app.</p>
+    <form class="adm-search" role="search" id="fbk-form">
+      <input id="fbk-q" type="search" placeholder="Search messages, names, emails, screens or tags" aria-label="Search feedback" value="${esc(fbState.q)}" autocomplete="off">
+    </form>
+    <div class="adm-filterbar" id="fbk-selects"></div>
+    <details class="adm-card adm-details" id="fbk-testers"><summary>By beta tester</summary><div></div></details>
+    <div class="adm-list" id="fbk-list"><p class="muted">Loading…</p></div>`;
+  const q = $("#fbk-q");
+  q.oninput = () => ((fbState.q = q.value.trim()), drawFeedback());
+  $("#fbk-form").onsubmit = (e) => e.preventDefault();
+  $("#fbk-list").onclick = onFeedbackClick;
+  $("#fbk-testers").onclick = (e) => {
+    const b = e.target.closest("[data-from]");
+    if (!b) return;
+    Object.assign(fbState, { from: b.dataset.from, status: "", kind: "", tag: "", q: "" });
+    q.value = "";
+    drawFeedbackFilters();
+    drawFeedback();
+  };
+  await loadFeedback();
+}
+
+async function loadFeedback() {
+  try {
+    fbData = await api("admin/feedback");
+  } catch (ex) {
+    const list = $("#fbk-list");
+    if (list) list.innerHTML = `<p class="error">${esc(ex.message)}</p>`;
+    return;
+  }
+  showWaiting("feedback", fbData.feedback.filter((x) => !x.doneAt).length);
+  if (!$("#fbk-list")) return; // they've moved on
+  drawFeedbackFilters();
+  drawTesters();
+  drawFeedback();
+}
+
+const allTags = () => [...new Set(fbData.feedback.flatMap((x) => x.tags))].sort();
+
+function drawFeedbackFilters() {
+  const tags = allTags();
+  const senders = fbData.testers.filter((t) => t.total);
+  if (!tags.includes(fbState.tag)) fbState.tag = "";
+  if (!senders.some((t) => t.accountId === fbState.from)) fbState.from = "";
+  filterBar($("#fbk-selects"), [
+    ["Status", "status", [["open", "Open"], ["done", "Done"], ["", "All"]]],
+    ["Kind", "kind", [ANY, ["bug", "Bug"], ["idea", "Idea"], ["other", "Other"]]],
+    ["Tag", "tag", [ANY, ...tags.map((t) => [esc(t), esc(t)])]],
+    ["From", "from", [ANY, ...senders.map((t) => [t.accountId, `${esc(t.name)} (${t.total})`])]],
+    ["Sort by", "sort", [["newest", "Newest"], ["oldest", "Oldest"]]],
+  ], fbState, drawFeedback);
+}
+
+function drawTesters() {
+  const rows = fbData.testers;
+  $("#fbk-testers summary").textContent = `By beta tester (${rows.filter((t) => t.total).length} of ${rows.length} have sent feedback)`;
+  $("#fbk-testers div").innerHTML = rows.length ? `
+    <table class="adm-table"><thead><tr><th>Tester</th><th>Sent</th><th>Open</th><th>Last sent</th></tr></thead><tbody>
+      ${rows.map((t) => `<tr>
+        <td><a href="#/user/${esc(t.accountId)}">${esc(t.name)}</a>${t.beta ? "" : ` <span class="muted">(no longer a tester)</span>`}</td>
+        <td>${t.total ? `<button type="button" class="adm-clear" data-from="${esc(t.accountId)}" aria-label="Show ${t.total} from ${esc(t.name)}">${num(t.total)}</button>` : "0"}</td>
+        <td>${num(t.open)}</td>
+        <td class="muted">${esc(ago(t.lastAt))}</td></tr>`).join("")}
+    </tbody></table>` : `<p class="muted">No beta testers yet.</p>`;
+}
+
+function drawFeedback() {
+  const { q, status, kind, tag, from, sort } = fbState;
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = fbData.feedback.filter((x) => {
+    if (status && (status === "done") !== !!x.doneAt) return false;
+    if ((kind && x.kind !== kind) || (tag && !x.tags.includes(tag)) || (from && x.accountId !== from)) return false;
+    const text = `${x.message} ${x.name} ${x.email} ${x.page} ${x.tags.join(" ")}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+  if (sort === "oldest") shown.reverse();
+  const empty = !fbData.feedback.length ? "No feedback yet."
+    : status === "open" && !q && !kind && !tag && !from ? "Nothing open. Nice." : "No feedback matches.";
+  $("#fbk-list").innerHTML = shown.length
+    ? `<p class="muted">${num(shown.length)} shown</p>${shown.map(feedbackCard).join("")}`
+    : `<p class="muted">${empty}</p>`;
+}
+
+function feedbackCard(x) {
+  const btn = (act, label, cls = "") => `<button type="button" data-fbk="${act}" class="${cls}">${label}</button>`;
+  const subject = encodeURIComponent("Your TorchRep feedback");
+  return `
+    <article class="adm-card adm-beta" data-id="${x.id}">
+      <div>
+        <strong>${esc(x.name)}</strong> ${(FEEDBACK_BADGE[x.kind] || FEEDBACK_BADGE.other)()} ${x.doneAt ? badge("Done", "ok") : ""}
+        <div class="muted">${esc(x.email)} · <a href="#/user/${esc(x.accountId)}">account</a></div>
+        <div class="muted adm-beta-meta">${esc(when(x.sentAt))} · on ${esc(x.page)}</div>
+        <div class="muted adm-beta-meta">${esc(x.device)}</div>
+      </div>
+      <blockquote class="adm-beta-note">${esc(x.message)}</blockquote>
+      ${x.tags.length ? `<div class="adm-tags">${x.tags.map((t) =>
+        `<button type="button" data-fbk="untag" data-tag="${esc(t)}" aria-label="Remove tag ${esc(t)}">${esc(t)} <span aria-hidden="true">×</span></button>`).join("")}</div>` : ""}
+      <div class="adm-actions">
+        ${x.doneAt ? btn("reopen", "Reopen") : btn("done", "Mark done", "go")}
+        ${btn("tag", "Add tag")}
+        <a class="adm-btn" href="mailto:${encodeURIComponent(x.email).replace("%40", "@")}?subject=${subject}">Reply</a>
+        ${btn("delete", "Delete", "danger")}
+      </div>
+    </article>`;
+}
+
+async function onFeedbackClick(e) {
+  const b = e.target.closest("[data-fbk]");
+  if (!b) return;
+  const x = fbData.feedback.find((f) => String(f.id) === b.closest("[data-id]").dataset.id);
+  if (!x) return;
+  const path = `admin/feedback/${x.id}`;
+  const act = b.dataset.fbk;
+  try {
+    if (act === "done" || act === "reopen") await api(path, { body: { done: act === "done" } });
+    else if (act === "untag") await api(path, { body: { tags: x.tags.filter((t) => t !== b.dataset.tag) } });
+    else if (act === "tag") {
+      const used = allTags().filter((t) => !x.tags.includes(t));
+      const added = await ask({
+        title: "Add a tag",
+        message: used.length ? `Already in use: ${used.join(", ")}` : "A short label, like workout or share. Separate several with commas.",
+        label: "Tag", confirmLabel: "Add",
+        submit: (v) => api(path, { body: { tags: [...x.tags, ...v.split(",")] } }),
+      });
+      if (!added) return;
+    } else if (act === "delete") {
+      const gone = await ask({
+        title: "Delete this feedback?", message: `From ${x.name}. It can't be brought back.`, confirmLabel: "Delete", danger: true,
+        submit: () => api(path, { method: "DELETE" }),
+      });
+      if (!gone) return;
+    }
+  } catch (ex) {
+    notice(ex.message);
+  }
+  await loadFeedback();
+}
+
 /* ---------- audit log ---------- */
 
 function eventsTable(events, withTarget) {
@@ -658,7 +811,7 @@ async function renderAudit() {
 
 function route() {
   const [, view, id] = location.hash.split("/");
-  const section = view === "usage" ? (INSIGHT_VIEWS[id] ? id : "overview") : ["audit", "beta", "waitlist"].includes(view) ? view : "accounts";
+  const section = view === "usage" ? (INSIGHT_VIEWS[id] ? id : "overview") : ["audit", "beta", "feedback", "waitlist"].includes(view) ? view : "accounts";
   for (const a of document.querySelectorAll(".adm-nav a")) {
     const on = a.dataset.nav === section;
     a.classList.toggle("active", on);
@@ -666,10 +819,11 @@ function route() {
   }
   openNav(false);
   window.scrollTo(0, 0);
-  if (view !== "beta") checkBeta(); // that page counts them itself
+  checkWaiting(["beta", "feedback"].includes(view) ? view : null); // those pages count their own
   if (view === "usage") return renderUsage(section);
   if (view === "waitlist") return renderWaitlist();
   if (view === "beta") return renderBeta();
+  if (view === "feedback") return renderFeedback();
   if (view === "user" && id) return renderUser(id);
   if (view === "audit") return renderAudit();
   return renderSearch();
@@ -736,32 +890,49 @@ $("#adm-logout").onclick = async () => {
   boot();
 };
 
-/* ---------- new beta applications ---------- */
-// The number waiting for an answer, on the Beta testers menu item, the phone's menu button and the
-// tab title. Checked on every page change and once a minute while the panel is in view.
-let betaWaiting = null; // null until first checked
-function showBetaWaiting(n) {
-  const arrived = betaWaiting !== null && n > betaWaiting ? n - betaWaiting : 0;
-  betaWaiting = n;
-  for (const el of [$("#beta-pill"), $("#menu-pill")]) {
-    el.textContent = n > 99 ? "99+" : n;
-    el.hidden = !n;
+/* ---------- notifications ---------- */
+// What's waiting: beta applications to answer and feedback still open. Each has a number on its menu
+// item; their total is on the phone's menu button and the tab title. Checked on every page change and
+// once a minute while the panel is in view, with a notice when something new arrives.
+const WAITING = {
+  beta: { pill: "#beta-pill", one: "New beta application", many: "new beta applications", label: "waiting for an answer" },
+  feedback: { pill: "#feedback-pill", one: "New feedback", many: "new pieces of feedback", label: "open" },
+};
+const waiting = {}; // empty until first checked
+function showWaiting(kind, n) {
+  const { pill, one, many, label } = WAITING[kind];
+  const arrived = waiting[kind] !== undefined && n > waiting[kind] ? n - waiting[kind] : 0;
+  waiting[kind] = n;
+  const short = (v) => (v > 99 ? "99+" : v);
+  const total = Object.values(waiting).reduce((a, b) => a + b, 0);
+  for (const [el, v] of [[$(pill), n], [$("#menu-pill"), total]]) {
+    el.textContent = short(v);
+    el.hidden = !v;
   }
-  $("#beta-pill").setAttribute("aria-label", `${n} waiting for an answer`);
-  $("#adm-menu").setAttribute("aria-label", n ? `Menu, ${n} beta ${n === 1 ? "application" : "applications"} waiting` : "Menu");
-  document.title = n ? `(${n}) TorchRep Admin` : "TorchRep Admin";
-  if (arrived) notice(arrived === 1 ? "New beta application" : `${arrived} new beta applications`);
+  $(pill).setAttribute("aria-label", `${n} ${label}`);
+  $("#adm-menu").setAttribute("aria-label", total ? `Menu, ${total} waiting` : "Menu");
+  document.title = total ? `(${total}) TorchRep Admin` : "TorchRep Admin";
+  if (arrived) notice(arrived === 1 ? one : `${arrived} ${many}`);
+  return arrived;
 }
-async function checkBeta() {
+async function checkWaiting(skip) {
   if (!document.body.classList.contains("signed-in") || document.hidden) return;
-  try {
-    showBetaWaiting((await api("admin/beta?status=pending")).counts.pending);
-  } catch {
-    /* try again next time */
+  const checks = {
+    beta: async () => (await api("admin/beta?status=pending")).counts.pending,
+    feedback: async () => (await api("admin/feedback?count=1")).open,
+  };
+  for (const [kind, count] of Object.entries(checks)) {
+    if (kind === skip) continue;
+    try {
+      // On the Feedback page, new ones show up in the list too.
+      if (showWaiting(kind, await count()) && kind === "feedback" && $("#fbk-list")) loadFeedback();
+    } catch {
+      /* try again next time */
+    }
   }
 }
-setInterval(checkBeta, 60000);
-document.addEventListener("visibilitychange", checkBeta);
+setInterval(checkWaiting, 60000);
+document.addEventListener("visibilitychange", () => checkWaiting());
 
 async function boot() {
   let me = null;

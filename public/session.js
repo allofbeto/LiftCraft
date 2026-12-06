@@ -199,7 +199,15 @@ const restAdj = (sec) => session?.restSec ?? sec;
 const itemRest = (item) => restAdj(item.restSec || 90); // rest between this exercise's sets
 const betweenRest = (item) => restAdj(item.kind === "cardio" ? SESS_BETWEEN : Math.max(item.restSec || 0, SESS_BETWEEN));
 
+// Stops the exercise page's "Resting" count until their next set (or until more rest is added).
+function markWorking() {
+  session.workingAt = nowStamp(sessToday());
+  saveSession();
+  tickRest();
+}
+
 function startRest(sec, what) {
+  delete session.workingAt;
   session.rest = { ...what, total: sec, endAt: Date.now() + sec * 1000, up: false };
   saveSession();
   showRest();
@@ -215,7 +223,7 @@ function sessTick() {
     const left = restLeft();
     if (left === 0 && !session.rest.up) {
       session.rest.up = true; // rest's up: buzz once and show the go button
-      saveSession();
+      markWorking(); // from here they're taken to be exercising, whether or not they tap it
       try { navigator.vibrate?.([180, 90, 180]); } catch { /* no vibration */ }
       if ($("#rest-dlg")?.open) drawRest();
       else if (!$("#sudoku")?.open && !$("#hold-dlg")?.open) showRest({ focus: false }); // wherever they are; not over a brain game (its own bar speaks up) or a hold being timed
@@ -355,11 +363,13 @@ function redrawSessBar() {
 function goToItem(id, { fromRest = false } = {}) {
   session.at = id;
   saveSession();
-  // Moving around never ends a rest: the countdown keeps going in the pill at the bottom, whichever
-  // exercise they're on. It ends when they tap its own "Skip rest" / "Start" button, or when it's
-  // already up and they get back to the exercise it was for.
+  // Moving around doesn't end a running countdown: it keeps going in the pill at the bottom,
+  // whichever exercise they're on. It ends when they tap its own "Skip rest" / "Start" button, or
+  // once it's at 0 and they start or move on to any exercise: they're exercising now.
   const r = session.rest;
-  closeRest(!r || (r.id === id && (fromRest || r.up)));
+  const working = !r || r.up || (r.id === id && fromRest);
+  if (working) markWorking(); // "Skip rest", or on to an exercise with the timer at 0
+  closeRest(working);
   if (location.hash !== `#/exercise/${id}`) location.hash = `#/exercise/${id}`;
   else redrawSessBar();
 }
@@ -659,6 +669,8 @@ function bumpRest(delta) {
     r.total = Math.max(r.total + change, restLeft());
   }
   r.up = false;
+  delete session.workingAt; // more rest: they're resting again
+  tickRest();
   // What the countdown now shows is the rest from now on (see restAdj): 15s on the clock means
   // 15s rests; +30s on a 15s rest makes them 45s. Extra time after it ran out is just for now.
   if (!wasUp) session.restSec = Math.min(REST_MAX, Math.max(REST_MIN, restLeft()));
@@ -718,8 +730,8 @@ const REST_MIN = 10, REST_MAX = 600;
 function restCustomHtml(kind, id, cur) {
   return `<form class="rest-custom" data-rest-custom="${kind}" data-id="${id}" novalidate>
       <span class="rest-custom-k">Or type your own</span>
-      <label><input type="number" name="min" inputmode="numeric" min="0" max="10" value="${Math.floor(cur / 60)}" aria-label="Minutes"><small>min</small></label>
-      <label><input type="number" name="sec" inputmode="numeric" min="0" max="59" step="5" value="${cur % 60}" aria-label="Seconds"><small>sec</small></label>
+      <label><input type="number" data-ghost name="min" inputmode="numeric" min="0" max="10" value="${Math.floor(cur / 60)}" aria-label="Minutes"><small>min</small></label>
+      <label><input type="number" data-ghost name="sec" inputmode="numeric" min="0" max="59" step="5" value="${cur % 60}" aria-label="Seconds"><small>sec</small></label>
       <button type="submit" class="rest-custom-go">Use</button>
       <p class="rest-custom-err" role="alert"></p>
     </form>`;
@@ -895,7 +907,8 @@ document.addEventListener("click", async (ev) => {
     const item = sessItem(id);
     item.state = sessSetsToday(id) ? "done" : "skipped";
     const next = sessNext();
-    if (next) {
+    if (next && session.rest?.up) goToItem(next.id); // already rested: straight to work, no new countdown
+    else if (next) {
       saveSession();
       startRest(betweenRest(item), { kind: "next", id: next.id, from: id });
       redrawSessBar();

@@ -505,7 +505,7 @@ function coachFoot(pending) {
   const suffix = typeof a.suffix === "function" ? a.suffix() : a.suffix;
   const value = c[a.key] ?? coachChat.defaults[a.key] ?? "";
   return `<form class="coach-form" data-coach-form="number">${err}<div class="coach-row">
-    <span class="wiz-input"><input id="coach-input" type="number" inputmode="${a.whole ? "numeric" : "decimal"}" step="any" value="${esc(String(value))}" aria-label="${esc(s.say(c))}"><em>${esc(suffix)}</em></span>
+    <span class="wiz-input"><input id="coach-input" ${a.key === "weight" ? "data-ghost " : ""}type="number" inputmode="${a.whole ? "numeric" : "decimal"}" step="any" value="${esc(String(value))}" aria-label="${esc(s.say(c))}"><em>${esc(suffix)}</em></span>
     <button class="primary" type="submit">Send</button></div></form>`;
 }
 
@@ -1038,10 +1038,10 @@ function drawDiy() {
             return `<div class="diy-ex" data-i="${i}">
               <span class="diy-ex-name">${esc(x?.name || "")}</span>
               ${cardio ? `<span class="diy-ex-cardio">Cardio</span>` : `
-              <label>Sets<input data-diy-f="sets" type="number" inputmode="numeric" min="1" max="10" value="${e.sets}"></label>
+              <label>Sets<input data-diy-f="sets" data-ghost type="number" inputmode="numeric" min="1" max="10" value="${e.sets}"></label>
               ${measureOf(x) === "hold"
-                ? `<label>Seconds<input data-diy-f="hold" type="number" inputmode="numeric" min="5" max="600" value="${holdTarget(e)}"></label>`
-                : `<label>Reps<input data-diy-f="reps" inputmode="numeric" value="${e.repsLow === e.repsHigh ? e.repsLow : `${e.repsLow}-${e.repsHigh}`}" maxlength="5"></label>`}
+                ? `<label>Seconds<input data-diy-f="hold" data-ghost type="number" inputmode="numeric" min="5" max="600" value="${holdTarget(e)}"></label>`
+                : `<label>Reps<input data-diy-f="reps" data-ghost inputmode="numeric" value="${e.repsLow === e.repsHigh ? e.repsLow : `${e.repsLow}-${e.repsHigh}`}" maxlength="5"></label>`}
               <label>Rest<select data-diy-f="rest">${DIY_RESTS.map((r) => `<option value="${r}"${r === e.restSec ? " selected" : ""}>${r ? fmtRest(r) : "None"}</option>`).join("")}</select></label>`}
               <button type="button" class="icon-btn" data-diy="remove" aria-label="Remove ${esc(x?.name || "")}">✕</button>
             </div>`;

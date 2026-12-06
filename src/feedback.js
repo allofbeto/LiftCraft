@@ -1,0 +1,109 @@
+// Feedback from beta testers (the button in the app), and the admin inbox for it.
+//   POST /api/feedback               a beta tester sends a bug, idea or note; the owner (WAITLIST_TO) is emailed
+//   GET/POST/DELETE /api/admin/feedback[/:id]   list, mark done, tag, delete (admin site only)
+
+import { json, msToIso } from "./util.js";
+import { audit, tooMany, hit } from "./security.js";
+import { queueEmail } from "./jobs.js";
+
+const KINDS = ["bug", "idea", "other"];
+const MAX_LENGTH = 2e3;
+const PER_HOUR = 10;
+export async function handleFeedback(request, env, ctx, user) {
+  if (request.method !== "POST") return json({ error: "Not found." }, 404);
+  if (!user.betaSince) return json({ error: "Feedback is open to beta testers only." }, 403);
+  const body = await request.json().catch(() => ({}));
+  const message = String(body.message || "").replace(/\r\n?/g, "\n").trim().slice(0, MAX_LENGTH);
+  if (!message) return json({ error: "Write a few words first." }, 400);
+  const kind = KINDS.includes(body.kind) ? body.kind : "other";
+  const page = String(body.page || "").slice(0, 100);
+  const device = (request.headers.get("user-agent") || "").slice(0, 300);
+  const key = `feedback:${user.id}`;
+  if (await tooMany(env, key, PER_HOUR, 60 * 60 * 1e3)) {
+    return json({ error: "That's a lot of feedback. Please try again in an hour." }, 429);
+  }
+  await hit(env, key);
+  await env.DB.prepare("INSERT INTO feedback (user_id, kind, message, page, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(user.id, kind, message, page, device, Date.now()).run();
+  const to = String(env.WAITLIST_TO || "").trim();
+  if (to) {
+    await queueEmail(env, ctx, {
+      to,
+      template: "feedback",
+      data: { name: `${user.firstName} ${user.lastName}`.trim(), email: user.email, kind, message, page, device }
+    }).catch((e) => console.error("feedback email:", e));
+  }
+  return json({ ok: true }, 201);
+}
+const MAX_TAGS = 8;
+const cleanTags = (list) => [...new Set(list.map((t) => String(t).replace(/\s+/g, " ").trim().toLowerCase().slice(0, 24)).filter(Boolean))].slice(0, MAX_TAGS);
+async function listFeedback(env) {
+  const [list, testers] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT f.*, u.public_id, u.first_name, u.last_name, u.email FROM feedback f JOIN users u ON u.id = f.user_id
+       ORDER BY f.id DESC LIMIT 500`
+    ),
+    // Every beta tester, including those who haven't sent anything, plus anyone else who has.
+    env.DB.prepare(
+      `SELECT u.public_id, u.first_name, u.last_name, u.beta_since IS NOT NULL AS beta,
+              COUNT(f.id) AS total, COUNT(f.id) - COUNT(f.done_at) AS open, MAX(f.created_at) AS last_at
+       FROM users u LEFT JOIN feedback f ON f.user_id = u.id
+       GROUP BY u.id HAVING u.beta_since IS NOT NULL OR COUNT(f.id) > 0
+       ORDER BY total DESC, last_at DESC, u.first_name`
+    )
+  ]);
+  return json({
+    feedback: list.results.map((f) => ({
+      id: f.id,
+      kind: f.kind,
+      message: f.message,
+      page: f.page,
+      device: f.user_agent,
+      sentAt: msToIso(f.created_at),
+      doneAt: msToIso(f.done_at),
+      tags: JSON.parse(f.tags),
+      accountId: f.public_id,
+      name: `${f.first_name} ${f.last_name}`.trim(),
+      email: f.email
+    })),
+    testers: testers.results.map((t) => ({
+      accountId: t.public_id,
+      name: `${t.first_name} ${t.last_name}`.trim(),
+      beta: !!t.beta,
+      total: t.total,
+      open: t.open,
+      lastAt: msToIso(t.last_at)
+    }))
+  });
+}
+export async function handleFeedbackAdmin(request, env, url, admin, id) {
+  const method = request.method;
+  if (!id) {
+    if (method !== "GET") return json({ error: "Not found." }, 404);
+    if (!url.searchParams.get("count")) return listFeedback(env);
+    const { open } = await env.DB.prepare("SELECT COUNT(*) AS open FROM feedback WHERE done_at IS NULL").first();
+    return json({ open });
+  }
+  const row = await env.DB.prepare(
+    "SELECT f.id, u.public_id FROM feedback f JOIN users u ON u.id = f.user_id WHERE f.id = ?"
+  ).bind(Number(id) || 0).first();
+  if (!row) return json({ error: "That feedback is gone." }, 404);
+  const log = (action, details) => audit(env, request, { actor: admin, action: `admin.feedback_${action}`, target: row.public_id, details: details });
+  if (method === "DELETE") {
+    await env.DB.prepare("DELETE FROM feedback WHERE id = ?").bind(row.id).run();
+    await log("delete", { feedback: row.id });
+    return json({ ok: true });
+  }
+  if (method !== "POST") return json({ error: "Not found." }, 404);
+  const body = await request.json().catch(() => ({}));
+  if (typeof body.done === "boolean") {
+    await env.DB.prepare("UPDATE feedback SET done_at = ? WHERE id = ?").bind(body.done ? Date.now() : null, row.id).run();
+    await log(body.done ? "done" : "reopen", { feedback: row.id });
+  }
+  if (Array.isArray(body.tags)) {
+    const tags = cleanTags(body.tags);
+    await env.DB.prepare("UPDATE feedback SET tags = ? WHERE id = ?").bind(JSON.stringify(tags), row.id).run();
+    await log("tags", { feedback: row.id, tags: tags.join(", ") });
+  }
+  return json({ ok: true });
+}
+

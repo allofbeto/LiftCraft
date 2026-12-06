@@ -137,6 +137,7 @@ $("#viewas-exit").onclick = async () => {
 async function start(u) {
   user = u;
   showViewAsBanner(u);
+  window.showFeedbackButton?.(u);
   $("body > .card").hidden = true;
   $("#app").hidden = false;
   $("#tabbar").hidden = false;
@@ -146,7 +147,7 @@ async function start(u) {
   // somewhere else (a friend's invite) still goes there.
   if (needsSquadPlan() && ["", "#", "#/"].includes(location.hash)) history.replaceState(history.state, "", "#/coach/welcome");
   route();
-  blazeWelcomeBack();
+  if (!showDailyQuests(blazeWelcomeBack)) blazeWelcomeBack(); // Blaze waits until the quests are closed
 }
 
 function signedOut() {
@@ -169,6 +170,7 @@ function signedOut() {
   $("body > .card").hidden = false;
   $("#app").hidden = true;
   $("#tabbar").hidden = true;
+  window.showFeedbackButton?.(null);
 }
 
 // Bottom tab bar: Home / Workouts / Meals / Progress / Profile. Tapping the open tab again goes to its top.
@@ -395,11 +397,20 @@ const folderItem = (f) => `
   </div>`;
 
 const sectionHead = (title, count) => `<h2 class="section sec-head">${title}${count ? `<span class="sec-count">${count}</span>` : ""}</h2>`;
+// The + that stays above the tab bar on Workouts and in a folder: add an exercise or a folder from
+// anywhere in a long list. A <details>, so it opens and closes without any code of its own.
 const addButtons = () => `
-  <div class="actions add-actions">
-    <button class="ghost" data-act="new-folder">${FOLDER_ICON}<span>New folder</span></button>
-    <button class="primary" data-act="new-exercise"><span class="plus" aria-hidden="true">+</span><span>Add exercise</span></button>
-  </div>`;
+  <details class="fab">
+    <summary aria-label="Add an exercise or a folder"><span aria-hidden="true">+</span></summary>
+    <div class="fab-menu">
+      <button type="button" data-act="new-folder">${FOLDER_ICON}<span>New folder</span></button>
+      <button type="button" data-act="new-exercise">${DUMBBELL_ICON}<span>Add exercise</span></button>
+    </div>
+  </details>`;
+// Picking something, tapping elsewhere or pressing Escape puts the choices away.
+const closeFab = (keep) => { for (const d of document.querySelectorAll(".fab[open]")) if (d !== keep) d.open = false; };
+document.addEventListener("click", (e) => closeFab(e.target.closest(".fab summary")?.parentElement));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeFab(); });
 
 let archivedOpen = false;
 document.addEventListener("toggle", (e) => { if (e.target.classList?.contains("archived-box")) archivedOpen = e.target.open; }, true);
@@ -557,6 +568,7 @@ function renderHome() {
         <span class="duo-host-say" aria-live="polite"><b>${IDLE_NAMES[host]}</b>${esc(hostLine(host))}</span>
       </button>
     </section>
+    ${installHomeHtml()}
     ${homeFirstButtonHtml(last)}
     ${homeSummaryHtml()}
     ${homeTodayHtml()}
@@ -572,7 +584,6 @@ function renderHome() {
       <button class="duo-tile share" data-go="#/share"><span class="duo-tile-art duo-tile-icon">${CAMERA_ICON}</span><span>Share</span></button>
     </div>`}
     ${coachHomeHtml()}
-    ${installHomeHtml()}
     <h2 class="duo-h2">This week</h2>
     <div class="duo-stats" id="home-kpis">${`<span class="skel duo-stat-skel"></span>`.repeat(3)}</div>
     <h2 class="duo-h2">Recently trained${recent.length ? `<button class="duo-link" data-go="#/workouts">See all</button>` : ""}</h2>
@@ -1208,14 +1219,16 @@ function strengthFormHtml(x, unitLabel) {
   const open = !optional || showsAddedWeight();
   const label = measure === "assisted" ? "Help" : optional ? "Added" : "Weight";
   const weight = `<div class="fld" id="weight-fld"${open ? "" : " hidden"}><div class="lbl">${label} (<button type="button" class="unit-btn" data-act="toggle-unit">${unitLabel}</button>)</div>
-      <input class="big" name="weight" type="number" inputmode="decimal" min="0" step="any" aria-label="${measure === "assisted" ? "Help weight" : "Weight"}" placeholder="${esc(lastWeight)}"></div>`;
+      <input class="big" name="weight" data-ghost type="number" inputmode="decimal" min="0" step="any" aria-label="${measure === "assisted" ? "Help weight" : "Weight"}" placeholder="${esc(lastWeight)}"></div>`;
+  const lastSet = detail.sets.findLast((s) => setStyle(s) === styleFor(measure) && !isCardioSet(s));
+  const ghostReps = { reps: lastSet?.reps ?? lastSet?.repsLeft, repsL: lastSet?.repsLeft ?? lastSet?.reps, repsR: lastSet?.repsRight ?? lastSet?.reps };
   const reps = (name, text, aria) => `<div class="fld"><div class="lbl">${text}</div>
-      <input class="big" name="${name}" type="number" inputmode="numeric" min="0" step="1" aria-label="${aria}" placeholder="0"></div>`;
+      <input class="big" name="${name}" data-ghost type="number" inputmode="numeric" min="0" step="1" aria-label="${aria}" placeholder="${ghostReps[name] ?? 0}"></div>`;
   let amount;
   if (measure === "hold") {
     const last = detail.sets.findLast((s) => s.style === "hold");
     amount = `<div class="fld"><div class="lbl">Time held</div>
-      <input class="big" name="hold" data-mode="sec" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="done"
+      <input class="big" name="hold" data-ghost data-mode="sec" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="done"
         aria-label="Time held, mm:ss" placeholder="${last ? timeValue(last.durationSec, "sec") : "mm:ss"}"></div>`;
   } else amount = x.split ? reps("repsL", "Left", "Left reps") + reps("repsR", "Right", "Right reps") : reps("reps", "Reps", "Reps");
   return `<div class="log-row">
@@ -1383,15 +1396,15 @@ function setEditHtml(s, n) {
   if (isCardioSet(s)) return cardioEditHtml(s, n);
   const hold = s.style === "hold";
   const num = (name, value, label, mode = "numeric") =>
-    `<label class="set-fld"><span>${label}</span><input name="${name}" type="number" inputmode="${mode}" min="0" step="${mode === "decimal" ? "any" : "1"}" value="${value ?? ""}"></label>`;
+    `<label class="set-fld"><span>${label}</span><input name="${name}" data-ghost type="number" inputmode="${mode}" min="0" step="${mode === "decimal" ? "any" : "1"}" value="${value ?? ""}"></label>`;
   return `
     <li class="set-row editing">
       <form class="set-edit" data-id="${s.id}" data-unit="${s.unit}" novalidate>
         <span class="set-n">${n}</span>
         <div class="set-fields">
-          ${hold ? `<label class="set-fld"><span>Time held</span><input name="hold" data-mode="sec" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" value="${fmtCardioTime(s.durationSec)}"></label>` : ""}
+          ${hold ? `<label class="set-fld"><span>Time held</span><input name="hold" data-ghost data-mode="sec" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" value="${fmtCardioTime(s.durationSec)}"></label>` : ""}
           <label class="set-fld"><span>${s.style === "assisted" ? "Help" : hold ? "Added" : "Weight"} (<button type="button" class="unit-btn" data-act="set-edit-unit">${s.unit === "lb" ? "Lb" : "Kg"}</button>)</span>
-            <input name="weight" type="number" inputmode="decimal" min="0" step="any" value="${s.weight ?? ""}" placeholder="${s.style === "assisted" ? "0" : "Bodyweight"}"></label>
+            <input name="weight" data-ghost type="number" inputmode="decimal" min="0" step="any" value="${s.weight ?? ""}" placeholder="${s.style === "assisted" ? "0" : "Bodyweight"}"></label>
           ${hold ? "" : s.reps === null ? num("repsLeft", s.repsLeft, "Left") + num("repsRight", s.repsRight, "Right") : num("reps", s.reps, "Reps")}
         </div>
         <p class="error" role="alert"></p>
@@ -1444,7 +1457,7 @@ function cardioFormHtml() {
   const ghost = last ? timeValue(last.durationSec, timeMode) : "mm:ss";
   return `${cardioTargetHtml()}<div class="log-row">
       <div class="fld"><div class="lbl">Time (<button type="button" class="unit-btn" data-act="toggle-time-mode">${timeMode}</button>)</div>
-        <input class="big" name="duration" data-mode="${timeMode}" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="done"
+        <input class="big" name="duration" data-ghost data-mode="${timeMode}" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" enterkeyhint="done"
           aria-label="Time, mm:ss, ${timeMode === "min" ? "minutes first" : "seconds first"}" placeholder="${ghost}"></div>
       ${distance ? `<div class="fld"><div class="lbl">Distance (<button type="button" class="unit-btn" data-act="toggle-dist-unit">${distUnit}</button>)</div>
         <input class="big" name="distance" type="number" inputmode="decimal" min="0" step="any" enterkeyhint="done" aria-label="Distance (optional)"
@@ -1474,7 +1487,7 @@ function cardioEditHtml(s, n) {
       <form class="set-edit" data-id="${s.id}" data-dist-unit="${s.distanceUnit || distUnit}" novalidate>
         <span class="set-n">${n}</span>
         <div class="set-fields">
-          <label class="set-fld"><span>Time</span><input name="duration" type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" value="${fmtCardioTime(s.durationSec)}"></label>
+          <label class="set-fld"><span>Time</span><input name="duration" data-ghost type="text" inputmode="numeric" pattern="[0-9:]*" autocomplete="off" value="${fmtCardioTime(s.durationSec)}"></label>
           <label class="set-fld"><span>Distance (<button type="button" class="unit-btn" data-act="set-edit-dist-unit">${s.distanceUnit || distUnit}</button>)</span>
             <input name="distance" type="number" inputmode="decimal" min="0" step="any" value="${s.distance ?? ""}" placeholder="Optional"></label>
         </div>
@@ -1553,7 +1566,8 @@ function tickRest() {
   const today = localKey(new Date());
   const last = selDay === today ? daySets().at(-1)?.s : null;
   const since = last?.loggedAt ? clockSecs(nowStamp(today)) - clockSecs(last.loggedAt) : null;
-  const show = since !== null && since >= 0 && since < REST_SHOWN_FOR;
+  const working = !!session?.workingAt && last?.loggedAt <= session.workingAt; // they've started again since that set
+  const show = !working && since !== null && since >= 0 && since < REST_SHOWN_FOR;
   el.textContent = show ? `Resting ${fmtGap(since)}` : "";
   if (show && !restTimer) restTimer = setInterval(tickRest, 1000);
   if (!show && restTimer) clearInterval(restTimer), (restTimer = null);
@@ -1707,27 +1721,19 @@ function drawExercise() {
      </div>
      <div class="exd-scroll"><div class="panel details">
       <label>Name <input data-f="exname" value="${esc(x.name)}" maxlength="80"></label>
-      <label>Type
+      <label>What it tracks
         <select data-f="type">
-          ${[["weight", "Strength: weight and reps"], ["reps", "Bodyweight: reps, weight optional"], ["hold", "Hold: time, weight optional"],
-            ["assisted", "Assisted: help weight and reps"], ["cardio", "Cardio: time and distance"]].map(([v, t]) =>
-            `<option value="${v}"${v === (x.kind === "cardio" ? "cardio" : measureOf(x)) ? " selected" : ""}>${t}</option>`).join("")}
+          ${[["weight", "Weight + reps"], ["reps", "Just reps (weight optional)"], ["hold", "Time: a hold (weight optional)"],
+            ["cardio-time", "Time: cardio"], ["cardio-distance", "Time + distance"], ["assisted", "Assisted: help weight + reps"]].map(([v, t]) =>
+            `<option value="${v}"${v === (x.kind === "cardio" ? `cardio-${x.tracks === "time" ? "time" : "distance"}` : measureOf(x)) ? " selected" : ""}>${t}</option>`).join("")}
         </select>
       </label>
       ${x.kind === "cardio" ? `<fieldset class="exn-set">
         <legend>Icon</legend>
         <div class="exn-icons">${CARDIO_ICON_CHOICES.map((k) => cardioIconPick(k, k === cardioIcon(x.name, x.icon), `name="exd-icon" data-f="icon"`)).join("")}</div>
       </fieldset>
-      <div class="row">
-        <label>Tracks
-          <select data-f="tracks">
-            <option value="distance"${x.tracks !== "time" ? " selected" : ""}>Time + distance</option>
-            <option value="time"${x.tracks === "time" ? " selected" : ""}>Time only</option>
-          </select>
-        </label>
-      </div>
       <div class="row exd-targets">
-        <label>Target time <span class="exn-tin"><input data-f="targetMin" type="number" inputmode="numeric" min="1" max="1440" step="1" placeholder="None"
+        <label>Target time <span class="exn-tin"><input data-f="targetMin" data-ghost type="number" inputmode="numeric" min="1" max="1440" step="1" placeholder="None"
           value="${x.targetSec ? Math.round(x.targetSec / 60) : ""}"><em>min</em></span></label>
         ${x.tracks !== "time" ? `<label>Target distance <span class="exn-tin"><input data-f="targetDistance" type="number" inputmode="decimal" min="0" step="any" placeholder="None"
           value="${x.targetDistance || ""}"><select data-f="targetUnit" aria-label="Target distance unit">
@@ -1857,8 +1863,9 @@ function navDirection(from, to) {
 let keepExercise = false;
 
 function renderView({ view, id }) {
+  document.body.classList.toggle("sharing", view === "share"); // the share editor takes the whole screen
   if (view !== "share" && shareState?.photo) clearSharePhoto(); // a share photo is gone once they leave
-  if (view !== "share" && $("#share-cam")?.open) $("#share-cam").close(); // and the camera goes off
+  if (view !== "share") stopCamera(); // and the camera goes off
   if (view === "folder") return renderFolder(id);
   if (view === "exercise") return renderExercise(id);
   if (view === "plan") return renderPlan(id);
@@ -2038,10 +2045,13 @@ app.addEventListener("change", (e) => {
   if (e.target.dataset.f === "type") {
     const v = e.target.value;
     const x = detail.exercise;
-    x.kind = v === "cardio" ? "cardio" : "strength";
-    if (v !== "cardio") x.measure = v;
+    const [type, tracks] = v.split("-"); // "cardio-time", "cardio-distance" or a strength measure
+    x.kind = type === "cardio" ? "cardio" : "strength";
+    if (tracks) x.tracks = tracks;
+    else x.measure = type;
+    timeModeManual = false;
     const row = exercises.find((y) => y.id === x.id);
-    if (row) Object.assign(row, { kind: x.kind, measure: x.measure });
+    if (row) Object.assign(row, { kind: x.kind, measure: x.measure, tracks: x.tracks });
     extraWeight = null;
     lastWeight = lastLoggedWeight(detail.sets);
     saveExercise();
@@ -2061,7 +2071,7 @@ app.addEventListener("change", (e) => {
     else $("#log-form")?.insertAdjacentHTML("afterbegin", cardioTargetHtml());
     return;
   }
-  if (["icon", "tracks", "distUnit"].includes(e.target.dataset.f)) {
+  if (["icon", "distUnit"].includes(e.target.dataset.f)) {
     detail.exercise[e.target.dataset.f] = e.target.value;
     const row = exercises.find((x) => x.id === detail.exercise.id);
     if (row && e.target.dataset.f === "icon") row.icon = e.target.value;
@@ -3029,13 +3039,12 @@ function sudokuLoad() {
   return sudokuNew();
 }
 
-// Opened from the rest screen ({ rest: true }), the puzzle fits the rest: a quick 4×4 when the
-// rest is short, the countdown across the top, and a "rest's up" call when it's time to lift.
-let sudokuForRest = false;
+// While a guided workout is resting, however the game was opened, the countdown runs across the
+// top, with a "rest's up" call when it's time to lift. Opened from the rest screen ({ rest: true }),
+// a short rest also gets the quick 4×4.
 let sudokuCombo = 0; // right answers in a row, for the combo pop
 function openSudoku({ rest = false } = {}) {
-  sudokuForRest = rest && !!session?.rest;
-  if (sudokuForRest && restLeft() <= 150 && S_N !== 4) setSudokuSize(4);
+  if (rest && session?.rest && restLeft() <= 150 && S_N !== 4) setSudokuSize(4);
   sudokuCombo = 0;
   sudoku = sudokuLoad();
   sudokuSel = null;
@@ -3053,7 +3062,7 @@ function openSudoku({ rest = false } = {}) {
   const pref = coachProfile?.brainGame;
   let last = "sudoku";
   try { last = localStorage.getItem(BB_GAME_KEY) || "sudoku"; } catch { /* storage blocked */ }
-  showBrainGame(pref === "sudoku" || pref === "memory" ? pref : last, { rest });
+  showBrainGame(pref === "sudoku" || pref === "memory" ? pref : last, { rest: !!session?.rest });
   drawRestPill?.();
 }
 
@@ -3082,13 +3091,13 @@ function showBrainGame(game, { rest = false } = {}) {
 }
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-bb]");
-  if (t && t.dataset.bb !== bbGame) showBrainGame(t.dataset.bb, { rest: sudokuForRest });
+  if (t && t.dataset.bb !== bbGame) showBrainGame(t.dataset.bb, { rest: !!session?.rest });
 });
 
 // The rest countdown inside the puzzle (session.js ticks it).
 function drawSudokuRest() {
   let bar = $("#sudoku-rest");
-  if (!session?.rest || (!sudokuForRest && !session.rest.up)) return bar && bar.remove();
+  if (!session?.rest) return bar && bar.remove(); // any rest, however the game was opened
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "sudoku-rest";
@@ -3109,7 +3118,6 @@ let sudokuLift = false; // set when "Back to it" closes the game
 function sudokuRestTick() {
   if (!$("#sudoku")?.open || !session?.rest) return;
   const up = !!session.rest.up;
-  if (!sudokuForRest && !up) return;
   if (up && !sudokuRestUp) $("#sudoku").classList.add("rest-up-flash"); // a flash when it's time
   sudokuRestUp = up;
   drawSudokuRest();
@@ -3366,7 +3374,7 @@ $("#sudoku").addEventListener("close", () => {
   sudokuLift = false;
   if (lift && session?.rest) goToItem(session.rest.id, { fromRest: true });
   else if (session?.rest) showRest(); // a guided workout's rest still going (or just ran out): back to its countdown, however the game was opened
-  sudokuForRest = sudokuRestUp = false;
+  sudokuRestUp = false;
   drawSudokuRest();
 });
 $("#sudoku").addEventListener("click", (e) => {
@@ -4999,26 +5007,37 @@ async function quickAddExercise(c, btn) {
 
 const levelBars = (i) => `<span class="exn-bars" aria-hidden="true">${[0, 1, 2].map((k) => `<i${k <= i ? ` class="on"` : ""}></i>`).join("")}</span>`;
 
-// The cardio part of the custom form: icon, what it tracks, and the distance unit.
+// "What it tracks" as the exercise is saved: its kind, then a measure (strength) or tracks (cardio).
+function newExerciseType() {
+  const form = $("#exl-new");
+  const track = form.track.value;
+  if (track === "distance") return { kind: "cardio", tracks: "distance" };
+  if (track === "time" && form.timeAs.value === "cardio") return { kind: "cardio", tracks: "time" };
+  return { kind: "strength", measure: track === "time" ? "hold" : track };
+}
+
+// The parts of the custom form that follow what it tracks: the kind of time, and the cardio fields.
 function showCardioFields() {
   const form = $("#exl-new");
-  const cardio = form.kind.value === "cardio";
+  const { kind, tracks } = newExerciseType();
+  const cardio = kind === "cardio";
+  $("#exn-time-set").hidden = form.track.value !== "time";
   $("#exn-cardio").hidden = !cardio;
-  $("#exn-unit-set").hidden = form.tracks.value !== "distance";
-  $("#exn-target-dist-wrap").hidden = form.tracks.value !== "distance";
+  $("#exn-unit-set").hidden = tracks !== "distance";
+  $("#exn-target-dist-wrap").hidden = tracks !== "distance";
   $("#exn-target-unit").textContent = form.distUnit.value;
   $("#exn-muscle-set").hidden = cardio || !GROUP_MUSCLES[form.bodyGroup.value];
   if (!form.hidden) $("#exl-title").textContent = cardio ? "Custom cardio" : "Custom exercise";
   $("#exn-save").textContent = cardio ? "Add cardio" : "Add exercise";
-  $("#exn-measure-set").hidden = cardio;
 }
 
-let exnMeasurePicked = false; // until they pick one, the type follows the name
+let exnTrackPicked = false; // until they pick one, a strength exercise's choice follows the name
 
-function drawNewMeasure(picked) {
-  $("#exn-measure").innerHTML = MEASURE_CHOICES.map(([v, name, about]) =>
-    `<label><input type="radio" name="measure" value="${v}"${v === picked ? " checked" : ""}><span>${name}</span><small>${about}</small></label>`).join("");
+function drawNewTrack(picked) {
+  $("#exn-track").innerHTML = TRACK_CHOICES.map(([v, name, about]) =>
+    `<label><input type="radio" name="track" value="${v}"${v === picked ? " checked" : ""}><span>${name}</span><small>${about}</small></label>`).join("");
 }
+const trackForName = (name) => (guessMeasure(name) === "hold" ? "time" : guessMeasure(name));
 
 function showExerciseForm(on) {
   $("#exl-title").textContent = on ? "Custom exercise" : exlMode === "cardio" ? "Log cardio" : "Add exercise";
@@ -5035,18 +5054,19 @@ function createTypedExercise() {
   const group = like?.bodyGroup || (cardio ? "Full body" : "");
   const intensity = like?.intensity || (cardio ? "Moderate" : "");
   $("#exn-name").value = name;
-  for (const r of document.querySelectorAll('#exl-new input[name="kind"]')) r.checked = r.value === (cardio ? "cardio" : like?.kind || "strength");
   $("#exn-groups").innerHTML = BODY_GROUPS.map((g) =>
     `<label class="exn-chip"><input type="radio" name="bodyGroup" value="${g}"${group === g ? " checked" : ""}><span>${g}</span></label>`).join("");
   $("#exn-levels").innerHTML = INTENSITIES.map(([v, about], i) =>
     `<label class="exn-level"><input type="radio" name="intensity" value="${v}"${intensity === v ? " checked" : ""}>
       <span class="exn-level-name">${v}</span><span class="exn-level-about">${about}</span>${levelBars(i)}</label>`).join("");
-  exnMeasurePicked = false;
-  drawNewMeasure(guessMeasure(name));
+  exnTrackPicked = false;
+  const asCardio = cardio || like?.kind === "cardio";
+  const timeOnly = /rope|jump|class|zumba|danc|box|hiit|spin/i.test(name);
+  drawNewTrack(asCardio ? (timeOnly ? "time" : "distance") : trackForName(name));
+  $("#exl-new").timeAs.value = asCardio ? "cardio" : "hold";
   $("#exn-muscles").innerHTML = ""; // a fresh form starts from the close match's muscles, or none
   drawNewMuscles(group, like?.targets || []);
   $("#exn-icons").innerHTML = CARDIO_ICON_CHOICES.map((k) => cardioIconPick(k, k === cardioIcon(name || ""), `name="icon"`)).join("");
-  $("#exl-new").tracks.value = /rope|jump|class|zumba|danc|box|hiit|spin/i.test(name) ? "time" : "distance";
   $("#exl-new").distUnit.value = /swim/i.test(name) ? "m" : "mi";
   $("#exn-target-min").value = "";
   $("#exn-target-dist").value = "";
@@ -5058,15 +5078,17 @@ function createTypedExercise() {
 }
 
 document.addEventListener("input", (e) => {
-  if (e.target.id === "exn-name" && !exnMeasurePicked) drawNewMeasure(guessMeasure(e.target.value));
+  if (e.target.id !== "exn-name" || exnTrackPicked || newExerciseType().kind === "cardio") return;
+  drawNewTrack(trackForName(e.target.value));
+  showCardioFields();
 });
 document.addEventListener("change", (e) => {
-  if (e.target.name === "measure" && e.target.closest("#exl-new")) exnMeasurePicked = true;
+  if (["track", "timeAs"].includes(e.target.name) && e.target.closest("#exl-new")) exnTrackPicked = true;
 });
 
 // Picking Cardio fills in what most cardio is (full body, moderate), if nothing's picked yet.
 document.addEventListener("change", (e) => {
-  if (e.target.name !== "kind" || e.target.value !== "cardio" || !e.target.closest("#exl-new")) return;
+  if (!["track", "timeAs"].includes(e.target.name) || !e.target.closest("#exl-new") || newExerciseType().kind !== "cardio") return;
   const form = $("#exl-new");
   if (!form.bodyGroup.value) form.querySelector('input[name="bodyGroup"][value="Full body"]')?.click();
   if (!form.intensity.value) form.querySelector('input[name="intensity"][value="Moderate"]')?.click();
@@ -5099,11 +5121,11 @@ async function saveNewExercise(e) {
   }
   $("#exn-save").disabled = true;
   const muscles = [...form.querySelectorAll('input[name="exn-muscle"]:checked')].map((el) => el.value).join(",");
-  const cardio = form.kind.value === "cardio";
-  const distance = form.tracks.value === "distance";
-  await addExercise({ name, bodyGroup, intensity, muscles: cardio ? "" : muscles, kind: form.kind.value,
-    ...(cardio ? {} : { measure: form.measure.value }),
-    ...(cardio ? { icon: form.icon.value, tracks: form.tracks.value, distUnit: form.distUnit.value,
+  const type = newExerciseType();
+  const cardio = type.kind === "cardio";
+  const distance = type.tracks === "distance";
+  await addExercise({ name, bodyGroup, intensity, muscles: cardio ? "" : muscles, ...type,
+    ...(cardio ? { icon: form.icon.value, distUnit: form.distUnit.value,
       targetSec: Math.round(Number($("#exn-target-min").value) * 60) || 0,
       targetDistance: distance ? Number($("#exn-target-dist").value) || 0 : 0, targetUnit: form.distUnit.value } : {}) });
   $("#exn-save").disabled = false;
@@ -5279,7 +5301,7 @@ $("#exl-create").addEventListener("click", createTypedExercise);
 $("#exl-new").addEventListener("submit", saveNewExercise);
 $("#exl-new").addEventListener("change", (e) => {
   if (e.target.name === "bodyGroup") drawNewMuscles(e.target.value);
-  if (["kind", "tracks", "bodyGroup", "distUnit"].includes(e.target.name)) showCardioFields();
+  if (["track", "timeAs", "bodyGroup", "distUnit"].includes(e.target.name)) showCardioFields();
   const hint = $("#exn-hint");
   if (hint.classList.contains("bad")) {
     hint.textContent = "";
@@ -5474,26 +5496,50 @@ $("#food-body").addEventListener("submit", (e) => {
 /* ---------- tap to retype ---------- */
 
 // Tapping into a filled box empties it, so a new value goes in without deleting the old one first.
-// Leaving it, or pressing Enter, without typing puts the old value back. An empty box keeps its ghost
-// (placeholder) value. Only taps count, so boxes the app focuses itself keep what they show.
+// Number boxes also empty when tapped again while already focused (or focused by the app). Leaving
+// the box, or pressing Enter, without typing puts the old value back. Weight, time and rep boxes
+// (data-ghost) show the old value as a ghost meanwhile. Only taps count, so boxes the app focuses
+// itself keep what they show until then.
 const CLEAR_ON_TAP = 'input:not([type]), input[type="text"], input[type="number"], input[type="tel"], input[type="url"]';
+const NUMBER_BOX = 'input[type="number"], input[inputmode="numeric"], input[inputmode="decimal"]';
 let tapTarget = null;
+let tapValue = ""; // what the tapped box held as the finger went down
 let tapCleared = null; // { el, value } while a tapped box sits emptied and untouched
 
-document.addEventListener("pointerdown", (e) => (tapTarget = e.target), true);
-document.addEventListener("focusin", (e) => {
-  const el = e.target;
-  if (el !== tapTarget || !el.matches?.(CLEAR_ON_TAP) || el.readOnly || el.disabled || !el.value) return;
+function clearTapped(el) {
+  if (!el.matches?.(CLEAR_ON_TAP) || el.readOnly || el.disabled || !el.value) return;
   tapCleared = { el, value: el.value };
+  if ("ghost" in el.dataset) {
+    el.dataset.placeholder ??= el.placeholder;
+    el.placeholder = el.value;
+  }
   el.value = "";
-}, true);
-const restoreTapped = (el) => {
-  if (tapCleared?.el !== el) return;
-  if (!el.value) el.value = tapCleared.value;
-  tapCleared = null;
+}
+const unghost = (el) => {
+  if (el.dataset?.placeholder === undefined) return;
+  el.placeholder = el.dataset.placeholder;
+  delete el.dataset.placeholder;
 };
+const restoreTapped = (el) => {
+  if (tapCleared?.el === el) {
+    if (!el.value) el.value = tapCleared.value;
+    tapCleared = null;
+  }
+  unghost(el);
+};
+
+document.addEventListener("pointerdown", (e) => ((tapTarget = e.target), (tapValue = e.target.value)), true);
+document.addEventListener("focusin", (e) => e.target === tapTarget && clearTapped(e.target), true);
+document.addEventListener("click", (e) => {
+  const el = e.target;
+  // A value that changed during the tap came from the box's own step arrows: leave it.
+  if (el.matches?.(NUMBER_BOX) && !(el === tapTarget && el.value !== tapValue)) clearTapped(el);
+}, true);
 // Capture runs first, so anything that saves on blur or submit sees the restored value.
-document.addEventListener("input", (e) => tapCleared?.el === e.target && (tapCleared = null), true);
+document.addEventListener("input", (e) => {
+  if (tapCleared?.el === e.target) tapCleared = null;
+  unghost(e.target);
+}, true);
 document.addEventListener("focusout", (e) => restoreTapped(e.target), true);
 document.addEventListener("keydown", (e) => e.key === "Enter" && restoreTapped(e.target), true);
 

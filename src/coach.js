@@ -20,6 +20,7 @@ import { z } from "zod";
 import { json } from "./util.js";
 
 const COACH_MODEL = "claude-opus-5-5";
+const PLAN_MODEL = "claude-haiku-5-5"; // building a plan is mostly picking from a list, so the small model is enough
 const DAILY_BUILDS = 6; // plans built per user per rolling 24 hours; each one is a paid API call
 
 /* ---------- the questions ---------- */
@@ -173,6 +174,15 @@ const fits = (x, slot) => {
   return true;
 };
 
+// Plan prompts list only the best few catalog picks per slot, not the whole pool (smaller, cheaper calls).
+const PER_SLOT = 8;
+function shortlist(pool, dayIds) {
+  const rank = (x) => (x.staple || 0) * 20 + (x.level === "Beginner" ? 5 : 0);
+  const best = [...pool].sort((p, q) => rank(q) - rank(p));
+  const slots = new Set(dayIds.flatMap((id) => DAYS[id].slots));
+  return [...new Set([...slots].flatMap((slot) => best.filter((x) => fits(x, slot)).slice(0, PER_SLOT)))];
+}
+
 /* ---------- the plan without AI: plain rules ---------- */
 
 function dose(goal, compound, experience) {
@@ -185,14 +195,14 @@ function templateDay(dayId, a, pool, own, usedInPlan) {
   const used = new Set();
   const ownByCatalog = new Map(own.filter((x) => x.catalogId).map((x) => [x.catalogId, x]));
   const out = [];
-  for (const slot of DAYS[dayId].slots) {
+  for (const slot of [...DAYS[dayId].slots, ...DAYS[dayId].slots]) { // twice around, so a long session still fills up
     if (out.length >= count) break;
     const options = pool.filter((x) => fits(x, slot) && !used.has(x.id));
     if (!options.length) continue;
     const score = (x) =>
       (ownByCatalog.has(x.id) ? 100 : 0) + // what they already do keeps its history
       (x.staple || 0) * 20 +
-      (S[slot].k === "i" && x.mechanic !== "Compound" ? 15 : 0) +
+      (S[slot].k === "i" && x.mechanic !== "Compound" ? 80 : 0) +
       (x.level === "Beginner" ? 5 : 0) -
       (usedInPlan.get(x.id) || 0) * 12; // variety between A and B days
     const x = options.sort((p, q) => score(q) - score(p))[0];
@@ -259,7 +269,7 @@ function prompt(a, pool, own, dayIds) {
       return `own:${x.id} | ${x.name}${x.catalogId ? ` (same as cat:${x.catalogId})` : ""} | ${b}`;
     })
     .join("\n");
-  const catLines = pool
+  const catLines = shortlist(pool, dayIds)
     .map((x) => `cat:${x.id} | ${x.muscle} | ${x.equipment || "other"} | ${x.mechanic || "-"} | ${x.level}${x.staple ? " | staple" : ""}`)
     .join("\n");
   return `Lifter:
@@ -337,18 +347,20 @@ function checkPlan(out, a, pool, own, dayIds) {
   return { days, summary: out.summary.replace(/\s+/g, " ").trim().slice(0, 500), fixes };
 }
 
+// The rules build the plan on their own unless the answers need judgement: an injury or limit, a note,
+// a minor, or a medical or pregnancy flag.
+const needsAi = (a) => a.limits.length > 0 || !!a.note || a.minor || a.care.includes("medical") || a.care.includes("pregnant");
+
 async function askClaude(env, a, pool, own, dayIds, userId) {
   const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, timeout: 120_000, maxRetries: 1 });
   const response = await client.beta.messages.parse({
-    model: COACH_MODEL,
-    max_tokens: 16000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default", // if the model declines, the API retries on a fallback model in the same call
+    model: PLAN_MODEL,
+    max_tokens: 8000,
     system: SYSTEM,
-    output_config: { effort: "medium", format: betaZodOutputFormat(CoachPlan) },
+    output_config: { effort: "low", format: betaZodOutputFormat(CoachPlan) },
     messages: [{ role: "user", content: prompt(a, pool, own, dayIds) }],
   });
-  await recordAi(env, userId, "plan", response.model || COACH_MODEL, response.usage);
+  await recordAi(env, userId, "plan", response.model || PLAN_MODEL, response.usage);
   if (response.stop_reason !== "end_turn") {
     console.error("coach: stopped", response.stop_reason, response.stop_details);
     return null;
@@ -370,14 +382,15 @@ async function buildPlan(env, a, catalog, own, userId) {
   const pool = candidates(catalog, a);
   const dayIds = SPLITS[a.split].days[a.weekdays.length];
   let result = null;
-  if (env.ANTHROPIC_API_KEY) {
+  const wantsAi = needsAi(a);
+  if (wantsAi && env.ANTHROPIC_API_KEY) {
     try {
       result = checkPlan(await askClaude(env, a, pool, own, dayIds, userId), a, pool, own, dayIds);
     } catch (e) {
       console.error("coach:", e);
     }
   }
-  const source = result ? "ai" : "template";
+  const source = result ? "ai" : wantsAi ? "template" : "rules";
   const days = result ? result.days : templatePlan(a, pool, own);
   return {
     source,

@@ -9,6 +9,7 @@ import { collectUserData, exportResponse, deleteUserData } from "./account.js";
 import { audit } from "./security.js";
 import { queueEmail } from "./jobs.js";
 import { handleBetaAdmin, setAccountBeta } from "./beta.js";
+import { handleFeedbackAdmin } from "./feedback.js";
 import { enrichUsers, userUsage } from "./admin-usage.js";
 import { insights, addCost, removeCost } from "./admin-insights.js";
 
@@ -95,7 +96,8 @@ async function userDetail(env, request, admin, target) {
               (SELECT COUNT(*) FROM sets WHERE user_id = ?1) AS sets,
               (SELECT COUNT(*) FROM meal_items WHERE user_id = ?1) AS foodsLogged,
               (SELECT COUNT(*) FROM recipes WHERE user_id = ?1) AS recipes,
-              (SELECT COUNT(*) FROM body_logs WHERE user_id = ?1) AS bodyLogs`,
+              (SELECT COUNT(*) FROM body_logs WHERE user_id = ?1) AS bodyLogs,
+              (SELECT COUNT(*) FROM feedback WHERE user_id = ?1) AS feedback`,
       target.id,
     ),
     q(
@@ -208,6 +210,7 @@ export async function handleAdmin(request, env, url, ctx, admin) {
   if (resource === "costs" && !pid && method === "POST") return addCost(env, request, admin);
   if (resource === "costs" && pid && method === "DELETE") return removeCost(env, request, admin, pid);
   if (resource === "waitlist" && !pid && method === "GET") return waitlist(env, url);
+  if (resource === "feedback" && !action) return handleFeedbackAdmin(request, env, url, admin, pid);
   if (resource === "beta") return handleBetaAdmin(request, env, url, ctx, admin, pid, action);
   if (resource !== "users" || !pid || !UUID_RE.test(pid)) return json({ error: "Not found." }, 404);
 

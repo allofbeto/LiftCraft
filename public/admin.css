@@ -163,3 +163,8 @@ body.admin .adm-side, body.admin .adm-top { --bg:#17111d; --card:#17111d; --rais
 .adm-pill[hidden] { display:none; }
 .adm-menu { position:relative; }
 .adm-menu .adm-pill { position:absolute; top:-6px; right:-6px; }
+
+/* feedback tags */
+.adm-tags { display:flex; flex-wrap:wrap; gap:6px; }
+.adm-tags button { background:var(--bg); border:1px solid var(--line); border-radius:999px; padding:4px 10px; min-height:32px; font-size:13px; font-weight:600; }
+#fbk-testers { overflow-x:auto; }

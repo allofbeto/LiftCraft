@@ -430,6 +430,31 @@ Phone: ${deviceLabel}${trainingLabel ? `\nTrains: ${trainingLabel}` : ""}${note 
 That makes ${total} beta tester applications.`,
     };
   },
+
+  // To the site owner (WAITLIST_TO) when a beta tester sends feedback from the app.
+  feedback({ name, email, kind, message, page, device }) {
+    const label = { bug: "Bug", idea: "Idea" }[kind] || "Feedback";
+    return {
+      subject: `TorchRep ${label.toLowerCase()} from ${name}`,
+      html: brandLayout({
+        preheader: String(message).slice(0, 120),
+        heading: `${label} from a beta tester`,
+        body: bp(esc(message).replace(/\n/g, "<br>")) + details([
+          ["From", esc(name)],
+          ["Email", `<a href="mailto:${esc(email)}" style="color:${FIRE};">${esc(email)}</a>`],
+          ["Screen", esc(page)],
+          ["Device", esc(device)],
+        ]),
+        footer: "Sent from the feedback button in the TorchRep app.",
+      }),
+      text: `${label} from ${name} (${email})
+
+${message}
+
+Screen: ${page}
+Device: ${device}`,
+    };
+  },
 };
 
 export function renderEmail(template, data) {

@@ -12,7 +12,7 @@ const dropUserId = (rows) => rows.map(({ user_id, ...r }) => r);
 export async function collectUserData(env, user) {
   const q = (sql, ...args) => env.DB.prepare(sql).bind(...args);
   const id = user.id;
-  const [account, goals, folders, exercises, sets, notes, meals, recipes, ingredients, body, coach, reviews, trophyRows, friendRows, feedRows, water, puzzles, scans, foods, reports, sessions, activity] =
+  const [account, goals, folders, exercises, sets, notes, meals, recipes, ingredients, body, coach, reviews, trophyRows, friendRows, feedRows, water, puzzles, scans, foods, reports, sessions, activity, feedback] =
     (await env.DB.batch([
       q(`SELECT public_id, email, first_name, last_name, created_at, last_active_at, password_changed_at, coach_profile FROM users WHERE id = ?`, id),
       q("SELECT * FROM user_goals WHERE user_id = ?", id),
@@ -38,6 +38,7 @@ export async function collectUserData(env, user) {
       q(`SELECT created_at, last_seen_at, expires_at, user_agent FROM sessions
          WHERE user_id = ? AND impersonator_id IS NULL AND expires_at > ?`, id, Date.now()),
       q("SELECT created_at, action, actor_role FROM audit_log WHERE target_id = ? ORDER BY created_at", user.publicId),
+      q("SELECT kind, message, page, created_at FROM feedback WHERE user_id = ? ORDER BY created_at", id),
     ])).map((r) => r.results);
 
   const a = account[0];
@@ -70,6 +71,7 @@ export async function collectUserData(env, user) {
     nutritionLabelScans: scans,
     foodsYouScanned: foods,
     foodsYouReported: reports,
+    feedbackYouSent: feedback.map((f) => ({ kind: f.kind, message: f.message, page: f.page, sentAt: msToIso(f.created_at) })),
     signedInDevices: sessions.map((s) => ({
       signedInAt: msToIso(s.created_at),
       lastSeenAt: msToIso(s.last_seen_at),
@@ -114,6 +116,7 @@ export async function deleteUserData(env, userId) {
     d("DELETE FROM puzzle_solves WHERE user_id = ?"),
     d("DELETE FROM user_goals WHERE user_id = ?"),
     d("DELETE FROM label_scans WHERE user_id = ?"),
+    d("DELETE FROM feedback WHERE user_id = ?"),
     d("UPDATE ai_usage SET user_id = NULL WHERE user_id = ?"), // the cost stays in the totals, the person doesn't
     d("DELETE FROM custom_food_scans WHERE user_id = ?"),
     d("DELETE FROM custom_food_reports WHERE user_id = ?"),

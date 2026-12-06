@@ -14,6 +14,7 @@ import { recordAi } from "./usage.js";
 import { MEASURES, guessMeasure } from "./measure.js";
 import { handleGame } from "./game.js";
 import { handleSocial } from "./social.js";
+import { handleFeedback } from "./feedback.js";
 
 const cleanName = (v) => String(v ?? "").trim().slice(0, 80);
 const UNITS = ["lb", "kg"];
@@ -1628,7 +1629,7 @@ async function handleData(request, env, url, user) {
   return json({ error: "Not found." }, 404);
 }
 
-const DATA_ROUTES = /^\/api\/(workouts|squad|feed|avatar|trophies|challenge|game|water|puzzles|coach|library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|sets)(\/|$)/;
+const DATA_ROUTES = /^\/api\/(feedback|workouts|squad|feed|avatar|trophies|challenge|game|water|puzzles|coach|library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|sets)(\/|$)/;
 const READ_ONLY = "You're viewing this account as an admin, so it's read-only.";
 
 async function handleApi(request, env, url, ctx) {
@@ -1657,6 +1658,7 @@ async function handleApi(request, env, url, ctx) {
     case "food":
       return handleFood(request, url, env, user);
     default:
+      if (url.pathname === "/api/feedback") return handleFeedback(request, env, ctx, user);
       return handleData(request, env, url, user);
   }
 }

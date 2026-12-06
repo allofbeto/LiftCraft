@@ -294,7 +294,7 @@ function drawBodyLog(day) {
     <form id="food-body-log" class="food-form">
       <label>Date <input id="body-day" type="date" max="${localKey(new Date())}" value="${day}" required></label>
       <div class="food-qty">
-        <label>Weight <input id="body-weight" type="number" inputmode="decimal" min="1" max="1500" step="any" value="${entry?.weight ?? ""}"></label>
+        <label>Weight <input id="body-weight" data-ghost type="number" inputmode="decimal" min="1" max="1500" step="any" value="${entry?.weight ?? ""}"></label>
         ${unitSelect("body-unit", entry?.unit || bodyUnit())}
       </div>
       <label>Body fat % <input id="body-fat" type="number" inputmode="decimal" min="1" max="80" step="any" value="${entry?.bodyFat ?? ""}"></label>
@@ -360,7 +360,7 @@ function drawBodyGoalsForm() {
   $("#food-body").innerHTML = `
     <form id="food-body-goals" class="food-form">
       <div class="food-qty">
-        <label>Goal weight <input id="goal-weight" type="number" inputmode="decimal" min="1" max="1500" step="any" value="${g.weight ?? ""}"></label>
+        <label>Goal weight <input id="goal-weight" data-ghost type="number" inputmode="decimal" min="1" max="1500" step="any" value="${g.weight ?? ""}"></label>
         ${unitSelect("goal-unit", g.weight ? g.weightUnit : bodyUnit())}
       </div>
       <p id="goal-hint" class="food-note muted"></p>
