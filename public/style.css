@@ -1876,6 +1876,7 @@ body > .card .logo { margin-bottom:22px; }
 .finish-stats div { display:grid; padding:10px 4px; border-radius:14px; background:color-mix(in srgb, var(--torch) 12%, var(--card)); }
 .finish-stats b { font-size:26px; font-weight:900; }
 .finish-stats small { font-size:12px; font-weight:700; color:var(--muted); }
+.finish-stats.sum-avgs { grid-template-columns:repeat(auto-fit, minmax(0, 1fr)); }
 
 /* Squad chat additions, the do-it-yourself builder, Spark's weekly card and Ember on the rest screen */
 .coach-title img + img { margin-left:-8px; }

@@ -69,6 +69,7 @@ async function startSession(title, items, { challenge = false, folderId = null }
   }
   session = {
     userId: user.id, day: today, title, challenge, folderId, startedAt: Date.now(), rest: null, at: null,
+    clock: { phase: "active", since: Date.now(), activeMs: 0, restMs: 0 },
     items: items.map((i) => ({ ...i, state: (done[i.id] || 0) >= i.sets ? "done" : "todo" })),
   };
   const first = sessNext();
@@ -199,8 +200,25 @@ const restAdj = (sec) => session?.restSec ?? sec;
 const itemRest = (item) => restAdj(item.restSec || 90); // rest between this exercise's sets
 const betweenRest = (item) => restAdj(item.kind === "cardio" ? SESS_BETWEEN : Math.max(item.restSec || 0, SESS_BETWEEN));
 
+// Workout time in two buckets that never run together: active (exercising) and rest (actually
+// resting, whatever the countdown said). Rest starts with a set's rest and runs until they do
+// something that means "ready", even past zero; total = active + rest.
+// Each finished stretch is counted too (restN, activeN), for the averages on the summary.
+// close: the workout is over, so the stretch in progress counts as finished.
+function clockSwitch(phase, s = session, close = false) {
+  if (!s) return;
+  const c = (s.clock ||= { phase: "active", since: Date.now(), activeMs: 0, restMs: 0 });
+  const now = Date.now();
+  const resting = c.phase === "rest";
+  c[resting ? "restMs" : "activeMs"] += Math.max(0, now - c.since);
+  if (phase !== c.phase || close) c[resting ? "restN" : "activeN"] = (c[resting ? "restN" : "activeN"] || 0) + 1;
+  c.since = now;
+  c.phase = phase;
+}
+
 // Stops the exercise page's "Resting" count until their next set (or until more rest is added).
 function markWorking() {
+  clockSwitch("active");
   session.workingAt = nowStamp(sessToday());
   saveSession();
   tickRest();
@@ -208,7 +226,8 @@ function markWorking() {
 
 function startRest(sec, what) {
   delete session.workingAt;
-  session.rest = { ...what, total: sec, endAt: Date.now() + sec * 1000, up: false };
+  clockSwitch("rest");
+  session.rest = { ...what, total: sec, base: sec, endAt: Date.now() + sec * 1000, up: false };
   saveSession();
   showRest();
   sessTick();
@@ -223,7 +242,7 @@ function sessTick() {
     const left = restLeft();
     if (left === 0 && !session.rest.up) {
       session.rest.up = true; // rest's up: buzz once and show the go button
-      markWorking(); // from here they're taken to be exercising, whether or not they tap it
+      // The scheduled rest is over, but they haven't said they're back: rest keeps counting until they do.
       try { navigator.vibrate?.([180, 90, 180]); } catch { /* no vibration */ }
       if ($("#rest-dlg")?.open) drawRest();
       else if (!$("#sudoku")?.open && !$("#hold-dlg")?.open) showRest({ focus: false }); // wherever they are; not over a brain game (its own bar speaks up) or a hold being timed
@@ -320,7 +339,7 @@ function drawRest() {
       </div>
       ${back ? `<p class="rest-sub">You put this one off earlier.</p>` : ""}
       <div class="rest-actions">
-        <button type="button" class="sess-btn primary big" data-sess="go" data-id="${item.id}"${r.up ? ' data-ends-rest="1" data-starts="1"' : ""}>${r.up ? (back ? "Do it now" : `Start ${esc(item.name)}`) : back ? "Move to it now" : `Move to ${esc(item.name)}`}</button>
+        <button type="button" class="sess-btn primary big" data-sess="go" data-id="${item.id}" data-ends-rest="1"${r.up ? ' data-starts="1"' : ""}>${r.up ? (back ? "Do it now" : `Start ${esc(item.name)}`) : back ? "Move to it now" : `Move to ${esc(item.name)}`}</button>
         ${more}
       </div>
       ${oneMore}
@@ -508,6 +527,7 @@ async function finishSession() {
   const s = session;
   if (!s) return;
   sessFinishing = true; // a level-up this workout earned waits for the summary to close (game.js)
+  clockSwitch("active", s, true); // closes the open stretch, resting or not
   const ids = new Set(s.items.map((i) => i.id));
   let sets = [];
   try {
@@ -593,6 +613,11 @@ function finishHtml(s, sets, mins, did, span) {
         <div><b>${sets.length}</b><small>set${sets.length === 1 ? "" : "s"}</small></div>
         <div><b>${mins}</b><small>minute${mins === 1 ? "" : "s"}</small></div>
       </div>
+      ${s.clock?.restN || s.clock?.activeN ? `<div class="finish-stats sum-avgs">
+        ${s.clock.activeN ? `<div><b>${fmtClock(s.clock.activeMs / s.clock.activeN)}</b><small>avg active</small></div>` : ""}
+        ${s.clock.restN ? `<div><b>${fmtClock(s.clock.restMs / s.clock.restN)}</b><small>avg rest</small></div>` : ""}
+      </div>
+      <p class="sum-length">${ico("stopwatch")} Active ${fmtClock(s.clock.activeMs)} · Rest ${fmtClock(s.clock.restMs)} in total</p>` : ""}
       ${span ? `<p class="sum-length">${ico("stopwatch")} ${esc(lengthLine(span))}</p>` : ""}
       ${g ? `<div class="fin-chips">${g.streak ? `<span class="fin-chip streak">${ico("fire")} ${g.streak}-day streak</span>` : ""}${g.today?.xp ? `<span class="fin-chip xp">+${fmtNumber(g.today.xp)} XP today</span>` : ""}</div>` : ""}
       ${wins.length ? `<section class="fin-sec"><h3><img src="/squad/torch-excited.webp" width="22" height="22" alt="">Torch's highlights</h3>
@@ -607,6 +632,10 @@ function finishHtml(s, sets, mins, did, span) {
       </div>
     </div>`;
 }
+const fmtClock = (ms) => {
+  const sec = Math.round(ms / 1000);
+  return sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, "0")}s`;
+};
 const SHARE_GLYPH = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0-4 4m4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>`;
 
 /* ---------- keep the screen on during a workout ---------- */
@@ -670,10 +699,13 @@ function bumpRest(delta) {
   }
   r.up = false;
   delete session.workingAt; // more rest: they're resting again
+  clockSwitch("rest");
   tickRest();
-  // What the countdown now shows is the rest from now on (see restAdj): 15s on the clock means
-  // 15s rests; +30s on a 15s rest makes them 45s. Extra time after it ran out is just for now.
-  if (!wasUp) session.restSec = Math.min(REST_MAX, Math.max(REST_MIN, restLeft()));
+  // The rest from now on (see restAdj) moves by the same amount as this countdown, from the
+  // rest it was set to, not from what's left: 2:00 minus 15s is 1:45 for every rest after, even
+  // if it's taken at 0:40 left.
+  const baseRest = session.restSec ?? r.base ?? r.total - change;
+  session.restSec = Math.min(REST_MAX, Math.max(REST_MIN, baseRest + change));
   saveSession();
   redrawSessBar();
   const link = $("#rest-dlg .rest-pick-link");
