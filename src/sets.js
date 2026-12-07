@@ -15,6 +15,7 @@ export const setRow = (s) => ({
   id: s.id,
   day: s.day,
   loggedAt: s.logged_at, // local wall-clock "YYYY-MM-DDTHH:MM:SS", or null when unknown
+  restSec: s.rest_sec ?? null, // rest taken before it, when a guided workout tracked it
   weight: s.weight,
   unit: s.unit,
   reps: s.reps,
@@ -187,13 +188,15 @@ export async function convertNoteSets(env, { userId = null, exerciseId = null, l
 export async function createSet(env, user, exerciseId, body) {
   const v = parseSetBody(body);
   if (v.error) return json({ error: v.error }, 400);
+  // Only worth keeping if it's a believable rest: a whole number of seconds, under a day.
+  const restSec = Number.isInteger(body.restSec) && body.restSec >= 0 && body.restSec < 86400 ? body.restSec : null;
   const row = await env.DB.prepare(
     `INSERT INTO sets (user_id, exercise_id, day, logged_at, weight, unit, reps, reps_left, reps_right,
-                       duration_sec, distance, distance_unit, style, created_at)
-     SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM exercises WHERE id = ? AND user_id = ? RETURNING *`,
+                       duration_sec, distance, distance_unit, style, created_at, rest_sec)
+     SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM exercises WHERE id = ? AND user_id = ? RETURNING *`,
   )
     .bind(user.id, v.day, v.loggedAt, v.weight, v.unit, v.reps, v.repsLeft, v.repsRight,
-      v.durationSec, v.distance, v.distanceUnit, v.style, Date.now(), exerciseId, user.id)
+      v.durationSec, v.distance, v.distanceUnit, v.style, Date.now(), restSec, exerciseId, user.id)
     .first();
   return row ? json({ set: setRow(row) }, 201) : json({ error: "Not found." }, 404);
 }

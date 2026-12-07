@@ -28,7 +28,8 @@
     document.addEventListener("click", (e) => { if (!nav.contains(e.target)) setOpen(false); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") setOpen(false); });
 
-    const links = [...document.querySelectorAll(".nav-links a")];
+    document.querySelectorAll("a[data-app]").forEach((a) => { a.href = APP; });
+    const links = [...document.querySelectorAll('.nav-links a[href^="#"]')];
     for (const a of links) a.addEventListener("click", () => setOpen(false));
     const onScroll = () => wrap.classList.toggle("scrolled", scrollY > 10);
     addEventListener("scroll", onScroll, { passive: true });
@@ -75,7 +76,7 @@
       // Applying: the button drops below the fields and the switch, so the form reads top to bottom.
       submitSlot.hidden = !on;
       (on ? submitSlot : emailRow).append(btn);
-      btn.textContent = on ? "Join & Apply" : "Join the Waitlist";
+      btn.textContent = on ? "Join & Apply" : "Join the squad";
       if (!on) deviceSet.removeAttribute("aria-invalid");
       if (msg.classList.contains("err")) say("");
     };

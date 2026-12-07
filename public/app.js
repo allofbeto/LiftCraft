@@ -1268,7 +1268,7 @@ async function commitHold() {
   const exerciseId = detail.exercise.id;
   const before = detail.sets.filter((s) => s.style === "hold");
   try {
-    const { set } = await api(`exercises/${exerciseId}/sets`, { body: { day: selDay, loggedAt: nowStamp(selDay), style: "hold", durationSec, weight, unit } });
+    const { set } = await api(`exercises/${exerciseId}/sets`, { body: { day: selDay, loggedAt: nowStamp(selDay), style: "hold", durationSec, weight, unit, restSec: restBeforeSet(exerciseId) } });
     if (detail?.exercise.id !== exerciseId) return;
     detail.sets.push(set);
     sortSets();
@@ -1373,7 +1373,8 @@ function daySets() {
   return list.map((s, i) => {
     const prev = list[i - 1];
     const gap = prev?.loggedAt && s.loggedAt ? clockSecs(s.loggedAt) - clockSecs(prev.loggedAt) : null;
-    return { s, n: i + 1, rest: gap !== null && gap >= 0 ? gap : null };
+    // A guided workout saved the rest actually taken; otherwise the time since the set before.
+    return { s, n: i + 1, rest: prev && s.restSec != null ? s.restSec : gap !== null && gap >= 0 ? gap : null };
   });
 }
 
@@ -1530,7 +1531,7 @@ async function commitCardio() {
   const exerciseId = detail.exercise.id;
   const before = detail.sets.filter(isCardioSet); // for Spark's records
   try {
-    const { set } = await api(`exercises/${exerciseId}/sets`, { body: { day: selDay, loggedAt: nowStamp(selDay), ...c } });
+    const { set } = await api(`exercises/${exerciseId}/sets`, { body: { day: selDay, loggedAt: nowStamp(selDay), ...c, restSec: restBeforeSet(exerciseId) } });
     if (detail?.exercise.id !== exerciseId) return;
     detail.sets.push(set);
     sortSets();
@@ -1558,16 +1559,22 @@ function drawSets() {
   box.querySelector(".set-edit input")?.focus();
 }
 
-// "Resting 1:23" since the newest set, while looking at today. Stops after an hour.
+// The "Resting 1:23" above the sets, while looking at today. In a guided workout it shows the
+// workout's own rest and nothing else; otherwise, the time since the newest set, for up to an hour.
 let restTimer = null;
 function tickRest() {
   const el = $("#rest-timer");
   if (!el) return void (clearInterval(restTimer), (restTimer = null));
   const today = localKey(new Date());
-  const last = selDay === today ? daySets().at(-1)?.s : null;
-  const since = last?.loggedAt ? clockSecs(nowStamp(today)) - clockSecs(last.loggedAt) : null;
-  const working = !!session?.workingAt && last?.loggedAt <= session.workingAt; // they've started again since that set
-  const show = !working && since !== null && since >= 0 && since < REST_SHOWN_FOR;
+  let since = null;
+  if (selDay === today && session) since = restingFor();
+  else if (selDay === today) {
+    const last = daySets().at(-1)?.s;
+    let over = "";
+    try { over = localStorage.getItem(REST_OVER_KEY) || ""; } catch { /* storage blocked */ }
+    if (last?.loggedAt && last.loggedAt > over) since = clockSecs(nowStamp(today)) - clockSecs(last.loggedAt);
+  }
+  const show = since !== null && since >= 0 && since < REST_SHOWN_FOR;
   el.textContent = show ? `Resting ${fmtGap(since)}` : "";
   if (show && !restTimer) restTimer = setInterval(tickRest, 1000);
   if (!show && restTimer) clearInterval(restTimer), (restTimer = null);
@@ -2184,7 +2191,7 @@ async function commitSet(explicit, { skipTypo = false } = {}) {
   const firstToday = selDay === today && !exercises.some((x) => x.lastDay === today);
 
   try {
-    const { set } = await api(`exercises/${exerciseId}/sets`, { body });
+    const { set } = await api(`exercises/${exerciseId}/sets`, { body: { ...body, restSec: restBeforeSet(exerciseId) } });
     if (detail?.exercise.id !== exerciseId) return; // left the exercise while saving
     detail.sets.push(set);
     sortSets();
@@ -2938,7 +2945,7 @@ function drawSudokuScores() {
 function drawSudokuTimer() {
   const now = Date.now();
   const r = typeof session !== "undefined" ? session?.rest : null;
-  const sinceSet = lastSetAt && now - lastSetAt < 30 * 60000 ? now - lastSetAt : 0;
+  const sinceSet = !session && lastSetAt && now - lastSetAt < 30 * 60000 ? now - lastSetAt : 0; // a guided workout has its own rest
   const [clock, label, mode] = r
     ? r.up ? ["Go!", "Rest's up", "rest up"] : [fmtClock(restLeft() * 1000), "Rest left", "rest"]
     : sinceSet ? [fmtClock(sinceSet), "Resting since your last set", "rest"]
@@ -3372,7 +3379,7 @@ $("#sudoku").addEventListener("close", () => {
   // Back from a brain break mid-workout: the rest screen, with the clock where it is.
   const lift = sudokuLift; // "Back to it": straight to the set, no rest screen in between
   sudokuLift = false;
-  if (lift && session?.rest) goToItem(session.rest.id, { fromRest: true });
+  if (lift && session?.rest) goToItem(session.rest.id);
   else if (session?.rest) showRest(); // a guided workout's rest still going (or just ran out): back to its countdown, however the game was opened
   sudokuRestUp = false;
   drawSudokuRest();

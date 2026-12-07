@@ -181,6 +181,9 @@ function sessionAfterSet(exerciseId) {
   const item = sessItem(exerciseId);
   if (!item) return;
   session.at = item.id;
+  // Logged without saying they were ready: the set itself ends that rest, so the next one starts from zero.
+  if (session.clock?.phase === "rest") clockSwitch("active");
+  session.rest = null;
   const done = sessSetsToday(item.id);
   if (done < item.sets) {
     startRest(itemRest(item), { kind: "set", id: item.id, setNo: done + 1 });
@@ -212,25 +215,44 @@ function clockSwitch(phase, s = session, close = false) {
   const resting = c.phase === "rest";
   c[resting ? "restMs" : "activeMs"] += Math.max(0, now - c.since);
   if (phase !== c.phase || close) c[resting ? "restN" : "activeN"] = (c[resting ? "restN" : "activeN"] || 0) + 1;
+  // The length of this whole rest (it may have been added to along the way), for the set that follows.
+  if (phase === "rest" && !resting) c.restFrom = now;
+  if (resting && phase !== "rest" && c.restFrom) c.rested = Math.round((now - c.restFrom) / 1000);
   c.since = now;
   c.phase = phase;
 }
 
-// Stops the exercise page's "Resting" count until their next set (or until more rest is added).
+// The rest to save with a set being logged: what ended when they got ready, or, if they logged it
+// without saying so, the rest still running. Nothing outside a guided workout.
+function restBeforeSet(exerciseId) {
+  const c = session?.clock;
+  if (!c || selDay !== sessToday() || !sessItem(exerciseId)) return null;
+  if (c.phase === "rest") return restingFor();
+  return c.rested ?? null;
+}
+
+// The workout's clock (clockSwitch) is the one record of whether they're resting; every rest display
+// reads it. This is the one way a rest ends: they're exercising until the next set is saved.
 function markWorking() {
   clockSwitch("active");
-  session.workingAt = nowStamp(sessToday());
+  session.rest = null;
+  lastSetAt = 0; // and the brain break's "since your last set"
+  try { localStorage.removeItem(LAST_SET_KEY); } catch { /* storage blocked */ }
   saveSession();
   tickRest();
 }
 
+// Seconds into the rest they're taking now (past zero too), or null when they're not resting.
+const restingFor = () =>
+  session?.clock?.phase === "rest" && session.clock.restFrom ? Math.round((Date.now() - session.clock.restFrom) / 1000) : null;
+
 function startRest(sec, what) {
-  delete session.workingAt;
   clockSwitch("rest");
   session.rest = { ...what, total: sec, base: sec, endAt: Date.now() + sec * 1000, up: false };
   saveSession();
   showRest();
   sessTick();
+  tickRest();
 }
 
 const restLeft = () => (session?.rest ? Math.max(0, Math.ceil((session.rest.endAt - Date.now()) / 1000)) : 0);
@@ -321,7 +343,7 @@ function drawRest() {
       ${lastWinHtml(item.id)}
       <button type="button" class="rest-pick-link" data-sess="rest-pick" data-id="${item.id}">${CLOCK_GLYPH} ${fmtRest(itemRest(item))} between sets · Change</button>
       <div class="rest-actions">
-        <button type="button" class="sess-btn primary big" data-sess="go" data-id="${item.id}" data-ends-rest="1"${r.up ? ' data-starts="1"' : ""}>${r.up ? `Start set ${r.setNo}` : "Skip rest"}</button>
+        <button type="button" class="sess-btn primary big" data-sess="go" data-id="${item.id}"${r.up ? ' data-starts="1"' : ""}>${r.up ? `Start set ${r.setNo}` : "Skip rest"}</button>
         ${more}
       </div>
       ${back2}
@@ -339,7 +361,7 @@ function drawRest() {
       </div>
       ${back ? `<p class="rest-sub">You put this one off earlier.</p>` : ""}
       <div class="rest-actions">
-        <button type="button" class="sess-btn primary big" data-sess="go" data-id="${item.id}" data-ends-rest="1"${r.up ? ' data-starts="1"' : ""}>${r.up ? (back ? "Do it now" : `Start ${esc(item.name)}`) : back ? "Move to it now" : `Move to ${esc(item.name)}`}</button>
+        <button type="button" class="sess-btn primary big" data-sess="go" data-id="${item.id}"${r.up ? ' data-starts="1"' : ""}>${r.up ? (back ? "Do it now" : `Start ${esc(item.name)}`) : back ? "Move to it now" : `Move to ${esc(item.name)}`}</button>
         ${more}
       </div>
       ${oneMore}
@@ -379,16 +401,13 @@ function redrawSessBar() {
   if (bar && current?.view === "exercise" && detail) bar.outerHTML = sessionBarHtml(detail.exercise);
 }
 
-function goToItem(id, { fromRest = false } = {}) {
+// On to an exercise to do it: "Start set", "Skip rest", "Next exercise", "One more set", picking one
+// from the list. All of them mean they're exercising now. (Looking around without that — "Hide",
+// "Return to…", the other tabs — leaves the rest running.)
+function goToItem(id) {
   session.at = id;
-  saveSession();
-  // Moving around doesn't end a running countdown: it keeps going in the pill at the bottom,
-  // whichever exercise they're on. It ends when they tap its own "Skip rest" / "Start" button, or
-  // once it's at 0 and they start or move on to any exercise: they're exercising now.
-  const r = session.rest;
-  const working = !r || r.up || (r.id === id && fromRest);
-  if (working) markWorking(); // "Skip rest", or on to an exercise with the timer at 0
-  closeRest(working);
+  markWorking();
+  closeRest(false);
   if (location.hash !== `#/exercise/${id}`) location.hash = `#/exercise/${id}`;
   else redrawSessBar();
 }
@@ -428,6 +447,11 @@ function sessionForget(id) {
 
 /* ---------- the list, and finishing ---------- */
 
+const REST_OVER_KEY = "torchrep-rest-over"; // when the last guided workout ended, as a set's loggedAt
+function noteRestOver(day) {
+  try { localStorage.setItem(REST_OVER_KEY, nowStamp(day)); } catch { /* storage blocked */ }
+}
+
 // Exercises filed in this workout's folder that aren't in the line-up yet.
 const sessMoreFromFolder = () =>
   session.folderId == null ? [] : exercises.filter((x) => x.folderId === session.folderId && !session.items.some((i) => i.id === x.id));
@@ -458,8 +482,8 @@ function sessionNewExerciseOpened(id) { // the added exercise is on screen: the 
   if (!sessAdding || !session) return;
   session.at = id;
   sessAddedGo = true;
+  markWorking(); // picked to do now, so any rest is over
   closeRest(false);
-  saveSession();
 }
 function sessionPickExisting(x) { // an exercise they already have, picked in the sheet
   if (!sessAdding || !x) return;
@@ -512,6 +536,7 @@ async function endSession() {
   }
   if (session !== s) return; // ended some other way while we looked
   if (logged) return finishSession();
+  noteRestOver(s.day);
   closeRest(false);
   clearInterval(sessTimer);
   letScreenSleep();
@@ -528,6 +553,7 @@ async function finishSession() {
   if (!s) return;
   sessFinishing = true; // a level-up this workout earned waits for the summary to close (game.js)
   clockSwitch("active", s, true); // closes the open stretch, resting or not
+  noteRestOver(s.day);
   const ids = new Set(s.items.map((i) => i.id));
   let sets = [];
   try {
@@ -698,7 +724,6 @@ function bumpRest(delta) {
     r.total = Math.max(r.total + change, restLeft());
   }
   r.up = false;
-  delete session.workingAt; // more rest: they're resting again
   clockSwitch("rest");
   tickRest();
   // The rest from now on (see restAdj) moves by the same amount as this countdown, from the
@@ -854,13 +879,9 @@ document.addEventListener("click", async (ev) => {
   if (act === "home") return closeRest(false), (location.hash = "#/");
   if (!session) return closeRest(false);
   if (act === "go") {
-    // Starting a set or an exercise: they're working, not resting, so the brain break's
-    // rest-since-the-last-set clock stops too.
-    lastSetAt = 0;
-    try { localStorage.removeItem(LAST_SET_KEY); } catch { /* storage blocked */ }
     const item = sessItem(id);
     if (item && item.state !== "done") item.state = "todo"; // brought back from later or skipped
-    goToItem(id, { fromRest: !!btn.dataset.endsRest }); // only "Skip rest" / "Start…" end the countdown; "Move to…" keeps it going
+    goToItem(id);
     // "Start set" on a hold: straight into the get-ready countdown, not the exercise page.
     if (btn.dataset.starts && item && sessIsHold(item)) openHoldDialog({ exerciseId: id, name: item.name, go: true });
   } else if (act === "puzzle") {
@@ -876,7 +897,7 @@ document.addEventListener("click", async (ev) => {
     const x = exercises.find((y) => y.id === id);
     if (!x) return;
     sessionAdopt(x);
-    goToItem(id); // the rest, if one's running, carries on in the pill
+    goToItem(id);
   } else if (act === "add-new") {
     sessionAddNew();
   } else if (act === "hide") {
@@ -884,25 +905,12 @@ document.addEventListener("click", async (ev) => {
   } else if (act === "back-rest") {
     drawRest();
   } else if (act === "one-more") {
-    // An extra set before moving on: the exercise gets one more set, and the rest that's running
-    // becomes the rest before it.
+    // An extra set before moving on: the exercise gets one more set, and they're on it.
     const item = sessItem(id);
     if (!item) return;
     item.sets += 1;
     item.state = "todo";
-    session.at = id;
-    const setNo = item.sets; // every planned set is done, so this is the last one
-    if (session.rest && !session.rest.up) {
-      session.rest = { ...session.rest, kind: "set", id, setNo };
-      delete session.rest.from;
-      saveSession();
-      drawRest();
-      redrawSessBar();
-      if (location.hash !== `#/exercise/${id}`) location.hash = `#/exercise/${id}`;
-    } else {
-      saveSession();
-      goToItem(id);
-    }
+    goToItem(id);
     toast(item.kind === "cardio" ? `One more round of ${item.name}. Spark's in!` : `One more set of ${item.name}. Torch is fired up!`);
   } else if (act === "more" || act === "less") {
     bumpRest(act === "more" ? 30 : -15);
@@ -939,12 +947,7 @@ document.addEventListener("click", async (ev) => {
     const item = sessItem(id);
     item.state = sessSetsToday(id) ? "done" : "skipped";
     const next = sessNext();
-    if (next && session.rest?.up) goToItem(next.id); // already rested: straight to work, no new countdown
-    else if (next) {
-      saveSession();
-      startRest(betweenRest(item), { kind: "next", id: next.id, from: id });
-      redrawSessBar();
-    } else finishSession();
+    next ? goToItem(next.id) : finishSession();
   } else if (act === "list") {
     showSessList();
   } else if (act === "end") {

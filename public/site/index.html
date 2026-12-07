@@ -3,52 +3,48 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#fff8f1">
-  <title>TorchRep: Train your body. Sharpen your mind.</title>
-  <meta name="description" content="TorchRep is a fun, game-like fitness companion that helps you build strength, stamina, better habits and a stronger you.">
-  <meta property="og:title" content="TorchRep">
-  <meta property="og:description" content="Train your body. Sharpen your mind. Fuel your fire.">
+  <meta name="theme-color" content="#fff9f2">
+  <title>TorchRep: Find your fire.</title>
+  <meta name="description" content="TorchRep is fitness with personality. Track your workouts, celebrate your progress and make every rep count with the Torch Squad.">
+  <meta property="og:title" content="TorchRep: Find your fire.">
+  <meta property="og:description" content="Serious fitness. Unserious personality. Track your workouts, celebrate your progress and join the squad.">
   <meta property="og:image" content="https://torchrep.com/brand/icon-512.png">
   <link rel="icon" type="image/png" href="/brand/favicon.png">
   <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+  <link rel="preload" href="/site/fonts/nunito-italic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/site/fonts/nunito.woff2" as="font" type="font/woff2" crossorigin>
   <script src="/site/site.js" defer></script>
   <link rel="stylesheet" href="/site/site.css">
 </head>
 <body>
+  <a class="skip" href="#main">Skip to content</a>
   <header class="nav-wrap">
     <nav class="nav" aria-label="Main">
       <a class="nav-logo" href="#home" aria-label="TorchRep home">
         <img src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep">
       </a>
       <ul class="nav-links" id="nav-links">
-        <li><a href="#home" class="active">Home</a></li>
-        <li><a href="#features">Features</a></li>
-        <li><a href="#squad">The Squad</a></li>
+        <li><a href="#features" class="active">Features</a></li>
         <li><a href="#how">How It Works</a></li>
+        <li><a href="#squad">The Squad</a></li>
+        <li><a href="#product">The App</a></li>
+        <li><a href="#faq">FAQ</a></li>
+        <li class="nav-login-li"><a class="nav-login" href="https://app.torchrep.com" data-app>Log in</a></li>
       </ul>
-      <a class="btn btn-fire nav-cta waitlist-link" href="#home">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>
-        Join the Waitlist
-      </a>
+      <a class="btn btn-fire nav-cta waitlist-link" href="#home">Join the Squad <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg></a>
       <button class="nav-toggle" aria-label="Menu" aria-expanded="false" aria-controls="nav-links">
         <span></span><span></span>
       </button>
     </nav>
   </header>
 
-  <main>
-    <!-- Home -->
+  <main id="main">
     <section id="home" class="hero">
-      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="blob blob-a" aria-hidden="true"></div>
       <div class="container hero-grid">
         <div class="hero-copy">
-          <h1 class="display">
-            Train Your Body.<br>
-            Sharpen Your Mind.<br>
-            <span class="fire-text">Fuel Your Fire.</span>
-          </h1>
-          <p class="lead">A fun, game-like fitness companion that helps you build strength, stamina, better habits and a stronger you.</p>
-
+          <h1 class="display hero-title">Find your <span class="fire">fire.</span><svg class="zap" viewBox="0 0 60 60" aria-hidden="true"><path d="M8 22 24 30M10 44 26 38M30 8 34 24"/></svg></h1>
+          <p class="lead">Track workouts, build habits, complete challenges, and level up with a squad that keeps fitness fun.</p>
           <form class="join-form" id="join-form" novalidate>
             <div class="join-names">
               <label><span class="sr">First name</span>
@@ -60,7 +56,7 @@
               <label><span class="sr">Email</span>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>
                 <input name="email" type="email" placeholder="Enter your email" autocomplete="email" maxlength="254" required></label>
-              <button class="btn btn-fire" type="submit">Join the Waitlist</button>
+              <button class="btn btn-fire" type="submit">Join the Squad</button>
             </div>
             <!-- Optional: apply to test as well. Beta applicants are on the waitlist too.
                  The beta fields open above the switch, so the switch and the button come last. -->
@@ -93,167 +89,152 @@
             <p class="form-msg" role="status" aria-live="polite"></p>
           </form>
           <ul class="perks">
-            <li>Early Access</li>
-            <li>Updates</li>
-            <li>Exclusive Rewards</li>
+            <li>Free waitlist</li>
+            <li>Early access</li>
+            <li>Exclusive rewards</li>
           </ul>
         </div>
-
         <div class="hero-art" aria-hidden="true">
-          <div class="hero-flame"></div>
-          <img class="c c-torch" src="/squad/torch-excited.webp" alt="" width="512" height="512">
-          <img class="c c-spark" src="/squad/spark-excited.webp" alt="" width="512" height="512">
-          <img class="c c-sizzle" src="/squad/sizzle-delighted.webp" alt="" width="512" height="512">
-          <img class="c c-ember" src="/squad/ember-curious.webp" alt="" width="512" height="512">
-          <img class="c c-blaze" src="/squad/blaze-confident.webp" alt="" width="512" height="512">
-        </div>
-      </div>
-      <svg class="wave" viewBox="0 0 1440 90" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40c240 50 480 50 720 20s480-50 720 0v30H0z"/></svg>
-    </section>
-
-    <!-- Features -->
-    <section id="features" class="features">
-      <div class="container features-grid">
-        <div class="features-copy reveal">
-          <h2 class="display">Inside the App</h2>
-          <span class="rule"></span>
-          <p class="lead">Train, track and stay motivated with a game-like experience built around real progress.</p>
-          <ul class="feature-list">
-            <li>
-              <span class="f-icon f-orange"><svg viewBox="0 0 24 24"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg></span>
-              <div><strong>Personalized Training</strong><span>Plans built around your goal, with rest timers and guided sets.</span></div>
-            </li>
-            <li>
-              <span class="f-icon f-green"><svg viewBox="0 0 24 24"><path d="M12 7c-1.5-2-6-2-6 3.5S9 20 12 19c3 1 6-3 6-8.5S13.5 5 12 7zM12 7c0-2 1-3.5 3-4"/></svg></span>
-              <div><strong>Nutrition &amp; Hydration</strong><span>Meals, macros and water, tracked without the guesswork.</span></div>
-            </li>
-            <li>
-              <span class="f-icon f-blue"><svg viewBox="0 0 24 24"><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1zM15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></svg></span>
-              <div><strong>Mental Fitness</strong><span>Daily puzzles and brain breaks between sets.</span></div>
-            </li>
-            <li>
-              <span class="f-icon f-purple"><svg viewBox="0 0 24 24"><path d="M4 20V14M10 20V10M16 20V6M20 4l-4 2"/></svg></span>
-              <div><strong>Habit &amp; Streak Tracking</strong><span>Quests, XP, streaks and trophies that keep you coming back.</span></div>
-            </li>
-          </ul>
-        </div>
-
-        <div class="phones reveal">
-          <figure class="phone phone-side phone-left">
-            <img src="/site/shots/meals.webp" width="780" height="1688" loading="lazy" alt="TorchRep Meals screen: 1,130 of 2,700 calories with protein, carbs and fat bars and a water tracker">
-          </figure>
-          <figure class="phone phone-main">
-            <img src="/site/shots/home.webp" width="780" height="1688" loading="lazy" alt="TorchRep Home screen: Start today's workout, level 30 Ember Athlete, daily quests and the squad's shortcuts">
-          </figure>
-          <figure class="phone phone-side phone-right">
-            <img src="/site/shots/progress.webp" width="780" height="1688" loading="lazy" alt="TorchRep Progress screen: a trophy case of gold and silver medals">
-          </figure>
+          <img class="h h-blaze" src="/site/chars/blaze-0.webp" alt="" width="362" height="520" fetchpriority="high">
+          <img class="h h-sizzle" src="/site/chars/sizzle-0.webp" alt="" width="376" height="520" fetchpriority="high">
+          <img class="h h-ember" src="/site/chars/ember-0.webp" alt="" width="384" height="520" fetchpriority="high">
+          <img class="h h-spark" src="/site/chars/spark-0.webp" alt="" width="521" height="520" fetchpriority="high">
+          <img class="h h-torch" src="/site/chars/torch-2.webp" alt="" width="276" height="520" fetchpriority="high">
         </div>
       </div>
     </section>
 
-    <!-- The Squad -->
+    <section id="features" class="chips-sec">
+      <div class="container">
+        <ul class="chips">
+          <li class="chip c-orange reveal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.500 6.500v11M17.500 6.500v11M3.500 9v6M20.500 9v6M6.500 12h11"/></svg><b>Track<br>Workouts</b></li>
+          <li class="chip c-blue reveal"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M8.500 13l2.500 2.500 4.500-5"/></svg><b>Guided<br>Workouts</b></li>
+          <li class="chip c-green reveal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v8a2 2 0 0 0 2 2v8M11 3v8M5 3v8M17 21V3c-2.500 1.500-3 5-3 8h3"/></svg><b>Nutrition<br>Support</b></li>
+          <li class="chip c-purple reveal"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-6M11 20V9M17 20V4"/></svg><b>See Your<br>Progress</b></li>
+        </ul>
+
+        <div class="duo">
+          <section id="how" class="panel panel-how reveal">
+            <h2 class="display">How It Works <svg class="zap" viewBox="0 0 60 60" aria-hidden="true"><path d="M8 22 24 30M10 44 26 38M30 8 34 24"/></svg></h2>
+            <ol class="how-steps">
+              <li><span class="hs-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M8.500 13l2.500 2.500 4.500-5"/></svg></span><b>1. Track</b><p>Log workouts and build habits.</p></li>
+              <li class="hs-arrow" aria-hidden="true">&rsaquo;</li>
+              <li><span class="hs-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-6M11 20V9M17 20V4"/></svg></span><b>2. Progress</b><p>See real growth over time.</p></li>
+              <li class="hs-arrow" aria-hidden="true">&rsaquo;</li>
+              <li><span class="hs-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0V4zM8 6H5v2a3 3 0 0 0 3 3M16 6h3v2a3 3 0 0 1-3 3M12 13v4M9 20h6"/></svg></span><b>3. Celebrate</b><p>Unlock achievements and rewards.</p></li>
+            </ol>
+          </section>
+          <section class="panel panel-game reveal">
+            <div>
+              <h2 class="display">Stay Motivated with <span class="fire">Gamification</span></h2>
+              <ul class="game-list">
+                <li>Fitness challenges</li>
+                <li>Streaks &amp; milestones</li>
+                <li>Achievements &amp; rewards</li>
+              </ul>
+            </div>
+            <div class="badge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c.6 3 4.5 5 4.5 9.500a4.500 4.500 0 0 1-9 0c0-2 1-3.500 2.200-4.600.1 2 .9 2.600 1.800 2.600.4-3-.5-4.200.5-7.500z"/></svg></div>
+          </section>
+        </div>
+      </div>
+    </section>
+
     <section id="squad" class="squad">
       <div class="container">
-        <div class="section-head reveal">
-          <h2 class="display"><span class="dash"></span>Meet The Torch Squad<span class="dash"></span></h2>
-          <p class="lead">Five flames. Five focuses. One goal: help you level up.</p>
-        </div>
-        <div class="squad-grid">
-          <article class="member m-torch reveal">
-            <img src="/squad/torch-excited.webp" alt="Torch flexing" width="512" height="512" loading="lazy">
-            <h3>Torch</h3><p>Strength &amp; Hypertrophy</p>
+        <h2 class="display center reveal"><svg class="zap flip" viewBox="0 0 60 60" aria-hidden="true"><path d="M8 22 24 30M10 44 26 38M30 8 34 24"/></svg> Meet the Squad. <svg class="zap" viewBox="0 0 60 60" aria-hidden="true"><path d="M8 22 24 30M10 44 26 38M30 8 34 24"/></svg></h2>
+        <p class="lead center">Whether you&rsquo;re chasing a personal best, finding your pace or figuring out what&rsquo;s for dinner, there&rsquo;s a flame in your corner.</p>
+        <div class="squad-grid" role="list">
+          <article class="member m-torch reveal" role="listitem">
+            <div class="m-art"><img src="/site/chars/torch-3.webp" width="271" height="520" loading="lazy" alt="Torch giving a thumbs up"></div>
+            <h3>Torch</h3><p class="role">The Hype Leader</p>
+            <p class="say">&ldquo;One more rep? You know you want to.&rdquo;</p>
           </article>
-          <article class="member m-spark reveal">
-            <img src="/squad/spark-competitive.webp" alt="Spark ready to run" width="512" height="512" loading="lazy">
-            <h3>Spark</h3><p>Cardio &amp; Endurance</p>
+          <article class="member m-blaze reveal" role="listitem">
+            <div class="m-art"><img src="/site/chars/blaze-1.webp" width="346" height="520" loading="lazy" alt="Blaze holding a trophy"></div>
+            <h3>Blaze</h3><p class="role">Power &amp; Strength</p>
+            <p class="say">&ldquo;Your personal best is looking a little nervous.&rdquo;</p>
           </article>
-          <article class="member m-sizzle reveal">
-            <img src="/squad/sizzle-proud.webp" alt="Sizzle in a chef's hat" width="512" height="512" loading="lazy">
-            <h3>Sizzle</h3><p>Nutrition &amp; Hydration</p>
+          <article class="member m-sizzle reveal" role="listitem">
+            <div class="m-art"><img src="/site/chars/sizzle-2.webp" width="326" height="520" loading="lazy" alt="Sizzle making a heart with her hands"></div>
+            <h3>Sizzle</h3><p class="role">Fuel &amp; Recovery</p>
+            <p class="say">&ldquo;Muscles don&rsquo;t grow on good intentions, sweetheart.&rdquo;</p>
           </article>
-          <article class="member m-ember reveal">
-            <img src="/squad/ember-curious.webp" alt="Ember thinking" width="512" height="512" loading="lazy">
-            <h3>Ember</h3><p>Mental Fitness &amp; Sudoku</p>
+          <article class="member m-ember reveal" role="listitem">
+            <div class="m-art"><img src="/site/chars/ember-1.webp" width="330" height="520" loading="lazy" alt="Ember with a clipboard"></div>
+            <h3>Ember</h3><p class="role">Focus &amp; Tracking</p>
+            <p class="say">&ldquo;Technically speaking, you&rsquo;re getting stronger.&rdquo;</p>
           </article>
-          <article class="member m-blaze reveal">
-            <img src="/squad/blaze-confident.webp" alt="Blaze with arms crossed" width="512" height="512" loading="lazy">
-            <h3>Blaze</h3><p>Discipline &amp; Consistency</p>
+          <article class="member m-spark reveal" role="listitem">
+            <div class="m-art bust"><img src="/site/chars/spark-2.webp" width="467" height="520" loading="lazy" alt="Spark holding a stopwatch"></div>
+            <h3>Spark</h3><p class="role">Balance &amp; Consistency</p>
+            <p class="say">&ldquo;Try to keep up.&rdquo;</p>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- How it works -->
-    <section id="how" class="how">
+    <section id="product" class="product">
       <div class="container">
-        <div class="section-head reveal">
-          <h2 class="display">How It Works</h2>
-          <p class="lead">From first chat to first trophy in three steps.</p>
+        <div class="product-card reveal">
+          <div class="phones">
+            <figure class="phone phone-back"><img src="/site/shots/meals.webp" width="780" height="1688" loading="lazy" alt="TorchRep Meals screen: calories, protein, carbs and fat bars and a water tracker"></figure>
+            <figure class="phone phone-front"><img src="/site/shots/home.webp" width="780" height="1688" loading="lazy" alt="TorchRep Home screen: start today's workout, your level and daily quests"></figure>
+          </div>
+          <div class="product-copy">
+            <h2 class="display">Your Fitness. <span class="fire">Your Fire.</span></h2>
+            <p class="lead">A fitness platform that blends workout tracking, progression, and a little personality.</p>
+            <ul class="feature-list">
+              <li><b>Guided workouts</b><span>Rest timers and the next exercise, one tap away.</span></li>
+              <li><b>Nutrition &amp; hydration</b><span>Meals, macros and water, without the guesswork.</span></li>
+              <li><b>Streaks &amp; trophies</b><span>Quests, XP and a trophy case that keep you coming back.</span></li>
+            </ul>
+          </div>
         </div>
-        <ol class="steps">
-          <li class="step reveal">
-            <span class="step-n">1</span>
-            <h3>Chat with the squad</h3>
-            <p>Tell the squad your goal and your week. They build a plan with the right sets, rest and cardio, or you build it yourself.</p>
-            <figure class="step-shot"><img src="/site/shots/coach.webp" width="780" height="1688" loading="lazy" alt="Your plan screen: a 4-day Push, Pull, Legs and Upper plan with sets, reps and rest"></figure>
-          </li>
-          <li class="step reveal">
-            <span class="step-n">2</span>
-            <h3>Train with a guide</h3>
-            <p>Start today's workout in one tap. Rest timers, the next exercise and a "come back to it" button when the rack is taken.</p>
-            <figure class="step-shot step-shot-mid"><img src="/site/shots/rest.webp" width="780" height="1688" loading="lazy" alt="Guided workout: a 1:43 rest timer with set 2 of 3 next, Skip rest and a brain break button"></figure>
-          </li>
-          <li class="step reveal">
-            <span class="step-n">3</span>
-            <h3>Level up together</h3>
-            <p>Earn XP, keep your streak and fill your trophy case. Add friends with a code and cheer each other on.</p>
-            <figure class="step-shot"><img src="/site/shots/squad.webp" width="780" height="1688" loading="lazy" alt="Squad screen: a friend code, two friends with their levels, and the activity feed"></figure>
-          </li>
-        </ol>
       </div>
     </section>
 
-    <!-- Join -->
-    <section id="join" class="join">
-      <div class="container join-grid">
-        <div class="join-art" aria-hidden="true">
-          <img class="j j-torch" src="/squad/torch-excited.webp" alt="" width="512" height="512" loading="lazy">
-          <img class="j j-spark" src="/squad/spark-excited.webp" alt="" width="512" height="512" loading="lazy">
-          <img class="j j-sizzle" src="/squad/sizzle-delighted.webp" alt="" width="512" height="512" loading="lazy">
-          <img class="j j-ember" src="/squad/ember-triumphant.webp" alt="" width="512" height="512" loading="lazy">
-          <img class="j j-blaze" src="/squad/blaze-impressed.webp" alt="" width="512" height="512" loading="lazy">
+    <section id="faq" class="faq">
+      <div class="container faq-wrap">
+        <h2 class="display center reveal">Frequently Asked Questions <svg class="zap" viewBox="0 0 60 60" aria-hidden="true"><path d="M8 22 24 30M10 44 26 38M30 8 34 24"/></svg></h2>
+        <div class="faq-list reveal">
+          <details><summary>What is TorchRep?</summary><p>TorchRep is a fitness app that blends workout tracking, progression and a little personality. A squad of five flames coaches, cheers and teases you along the way.</p></details>
+          <details><summary>How do I get in?</summary><p>Join the waitlist with your email and you&rsquo;ll be first in line. Want in even sooner? Turn on &ldquo;Also apply to be a beta tester&rdquo; in the form at the top of the page.</p></details>
+          <details><summary>Which phones does it work on?</summary><p>TorchRep is built for iPhone and Android. Tell us which one you use when you apply to be a beta tester.</p></details>
+          <details><summary>What makes it different?</summary><p>Serious fitness, unserious personality. You get real tracking, guided workouts, nutrition support and progress charts, delivered by characters who actually make you want to show up.</p></details>
         </div>
-        <div class="join-copy reveal">
-          <h2 class="display">Be First In Line</h2>
-          <p>TorchRep is almost ready. Join the waitlist and train with the Torch Squad first.</p>
-          <a class="btn btn-white waitlist-link" href="#home">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/></svg>
-            Join the Waitlist
-          </a>
-          <p class="join-beta">Want in even sooner? <a href="#beta" class="beta-link">Become a beta tester</a></p>
+      </div>
+    </section>
+
+    <section id="join" class="cta-sec">
+      <div class="container">
+        <div class="cta">
+          <img class="cta-char" src="/site/chars/torch-1.webp" alt="" width="307" height="520" loading="lazy">
+          <div class="cta-copy">
+            <h2 class="display">Join the Squad Today!</h2>
+            <p>Turn your fitness journey into a story worth sticking with.</p>
+          </div>
+          <a class="btn btn-white waitlist-link" href="#home">Join the Waitlist <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
         </div>
+        <p class="cta-beta">Want in even sooner? <a href="#beta" class="beta-link">Become a beta tester</a></p>
       </div>
     </section>
   </main>
 
   <footer class="footer">
     <div class="container footer-grid">
-      <div class="footer-brand">
-        <img src="/site/logo-white.webp" width="960" height="287" alt="TorchRep">
-        <p>Train your body. Sharpen your mind. Fuel your fire.</p>
-      </div>
+      <a class="footer-brand" href="#home"><img src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep"></a>
       <nav class="footer-links" aria-label="Footer">
-        <a href="#home">Home</a>
         <a href="#features">Features</a>
-        <a href="#squad">The Squad</a>
         <a href="#how">How It Works</a>
+        <a href="#squad">The Squad</a>
+        <a href="#faq">FAQ</a>
         <a class="beta-link" href="#beta">Become a Beta Tester</a>
+        <a href="/terms">Terms</a>
       </nav>
     </div>
     <div class="container footer-base">
-      <span>© <span id="year">2026</span> TorchRep. All rights reserved.</span>
-      <a class="footer-legal" href="/terms">Terms and Conditions</a>
+      <span>&copy; <span id="year">2026</span> TorchRep. All rights reserved.</span>
+      <span>Find your fire.</span>
     </div>
   </footer>
 </body>
