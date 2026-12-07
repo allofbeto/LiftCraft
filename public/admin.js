@@ -76,6 +76,17 @@ const detailText = (d) => {
 };
 const who = (e) => e.actorName || (e.actorRole === "cli" ? "Command line" : e.actorRole === "admin" ? "Deleted admin" : e.actorRole ? "User" : "System");
 
+/* ---------- tables ---------- */
+// `rows` are ready-made <tr>s. Wide tables scroll sideways inside their box. A row with data-href
+// opens that page when clicked anywhere that isn't already a link or a button.
+const dataTable = (heads, rows) => `<div class="adm-tablewrap"><table class="adm-grid">
+  <thead><tr>${heads.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead>
+  <tbody>${rows.join("")}</tbody></table></div>`;
+document.addEventListener("click", (e) => {
+  const row = e.target.closest("tr[data-href]");
+  if (row && !e.target.closest("a, button") && !String(getSelection())) location.hash = row.dataset.href;
+});
+
 /* ---------- notice and dialog ---------- */
 
 let noticeTimer;
@@ -210,15 +221,18 @@ async function loadResults() {
       ? `${matches} of ${total} ${total === 1 ? "account" : "accounts"} match · ${usd(aiCostUsd)} AI cost`
       : `${total} ${total === 1 ? "account" : "accounts"} · ${usd(aiCostUsd)} AI cost`;
     box.innerHTML = users.length
-      ? users.map((u) => `
-        <a class="adm-row" href="#/user/${esc(u.id)}">
-          <span class="adm-row-main">
-            <strong>${esc(u.firstName)} ${esc(u.lastName)}</strong> ${statusBadges(u)}
-            <span class="muted">${esc(u.email)}</span>
-            <span class="adm-row-stats muted">${num(u.sets)} sets · ${num(u.brain)} brain games · AI ${usd(u.aiCostUsd)}${u.aiCalls ? ` (${num(u.aiCalls)} ${u.aiCalls === 1 ? "call" : "calls"})` : ""}</span>
-          </span>
-          <span class="adm-row-side muted">Active ${esc(ago(u.lastActiveAt))}<br>Joined ${esc(ago(u.createdAt))}</span>
-        </a>`).join("")
+      ? dataTable(["Name", "Email", "Status", "Sets", "Brain games", "AI calls", "AI cost", "Last active", "Joined"], users.map((u) => `
+        <tr data-href="#/user/${esc(u.id)}">
+          <td class="nowrap"><a href="#/user/${esc(u.id)}">${esc(u.firstName)} ${esc(u.lastName)}</a></td>
+          <td>${esc(u.email)}</td>
+          <td>${statusBadges(u) || `<span class="muted">Active</span>`}</td>
+          <td class="num">${num(u.sets)}</td>
+          <td class="num">${num(u.brain)}</td>
+          <td class="num">${num(u.aiCalls)}</td>
+          <td class="num">${usd(u.aiCostUsd)}</td>
+          <td class="nowrap muted">${esc(ago(u.lastActiveAt))}</td>
+          <td class="nowrap muted">${esc(ago(u.createdAt))}</td>
+        </tr>`))
       : `<p class="muted">No accounts match.</p>`;
     const pages = Math.ceil(matches / pageSize);
     $("#pager").innerHTML = pages > 1
@@ -506,14 +520,14 @@ async function loadWaitlist() {
     $("#wait-count").textContent = filtered
       ? `${matches} of ${total} match${matches > 200 ? ", first 200 shown" : ""}`
       : `${total} on the waitlist${total > 200 ? ", first 200 shown" : ""}`;
-    box.innerHTML = people.length ? people.map((p) => `
-      <div class="adm-row">
-        <span class="adm-row-main">
-          <strong>${esc(p.firstName)} ${esc(p.lastName)}</strong> ${p.beta ? BETA_BADGE[p.beta]() : ""}${p.accountId ? badge("Has account", "ok") : ""}
-          <span class="muted">${esc(p.email)}${p.accountId ? ` · <a href="#/user/${esc(p.accountId)}">account</a>` : ""}${p.beta ? ` · <a href="#/beta">application</a>` : ""}</span>
-        </span>
-        <span class="adm-row-side muted">Joined ${esc(ago(p.joinedAt))}</span>
-      </div>`).join("")
+    box.innerHTML = people.length ? dataTable(["Name", "Email", "Beta application", "Account", "Joined"], people.map((p) => `
+      <tr>
+        <td class="nowrap"><strong>${esc(p.firstName)} ${esc(p.lastName)}</strong></td>
+        <td>${esc(p.email)}</td>
+        <td>${p.beta ? `<a href="#/beta">${BETA_BADGE[p.beta]()}</a>` : `<span class="muted">Never applied</span>`}</td>
+        <td>${p.accountId ? `<a href="#/user/${esc(p.accountId)}">Open</a>` : `<span class="muted">None</span>`}</td>
+        <td class="nowrap muted">${esc(ago(p.joinedAt))}</td>
+      </tr>`))
       : `<p class="muted">${filtered ? "No one matches." : "No one on the waitlist yet."}</p>`;
   } catch (ex) {
     box.innerHTML = `<p class="error">${esc(ex.message)}</p>`;
@@ -578,7 +592,8 @@ async function loadBeta() {
     if (b) (betaFilter = b.dataset.f), loadBeta();
   };
 
-  list.innerHTML = d.applications.length ? d.applications.map(betaCard).join("")
+  list.innerHTML = d.applications.length
+    ? dataTable(["Name", "Email", "Status", "Phone", "Training", "What they wrote", "Code", "Applied", "Actions"], d.applications.map(betaRow))
     : `<p class="muted">${Object.entries(bsearch).some(([k, v]) => v && k !== "sort") ? "No applications match." : betaFilter === "pending" ? "No applications waiting. Nice." : "Nothing here yet."}</p>`;
   list.onclick = (e) => {
     const b = e.target.closest("[data-beta]");
@@ -588,34 +603,28 @@ async function loadBeta() {
   };
 }
 
-function betaCard(a) {
-  const name = `${a.firstName} ${a.lastName}`;
+function betaRow(a) {
   const status = a.status === "pending" ? badge("Pending", "warnb") : a.status === "declined" ? badge("Declined", "bad")
     : a.redeemedAt ? badge("Joined", "ok") : badge("Code sent", "info");
-  const meta = [DEVICE[a.device] || a.device, TRAINS[a.training], `Applied ${ago(a.appliedAt)}`].filter(Boolean).join(" · ");
-  let code = "";
-  if (a.status === "approved") {
-    code = a.redeemedAt
-      ? `<p class="adm-beta-code muted">${a.code ? `Code <code>${esc(a.code)}</code> used ` : "Joined "}${esc(ago(a.redeemedAt))}${a.accountId ? ` · <a href="#/user/${esc(a.accountId)}">Open account</a>` : ""}</p>`
-      : `<p class="adm-beta-code">Code <code>${esc(a.code)}</code> <span class="muted">· sent ${esc(ago(a.decidedAt))}, not used yet</span></p>`;
-  }
+  const none = `<span class="muted">–</span>`;
+  const code = a.status !== "approved" ? none
+    : `${a.code ? `<code>${esc(a.code)}</code>` : ""}<span class="muted adm-under">${a.redeemedAt ? `used ${esc(ago(a.redeemedAt))}` : `sent ${esc(ago(a.decidedAt))}, not used`}</span>`;
   const btn = (act, label, cls = "") => `<button type="button" data-beta="${act}" data-id="${a.id}" class="${cls}">${label}</button>`;
   const actions = a.status === "pending" ? btn("approve", "Approve", "go") + btn("decline", "Decline", "warn")
     : a.status === "declined" ? btn("approve", "Approve")
     : !a.redeemedAt ? btn("resend", "Resend code") + btn("decline", "Revoke code", "warn") : "";
   return `
-    <article class="adm-card adm-beta">
-      <div class="adm-beta-top">
-        <div>
-          <strong>${esc(name)}</strong> ${status}
-          <div class="muted">${esc(a.email)}${a.accountId && !a.redeemedAt ? ` · <a href="#/user/${esc(a.accountId)}">has an account</a>` : ""}</div>
-          <div class="muted adm-beta-meta">${esc(meta)}</div>
-        </div>
-      </div>
-      ${a.note ? `<blockquote class="adm-beta-note">${esc(a.note)}</blockquote>` : ""}
-      ${code}
-      ${actions ? `<div class="adm-actions">${actions}</div>` : ""}
-    </article>`;
+    <tr>
+      <td class="nowrap"><strong>${esc(`${a.firstName} ${a.lastName}`)}</strong></td>
+      <td>${esc(a.email)}${a.accountId ? `<a class="adm-under" href="#/user/${esc(a.accountId)}">${a.redeemedAt ? "Open account" : "Has an account"}</a>` : ""}</td>
+      <td>${status}</td>
+      <td>${esc(DEVICE[a.device] || a.device) || none}</td>
+      <td>${esc(TRAINS[a.training] || "") || none}</td>
+      <td class="adm-wrapcell">${a.note ? esc(a.note) : none}</td>
+      <td class="nowrap">${code}</td>
+      <td class="nowrap muted">${esc(ago(a.appliedAt))}</td>
+      <td>${actions ? `<div class="adm-actions adm-rowactions">${actions}</div>` : none}</td>
+    </tr>`;
 }
 
 const betaPost = (a, action) => api(`admin/beta/${a.id}/${action}`, { body: {} });
@@ -667,8 +676,11 @@ async function renderFeedback() {
     <div class="adm-list" id="fbk-list"><p class="muted">Loading…</p></div>`;
   const q = $("#fbk-q");
   q.oninput = () => ((fbState.q = q.value.trim()), drawFeedback());
+  $("#fbk-list").onclick = (e) => {
+    const row = e.target.closest("tr[data-id]");
+    if (row && !e.target.closest("a") && !String(getSelection())) openFeedback(Number(row.dataset.id));
+  };
   $("#fbk-form").onsubmit = (e) => e.preventDefault();
-  $("#fbk-list").onclick = onFeedbackClick;
   $("#fbk-testers").onclick = (e) => {
     const b = e.target.closest("[data-from]");
     if (!b) return;
@@ -737,47 +749,94 @@ function drawFeedback() {
   const empty = !fbData.feedback.length ? "No feedback yet."
     : status === "open" && !q && !kind && !tag && !from ? "Nothing open. Nice." : "No feedback matches.";
   $("#fbk-list").innerHTML = shown.length
-    ? `<p class="muted">${num(shown.length)} shown</p>${shown.map(feedbackCard).join("")}`
+    ? `<p class="muted adm-count">${num(shown.length)} shown</p>${dataTable(["From", "Kind", "Message", "Screen", "Device", "Tags", "Status", "Sent"], shown.map(feedbackRow))}`
     : `<p class="muted">${empty}</p>`;
 }
 
-function feedbackCard(x) {
-  const btn = (act, label, cls = "") => `<button type="button" data-fbk="${act}" class="${cls}">${label}</button>`;
-  const subject = encodeURIComponent("Your TorchRep feedback");
+const kindBadge = (x) => (FEEDBACK_BADGE[x.kind] || FEEDBACK_BADGE.other)();
+const statusBadge = (x) => (x.doneAt ? badge("Done", "ok") : badge("Open", "warnb"));
+
+function feedbackRow(x) {
   return `
-    <article class="adm-card adm-beta" data-id="${x.id}">
-      <div>
-        <strong>${esc(x.name)}</strong> ${(FEEDBACK_BADGE[x.kind] || FEEDBACK_BADGE.other)()} ${x.doneAt ? badge("Done", "ok") : ""}
-        <div class="muted">${esc(x.email)} · <a href="#/user/${esc(x.accountId)}">account</a></div>
-        <div class="muted adm-beta-meta">${esc(when(x.sentAt))} · on ${esc(x.page)}</div>
-        <div class="muted adm-beta-meta">${esc(x.device)}</div>
-      </div>
-      <blockquote class="adm-beta-note">${esc(x.message)}</blockquote>
-      ${x.hasScreenshot ? `<div class="adm-shot">${btn("shot", "Show screenshot")}</div>` : ""}
-      ${x.tags.length ? `<div class="adm-tags">${x.tags.map((t) =>
-        `<button type="button" data-fbk="untag" data-tag="${esc(t)}" aria-label="Remove tag ${esc(t)}">${esc(t)} <span aria-hidden="true">×</span></button>`).join("")}</div>` : ""}
-      <div class="adm-actions">
-        ${x.doneAt ? btn("reopen", "Reopen") : btn("done", "Mark done", "go")}
-        ${btn("tag", "Add tag")}
-        <a class="adm-btn" href="mailto:${encodeURIComponent(x.email).replace("%40", "@")}?subject=${subject}">Reply</a>
-        ${btn("delete", "Delete", "danger")}
-      </div>
-    </article>`;
+    <tr data-id="${x.id}" class="adm-click">
+      <td class="nowrap"><button type="button" class="adm-link" aria-haspopup="dialog">${esc(x.name)}</button></td>
+      <td>${kindBadge(x)}</td>
+      <td class="adm-wrapcell"><span class="adm-clamp">${esc(x.message)}</span>${x.hasScreenshot ? `<span class="muted adm-under">Has screenshot</span>` : ""}</td>
+      <td class="muted">${esc(x.page)}</td>
+      <td class="nowrap muted">${esc(deviceName(x.device))}</td>
+      <td class="muted">${esc(x.tags.join(", ")) || "–"}</td>
+      <td>${statusBadge(x)}</td>
+      <td class="nowrap muted" title="${esc(when(x.sentAt))}">${esc(ago(x.sentAt))}</td>
+    </tr>`;
 }
 
-async function onFeedbackClick(e) {
+/* One piece of feedback, in a drawer from the right. */
+let drawerId = null;
+const shots = new Map(); // feedback id -> screenshot, once fetched
+
+function openFeedback(id) {
+  drawerId = id;
+  drawDrawer();
+  $("#drawer").showModal();
+  $("#drawer").scrollTop = 0;
+}
+
+function drawDrawer(error = "") {
+  const x = fbData.feedback.find((f) => f.id === drawerId);
+  if (!x) return $("#drawer").close();
+  const btn = (act, label, cls = "") => `<button type="button" data-fbk="${act}" class="${cls}">${label}</button>`;
+  const fact = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const subject = encodeURIComponent("Your TorchRep feedback");
+  $("#drawer").innerHTML = `
+    <div class="adm-drawer-head">
+      <div><h2 id="drawer-title">${esc(x.name)}</h2>${kindBadge(x)} ${statusBadge(x)}</div>
+      <button type="button" class="icon-btn" data-fbk="close" aria-label="Close">✕</button>
+    </div>
+    <p class="error" role="alert">${esc(error)}</p>
+    <blockquote class="adm-beta-note">${esc(x.message)}</blockquote>
+    <div class="adm-actions">
+      ${x.doneAt ? btn("reopen", "Reopen") : btn("done", "Mark done", "go")}
+      ${btn("tag", "Add tag")}
+      <a class="adm-btn" href="mailto:${encodeURIComponent(x.email).replace("%40", "@")}?subject=${subject}">Reply</a>
+      ${btn("delete", "Delete", "danger")}
+    </div>
+    ${x.tags.length ? `<div class="adm-tags">${x.tags.map((t) =>
+      `<button type="button" data-fbk="untag" data-tag="${esc(t)}" aria-label="Remove tag ${esc(t)}">${esc(t)} <span aria-hidden="true">×</span></button>`).join("")}</div>` : ""}
+    <dl class="adm-facts">
+      ${fact("Email", esc(x.email))}
+      ${fact("Account", `<a href="#/user/${esc(x.accountId)}">Open account</a>`)}
+      ${fact("Sent", esc(when(x.sentAt)))}
+      ${fact("Screen", esc(x.page))}
+      ${fact("Device", `${esc(deviceName(x.device))}<br><span class="muted adm-ua">${esc(x.device)}</span>`)}
+    </dl>
+    <div class="adm-shot">${x.hasScreenshot ? `<p class="muted">Loading screenshot…</p>` : `<p class="muted">No screenshot.</p>`}</div>`;
+  if (x.hasScreenshot) showShot(x.id);
+}
+
+async function showShot(id) {
+  try {
+    if (!shots.has(id)) shots.set(id, (await api(`admin/feedback/${id}`)).screenshot);
+    if (drawerId !== id) return; // another one is open now
+    $("#drawer .adm-shot")?.replaceChildren(Object.assign(new Image(), { src: shots.get(id), alt: "The screen they were on" }));
+  } catch (ex) {
+    const box = $("#drawer .adm-shot");
+    if (box && drawerId === id) box.innerHTML = `<p class="error">${esc(ex.message)}</p>`;
+  }
+}
+
+$("#drawer").onclick = async (e) => {
+  const dlg = $("#drawer");
+  if (e.target === dlg && e.clientX < dlg.getBoundingClientRect().left) return dlg.close(); // the shaded page
+  if (e.target.closest("a[href^='#']")) return dlg.close();
   const b = e.target.closest("[data-fbk]");
   if (!b) return;
-  const x = fbData.feedback.find((f) => String(f.id) === b.closest("[data-id]").dataset.id);
+  const act = b.dataset.fbk;
+  if (act === "close") return dlg.close();
+  const x = fbData.feedback.find((f) => f.id === drawerId);
   if (!x) return;
   const path = `admin/feedback/${x.id}`;
-  const act = b.dataset.fbk;
+  let error = "";
   try {
-    if (act === "shot") {
-      const { screenshot } = await api(path);
-      const img = Object.assign(new Image(), { src: screenshot, alt: "The screen they were on" });
-      return b.parentElement.replaceChildren(img);
-    }
     if (act === "done" || act === "reopen") await api(path, { body: { done: act === "done" } });
     else if (act === "untag") await api(path, { body: { tags: x.tags.filter((t) => t !== b.dataset.tag) } });
     else if (act === "tag") {
@@ -797,29 +856,31 @@ async function onFeedbackClick(e) {
       if (!gone) return;
     }
   } catch (ex) {
-    notice(ex.message);
+    error = ex.message;
   }
   await loadFeedback();
-}
+  if (dlg.open) drawDrawer(error); // closes itself when that one is gone
+};
 
 /* ---------- audit log ---------- */
 
 function eventsTable(events, withTarget) {
   if (!events.length) return `<p class="muted">Nothing recorded yet.</p>`;
-  return `<ul class="adm-events">${events.map((e) => `
-    <li>
-      <span class="adm-ev-what"><strong>${esc(eventLabel(e.action))}</strong>
-        ${withTarget && e.targetId ? `<a href="#/user/${esc(e.targetId)}">account ${esc(e.targetId.slice(0, 8))}</a>` : ""}
-        ${detailText(e.details) ? `<span class="muted">${esc(detailText(e.details))}</span>` : ""}</span>
-      <span class="adm-ev-meta muted">${esc(who(e))} · ${esc(when(e.at))}</span>
-    </li>`).join("")}</ul>`;
+  return dataTable(["When", "Action", ...(withTarget ? ["Account"] : []), "Details", "By"], events.map((e) => `
+    <tr>
+      <td class="nowrap muted">${esc(when(e.at))}</td>
+      <td><strong>${esc(eventLabel(e.action))}</strong></td>
+      ${withTarget ? `<td class="nowrap">${e.targetId ? `<a href="#/user/${esc(e.targetId)}">${esc(e.targetId.slice(0, 8))}</a>` : `<span class="muted">–</span>`}</td>` : ""}
+      <td class="adm-wrapcell muted">${esc(detailText(e.details)) || "–"}</td>
+      <td class="nowrap muted">${esc(who(e))}</td>
+    </tr>`));
 }
 
 async function renderAudit() {
   main.innerHTML = `<h1 class="adm-h1">Audit log</h1><p class="muted">Every admin action and security event, newest first. Kept for one year.</p><div id="events"><p class="muted">Loading…</p></div>`;
   try {
     const { events } = await api("admin/audit?limit=200");
-    $("#events").innerHTML = `<section class="adm-card">${eventsTable(events, true)}</section>`;
+    $("#events").innerHTML = eventsTable(events, true);
   } catch (ex) {
     $("#events").innerHTML = `<p class="error">${esc(ex.message)}</p>`;
   }
@@ -828,6 +889,7 @@ async function renderAudit() {
 /* ---------- routing ---------- */
 
 function route() {
+  $("#drawer").close();
   const [, view, id] = location.hash.split("/");
   const section = view === "usage" ? (INSIGHT_VIEWS[id] ? id : "overview") : ["audit", "beta", "feedback", "waitlist"].includes(view) ? view : "accounts";
   for (const a of document.querySelectorAll(".adm-nav a")) {
