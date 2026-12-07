@@ -823,11 +823,7 @@ function rankCatalog(rawQ) {
     .sort(([a, x], [b, y]) => b - a || x.name.length - y.name.length);
 }
 
-// kind "cardio" keeps only cardio, and lists all of it (A to Z) for a short query.
-const searchExerciseCatalog = (q, kind = "") =>
-  (kind === "cardio"
-    ? q.length < 2 ? CATALOG.filter((x) => catalogKind(x) === "cardio").map((x) => [0, x]) : rankCatalog(q).filter(([, x]) => catalogKind(x) === "cardio")
-    : rankCatalog(q)).slice(0, 25).map(([, x]) => ({
+const catalogResult = (x) => ({
     slug: x.id,
     name: x.name,
     kind: catalogKind(x),
@@ -837,7 +833,29 @@ const searchExerciseCatalog = (q, kind = "") =>
     ...catalogTraits(x),
     targets: exerciseTargets({ name: x.name, catalogId: x.id }),
     image: catalogImages(x)[0] ?? null,
-  }));
+});
+
+// kind "cardio" keeps only cardio, and lists all of it (A to Z) for a short query.
+const searchExerciseCatalog = (q, kind = "") =>
+  (kind === "cardio"
+    ? q.length < 2 ? CATALOG.filter((x) => catalogKind(x) === "cardio").map((x) => [0, x]) : rankCatalog(q).filter(([, x]) => catalogKind(x) === "cardio")
+    : rankCatalog(q)).slice(0, 25).map(([, x]) => catalogResult(x));
+
+// The staple lifts, to offer before anything is typed: the classics first, taking each body group
+// in turn so the top of the list isn't all one muscle.
+function popularExercises() {
+  const seen = new Map(); // body group -> how many are ahead of this one
+  return CATALOG.filter((x) => x.staple && catalogKind(x) === "strength")
+    .sort((a, b) => b.staple - a.staple || a.name.length - b.name.length)
+    .map((x) => {
+      const group = catalogTraits(x).bodyGroup;
+      const turn = seen.get(group) || 0;
+      seen.set(group, turn + 1);
+      return [turn, x];
+    })
+    .sort(([a], [b]) => a - b)
+    .map(([, x]) => catalogResult(x));
+}
 
 // The guide for one of the user's exercises: the catalog entry it was picked from,
 // else the closest match by name (only when every word of the name matches).
@@ -1224,6 +1242,7 @@ async function handleData(request, env, url, user) {
     }
     const q = (url.searchParams.get("q") || "").trim().slice(0, 80);
     if (url.searchParams.get("kind") === "cardio") return json({ results: searchExerciseCatalog(q, "cardio") }); // all of it when q is empty
+    if (url.searchParams.get("kind") === "popular") return json({ results: popularExercises() });
     return json({ results: q.length < 2 ? [] : searchExerciseCatalog(q) });
   }
 

@@ -4608,6 +4608,7 @@ let exlHome = false; // opened from Home: the Mon–Sun strip shows, to pick the
 let exlDays = []; // the weekdays picked in that strip (0 = Sunday), Monday first; empty when a folder was picked instead
 let exlWhy = ""; // why the starting pick was made ("Your usual Saturday workout")
 let cardioIdeas = null; // the catalog's cardio, fetched once
+let liftIdeas = null; // the catalog's staple lifts, fetched once
 let exlJustAdded = new Map(); // catalog slug -> exercise id, for quick adds in this sheet (tap again to undo)
 
 function openExerciseLookup(folderId, { mode = "lift", home = false, day = null, why = "" } = {}) {
@@ -4620,7 +4621,7 @@ function openExerciseLookup(folderId, { mode = "lift", home = false, day = null,
   exlAddedHere = false;
   exlHash = location.hash;
   showExerciseForm(false);
-  exlCatalog = mode === "cardio" ? cardioIdeas || [] : [];
+  exlCatalog = (mode === "cardio" ? cardioIdeas : liftIdeas) || [];
   $("#exl-q").value = "";
   $("#exl-title").textContent = mode === "cardio" ? "Log cardio" : "Add exercise";
   $("#exl-q").placeholder = mode === "cardio" ? "Search cardio, like rowing" : "Search exercises, like bench press";
@@ -4629,14 +4630,18 @@ function openExerciseLookup(folderId, { mode = "lift", home = false, day = null,
   $("#exl-pick .exl-badge.on")?.scrollIntoView({ block: "nearest", inline: "center" });
   // From Home there's something to pick, so keep the keyboard down; elsewhere it's straight to typing.
   if (!home && mode !== "cardio") $("#exl-q").focus();
-  if (mode === "cardio" && !cardioIdeas) {
-    api("catalog?kind=cardio").then(({ results }) => {
-      cardioIdeas = results;
-      if ($("#exlookup").open && exlMode === "cardio" && !$("#exl-q").value.trim()) {
+  if (mode === "cardio" ? !cardioIdeas : !liftIdeas) {
+    const showing = () => $("#exlookup").open && exlMode === mode && !$("#exl-q").value.trim();
+    api(`catalog?kind=${mode === "cardio" ? "cardio" : "popular"}`).then(({ results }) => {
+      if (mode === "cardio") cardioIdeas = results;
+      else liftIdeas = results;
+      if (showing()) {
         exlCatalog = results;
         drawExerciseLookup();
       }
-    }).catch(() => {});
+    }).catch(() => {
+      if (showing()) drawExerciseLookup("Exercise lookup isn't answering right now.");
+    });
   }
 }
 
@@ -4896,7 +4901,8 @@ function drawExerciseLookup(message = "") {
   const pool = exlMode === "cardio" ? exercises.filter((x) => x.kind === "cardio") : exercises;
   const justAdded = new Set(exlJustAdded.values());
   const mine = words.length ? pool.filter((x) => !justAdded.has(x.id) && words.every((w) => x.name.toLowerCase().includes(w))).slice(0, 5) : [];
-  const shown = exlCatalog.filter((c) => !(q ? mine : pool).some((x) => sameName(x.name, c.name)));
+  // Anything you already have is left out, except what was just added here (it stays, to undo).
+  const shown = exlCatalog.filter((c) => exlJustAdded.has(c.slug) || !(q ? mine : pool).some((x) => sameName(x.name, c.name)));
   const row = (attrs, thumb, name, meta, quick = "") => `<div class="food-result">
       <button type="button" class="food-pick" ${attrs}>${thumb}
         <span class="food-main"><span class="name">${esc(name)}</span><span class="meta">${esc(meta)}</span></span>
@@ -4912,19 +4918,24 @@ function drawExerciseLookup(message = "") {
           : `<button type="button" class="icon-btn food-quick" data-exl="quick" data-i="${i}" aria-pressed="false" aria-label="Add ${esc(c.name)}">+</button>`);
   });
   const suggested = q ? [] : suggestedRows(catalogRows);
+  // With nothing typed, lifts you don't have yet follow your own, so the page is never blank.
+  if (!q && exlMode === "lift" && catalogRows.length) {
+    suggested.push(`<div class="exl-sec"><b>Popular exercises</b><span>Not in your list yet</span></div>`, ...catalogRows);
+  }
   const rows = q
     ? [...mine.map((x) => row(`data-exl="open" data-id="${x.id}"`, `<span class="exl-thumb none${x.kind === "cardio" ? " cardio" : ""}">${x.kind === "cardio" ? cardioArt(cardioIcon(x.name, x.icon), 40) : ico("dumbbell")}</span>`, x.name, "Already in your list")), ...catalogRows]
     : suggested;
   const tail =
     message === "searching" ? `<span class="skel skel-result"></span>`.repeat(rows.length ? 2 : 4)
     : message ? `<p class="muted food-msg">${esc(message)}</p>`
+    : !q && exlMode === "lift" && !liftIdeas ? `<span class="skel skel-result"></span>`.repeat(4)
     : !q ? (suggested.length ? "" : `<p class="muted food-msg">Search the exercise catalog, or create your own below.</p>`)
     : q.length < 2 ? `<p class="muted food-msg">Keep typing to search the catalog.</p>`
     : !rows.length ? `<p class="muted food-msg">No matches. Create it below.</p>`
     : "";
   const credit = shown.length ? `<p class="muted exl-credit">Exercises from <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener">free-exercise-db</a></p>` : "";
   $("#exl-pick").innerHTML = pickerHtml(q);
-  $("#exl-results").innerHTML = rows.join("") + tail + (q ? credit : "");
+  $("#exl-results").innerHTML = rows.join("") + tail + (q || exlMode === "lift" ? credit : "");
   const into = folders.find((f) => f.id === exlFolderId);
   $("#exl-create").innerHTML = q ? `Create “${esc(q)}”`
     : `<span class="plus" aria-hidden="true">+</span> Custom ${exlMode === "cardio" ? "cardio" : "exercise"}${into ? ` in ${esc(into.name)}` : ""}`;
@@ -4935,7 +4946,7 @@ function onExerciseQuery() {
   const seq = ++exlSeq;
   clearTimeout(exlTimer);
   const cardio = exlMode === "cardio";
-  if (cardio && !q) exlCatalog = cardioIdeas || [];
+  if (!q) exlCatalog = (cardio ? cardioIdeas : liftIdeas) || [];
   else exlCatalog = exlCatalog.filter((c) => q && c.name.toLowerCase().includes(q.toLowerCase())); // narrow at once while the catalog answers
   if (q.length < 2) return drawExerciseLookup();
   drawExerciseLookup(exlCatalog.length ? "" : "searching");
