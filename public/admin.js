@@ -753,6 +753,7 @@ function feedbackCard(x) {
         <div class="muted adm-beta-meta">${esc(x.device)}</div>
       </div>
       <blockquote class="adm-beta-note">${esc(x.message)}</blockquote>
+      ${x.hasScreenshot ? `<div class="adm-shot">${btn("shot", "Show screenshot")}</div>` : ""}
       ${x.tags.length ? `<div class="adm-tags">${x.tags.map((t) =>
         `<button type="button" data-fbk="untag" data-tag="${esc(t)}" aria-label="Remove tag ${esc(t)}">${esc(t)} <span aria-hidden="true">×</span></button>`).join("")}</div>` : ""}
       <div class="adm-actions">
@@ -772,6 +773,11 @@ async function onFeedbackClick(e) {
   const path = `admin/feedback/${x.id}`;
   const act = b.dataset.fbk;
   try {
+    if (act === "shot") {
+      const { screenshot } = await api(path);
+      const img = Object.assign(new Image(), { src: screenshot, alt: "The screen they were on" });
+      return b.parentElement.replaceChildren(img);
+    }
     if (act === "done" || act === "reopen") await api(path, { body: { done: act === "done" } });
     else if (act === "untag") await api(path, { body: { tags: x.tags.filter((t) => t !== b.dataset.tag) } });
     else if (act === "tag") {

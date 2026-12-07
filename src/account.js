@@ -38,7 +38,7 @@ export async function collectUserData(env, user) {
       q(`SELECT created_at, last_seen_at, expires_at, user_agent FROM sessions
          WHERE user_id = ? AND impersonator_id IS NULL AND expires_at > ?`, id, Date.now()),
       q("SELECT created_at, action, actor_role FROM audit_log WHERE target_id = ? ORDER BY created_at", user.publicId),
-      q("SELECT kind, message, page, created_at FROM feedback WHERE user_id = ? ORDER BY created_at", id),
+      q("SELECT f.kind, f.message, f.page, f.created_at, s.image FROM feedback f LEFT JOIN feedback_shots s ON s.feedback_id = f.id WHERE f.user_id = ? ORDER BY f.created_at", id),
     ])).map((r) => r.results);
 
   const a = account[0];
@@ -71,7 +71,7 @@ export async function collectUserData(env, user) {
     nutritionLabelScans: scans,
     foodsYouScanned: foods,
     foodsYouReported: reports,
-    feedbackYouSent: feedback.map((f) => ({ kind: f.kind, message: f.message, page: f.page, sentAt: msToIso(f.created_at) })),
+    feedbackYouSent: feedback.map((f) => ({ kind: f.kind, message: f.message, page: f.page, sentAt: msToIso(f.created_at), screenshot: f.image })),
     signedInDevices: sessions.map((s) => ({
       signedInAt: msToIso(s.created_at),
       lastSeenAt: msToIso(s.last_seen_at),

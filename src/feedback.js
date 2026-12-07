@@ -1,6 +1,7 @@
 // Feedback from beta testers (the button in the app), and the admin inbox for it.
 //   POST /api/feedback               a beta tester sends a bug, idea or note; the owner (WAITLIST_TO) is emailed
-//   GET/POST/DELETE /api/admin/feedback[/:id]   list, mark done, tag, delete (admin site only)
+//   GET/POST/DELETE /api/admin/feedback[/:id]   list, mark done, tag, delete; GET one for its
+//                                    screenshot (admin site only)
 
 import { json, msToIso } from "./util.js";
 import { audit, tooMany, hit } from "./security.js";
@@ -9,6 +10,8 @@ import { queueEmail } from "./jobs.js";
 const KINDS = ["bug", "idea", "other"];
 const MAX_LENGTH = 2e3;
 const PER_HOUR = 10;
+const MAX_SHOT = 9e5; // characters, well inside what a database row holds
+const SHOT = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
 export async function handleFeedback(request, env, ctx, user) {
   if (request.method !== "POST") return json({ error: "Not found." }, 404);
   if (!user.betaSince) return json({ error: "Feedback is open to beta testers only." }, 403);
@@ -23,7 +26,12 @@ export async function handleFeedback(request, env, ctx, user) {
     return json({ error: "That's a lot of feedback. Please try again in an hour." }, 429);
   }
   await hit(env, key);
-  await env.DB.prepare("INSERT INTO feedback (user_id, kind, message, page, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(user.id, kind, message, page, device, Date.now()).run();
+  const { meta } = await env.DB.prepare("INSERT INTO feedback (user_id, kind, message, page, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(user.id, kind, message, page, device, Date.now()).run();
+  const shot = String(body.screenshot || "");
+  if (shot.length <= MAX_SHOT && SHOT.test(shot)) {
+    await env.DB.prepare("INSERT INTO feedback_shots (feedback_id, image) VALUES (?, ?)").bind(meta.last_row_id, shot).run()
+      .catch((e) => console.error("feedback screenshot:", e));
+  }
   const to = String(env.WAITLIST_TO || "").trim();
   if (to) {
     await queueEmail(env, ctx, {
@@ -39,7 +47,9 @@ const cleanTags = (list) => [...new Set(list.map((t) => String(t).replace(/\s+/g
 async function listFeedback(env) {
   const [list, testers] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT f.*, u.public_id, u.first_name, u.last_name, u.email FROM feedback f JOIN users u ON u.id = f.user_id
+      `SELECT f.*, u.public_id, u.first_name, u.last_name, u.email,
+              EXISTS (SELECT 1 FROM feedback_shots s WHERE s.feedback_id = f.id) AS has_shot
+       FROM feedback f JOIN users u ON u.id = f.user_id
        ORDER BY f.id DESC LIMIT 500`
     ),
     // Every beta tester, including those who haven't sent anything, plus anyone else who has.
@@ -63,7 +73,8 @@ async function listFeedback(env) {
       tags: JSON.parse(f.tags),
       accountId: f.public_id,
       name: `${f.first_name} ${f.last_name}`.trim(),
-      email: f.email
+      email: f.email,
+      hasScreenshot: !!f.has_shot
     })),
     testers: testers.results.map((t) => ({
       accountId: t.public_id,
@@ -92,6 +103,10 @@ export async function handleFeedbackAdmin(request, env, url, admin, id) {
     await env.DB.prepare("DELETE FROM feedback WHERE id = ?").bind(row.id).run();
     await log("delete", { feedback: row.id });
     return json({ ok: true });
+  }
+  if (method === "GET") {
+    const shot = await env.DB.prepare("SELECT image FROM feedback_shots WHERE feedback_id = ?").bind(row.id).first();
+    return shot ? json({ screenshot: shot.image }) : json({ error: "No screenshot." }, 404);
   }
   if (method !== "POST") return json({ error: "Not found." }, 404);
   const body = await request.json().catch(() => ({}));

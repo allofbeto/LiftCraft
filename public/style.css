@@ -3032,3 +3032,4 @@ body:has(#app .duo-top):not(:has(dialog[open]:not(#feedback), .exd-screen:not([h
   80%, 100% { color:var(--spark); border-color:var(--spark); }
 }
 @media (prefers-reduced-motion:reduce) { #fb-open, #fb-open::after { animation:none; } }
+.fb-note { margin:6px 0 0; font-size:12px; }
