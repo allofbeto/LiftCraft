@@ -127,8 +127,20 @@ function squadSmall({ moment, vars = {}, actions = [], essential = false, onClos
 /* ---------- the banner ---------- */
 
 let smallTimer = null;
+let squadChipEl = null; // held here, so it survives a dialog redrawing around it
+
+// A modal dialog makes everything outside it inert, so a banner left there couldn't be swiped
+// away. Keep it inside the topmost open one (as toast() does), and above it.
+function hostChip(chip) {
+  const host = [...document.querySelectorAll("dialog[open]")].filter((d) => d.matches(":modal")).at(-1) || document.body;
+  if (chip.parentElement !== host) host.append(chip); // moving it closes the popover
+  if (chip.showPopover && !chip.matches(":popover-open")) chip.showPopover();
+}
+
 function showSmall({ moment, line, headline = "", headlineIcon = "", highlight = false, calm = false, actions, essential, onClose }, done) {
-  const chip = document.querySelector("#squad-chip");
+  const chip = (squadChipEl ||= document.querySelector("#squad-chip"));
+  // Follows dialogs that open or close while the banner is up.
+  const dialogs = new MutationObserver(() => hostChip(chip));
   const img = chip.querySelector("img");
   img.src = squadArt(moment);
   chip.querySelector("strong").textContent = squadName(moment);
@@ -150,6 +162,7 @@ function showSmall({ moment, line, headline = "", headlineIcon = "", highlight =
     clearTimeout(smallTimer);
     chip.onclick = null;
     chip.onpointerdown = null;
+    dialogs.disconnect();
     // Slides up and away like a phone notification, then hides.
     const away = () => {
       chip.classList.remove("open", "leaving");
@@ -174,13 +187,14 @@ function showSmall({ moment, line, headline = "", headlineIcon = "", highlight =
     };
     row.append(b);
   }
-  // A question waits for an answer; anything else goes away on a tap, a swipe up, or by itself.
+  // Every banner can be swiped up and away. A tap dismisses one too, unless it asks a question.
   chip.onclick = actions.length ? null : finish;
-  chip.onpointerdown = actions.length ? null : (e) => swipeAway(chip, e, finish);
+  chip.onpointerdown = (e) => swipeAway(chip, e, finish);
   // Every squad banner drops in at the top, like a phone notification, so nothing underneath
   // (the rest countdown, a workout summary, the tab bar) gets covered.
   chip.classList.add("top");
-  if (chip.showPopover) chip.showPopover(); // above open dialogs, like Brain Break
+  hostChip(chip); // above open dialogs, like Brain Break
+  dialogs.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["open"] });
   chip.classList.remove("open");
   void chip.offsetWidth; // replay the entrance for back-to-back banners
   chip.classList.add("open");
@@ -210,6 +224,12 @@ function swipeAway(el, e, finish) {
     removeEventListener("pointermove", move);
     removeEventListener("pointerup", up);
     removeEventListener("pointercancel", up);
+    if (dy < -6) {
+      // A drag isn't a tap: swallow the click that follows, on the banner or one of its buttons.
+      const swallow = (ev) => ev.stopPropagation();
+      el.addEventListener("click", swallow, { capture: true, once: true });
+      setTimeout(() => el.removeEventListener("click", swallow, { capture: true }));
+    }
     if (dy < -30) finish();
     else el.style.removeProperty("--drag");
   };

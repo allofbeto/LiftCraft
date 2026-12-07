@@ -2595,6 +2595,8 @@ button.trophy:hover .trophy-medal { animation:medal-peek 700ms var(--ease); }
 
 /* ---------- banners leave like phone notifications: up and away ---------- */
 #squad-chip { transform:translateY(var(--drag, 0px)); touch-action:none; }
+#squad-chip, .win-pop { user-select:none; -webkit-user-select:none; }
+#squad-chip img, .win-pop img { -webkit-user-drag:none; } /* dragging the face drags the banner */
 #squad-chip.top.open { animation:banner-drop-in .5s cubic-bezier(.2,1.3,.4,1); }
 @keyframes banner-drop-in { from { transform:translateY(calc(-100% - 40px)); } }
 #squad-chip.leaving { animation:banner-up .34s cubic-bezier(.5,0,.75,0) forwards !important; }
