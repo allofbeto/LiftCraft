@@ -226,12 +226,28 @@ function watchDialogHeight(dialog, body) {
   }).observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
 }
 
+// The keyboard is only up while something you type in has focus. iPhones don't always report the
+// screen growing back once it closes, which left sheets cut off with a keyboard-sized gap below.
+const typing = () => !!document.activeElement?.matches(
+  "textarea, [contenteditable]:not([contenteditable='false']), input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit], [type=file], [type=color])",
+);
+
+// Runs fn whenever the keyboard may have opened or closed.
+function onKeyboardChange(fn) {
+  const later = () => setTimeout(fn); // after focus has landed, so moving between boxes doesn't flicker
+  visualViewport.addEventListener("resize", fn);
+  visualViewport.addEventListener("scroll", fn);
+  document.addEventListener("focusin", later);
+  document.addEventListener("focusout", later);
+  // A box that's removed or closed away may not report losing focus.
+  new MutationObserver(later).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["open"] });
+  fn();
+}
+
 // Keeps bottom sheets above the on-screen keyboard, which phones don't always do on their own.
 if (window.visualViewport) {
-  const syncKeyboard = () => {
-    const covered = Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop);
+  onKeyboardChange(() => {
+    const covered = typing() ? Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop) : 0;
     document.documentElement.style.setProperty("--kb", `${Math.round(covered)}px`);
-  };
-  visualViewport.addEventListener("resize", syncKeyboard);
-  visualViewport.addEventListener("scroll", syncKeyboard);
+  });
 }

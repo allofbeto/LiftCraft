@@ -1935,9 +1935,11 @@ window.addEventListener("hashchange", route);
   const root = document.documentElement.style;
   let lastHeight = vv.height;
   const fit = () => {
-    if (vv.scale > 1.01) { // pinch-zoomed: the visible area is a magnified slice, not the keyboard
+    // No keyboard (use the whole screen), or pinch-zoomed: a magnified slice, not the keyboard.
+    if (!typing() || vv.scale > 1.01) {
       root.removeProperty("--vv-height");
       root.removeProperty("--vv-top");
+      lastHeight = innerHeight;
       return;
     }
     root.setProperty("--vv-height", `${vv.height}px`);
@@ -1948,9 +1950,7 @@ window.addEventListener("hashchange", route);
     }
     lastHeight = vv.height;
   };
-  vv.addEventListener("resize", fit);
-  vv.addEventListener("scroll", fit);
-  fit();
+  onKeyboardChange(fit);
 })();
 
 /* ---------- events ---------- */
