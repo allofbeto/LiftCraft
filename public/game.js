@@ -194,8 +194,7 @@ function showDailyQuests(onClose) {
     dlg.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-daily]");
       if (!btn && e.target !== dlg) return; // a tap outside the card closes it too
-      dlg.close();
-      if (btn?.dataset.daily === "open") location.hash = "#/quests";
+      leaveDaily(dlg, () => { if (btn?.dataset.daily === "open") location.hash = "#/quests"; });
     });
   }
   const done = t.done === t.quests.length;
@@ -220,6 +219,28 @@ function showDailyQuests(onClose) {
     flameBurst(r.left + r.width / 2, r.top + r.height / 2);
   }, DAILY_FIRST_MS + i * DAILY_STEP_MS + 250));
   return true;
+}
+
+// The way out: the card gives a little hop, then drops away as the screen behind fades back in.
+function leaveDaily(dlg, then) {
+  if (dlg.leaving) return; // a second tap while it's going
+  const finish = (anims = []) => {
+    dlg.leaving = false;
+    dlg.close();
+    anims.forEach((a) => a.cancel()); // so it opens as normal next time
+    then();
+  };
+  if (!motionOK()) return finish();
+  dlg.leaving = true;
+  const anims = [
+    dlg.querySelector(".rest-card").animate([
+      { transform: "none", opacity: 1, easing: EASE_OUT },
+      { transform: "translateY(-12px) scale(1.02)", opacity: 1, offset: 0.3, easing: "cubic-bezier(.5,0,.75,0)" },
+      { transform: "translateY(70px) scale(.92)", opacity: 0 },
+    ], { duration: 380, fill: "forwards" }),
+    dlg.animate([{ opacity: 1 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], { duration: 420, easing: "ease-in-out", fill: "forwards" }),
+  ];
+  Promise.all(anims.map((a) => a.finished)).then(() => finish(anims), () => finish(anims));
 }
 
 // Left open overnight: coming back on a new day brings the new quests.

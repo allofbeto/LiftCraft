@@ -1685,6 +1685,7 @@ body > .card .logo { margin-bottom:22px; }
 .quest-go { flex:none; min-height:38px; padding:6px 14px; border:2px solid var(--qc); border-radius:12px; background:color-mix(in srgb, var(--qc) 14%, var(--card)); color:var(--text); font-weight:800; box-shadow:0 3px 0 var(--qc); }
 .quest-go:active { transform:translateY(3px); box-shadow:none; }
 .daily-dlg .quest-list { width:100%; margin:4px 0; }
+.daily-dlg::backdrop { background:transparent; } /* the dialog is the whole screen, and fades out as one */
 .daily-dlg .rest-card > button { width:100%; }
 .daily-dlg .rest-card { overflow-x:hidden; }
 .daily-dlg .rest-head { position:relative; isolation:isolate; }
@@ -2887,7 +2888,11 @@ body.sharing { overflow:hidden; }
 .tk-formats button small { font-size:10px; opacity:.75; }
 .tk-formats button.active { background:#fff; color:#000; }
 .tk-next, .tk-share { min-height:48px; padding:0 26px; border:0; border-radius:12px; background:var(--torch); color:#fff; font-size:16px; font-weight:900; }
-.tk-share { width:100%; margin-top:14px; }
+.tk-post-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px; }
+.tk-post-actions .tk-share { padding:0 8px; font-family:var(--font); font-weight:800; }
+.tk-share.tk-copy { background:rgba(255,255,255,.14); }
+#tk-post .tk-text { align-self:center; margin-top:4px; text-decoration:none; color:rgba(255,255,255,.75); }
+#tk-post #fb-open { display:none; } /* the beta feedback button would sit on top of these */
 
 .tk-sheet { width:100%; max-width:560px; max-height:76dvh; margin:auto auto 0; padding:0; border:0; border-radius:20px 20px 0 0; background:#161219; color:#fff; overflow:hidden; }
 .tk-sheet::backdrop { background:rgba(0,0,0,.45); }
@@ -2901,9 +2906,8 @@ body.sharing { overflow:hidden; }
 .tk-text { min-height:40px; border:0; background:none; color:#fff; font-size:14px; font-weight:800; text-decoration:underline; }
 .tk-post-row { display:flex; gap:12px; }
 .tk-post-row img { flex:none; width:104px; height:150px; object-fit:contain; border-radius:10px; background:#000; }
-.tk-caption { flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; font-size:11px; font-weight:900; letter-spacing:.06em; text-transform:uppercase; color:rgba(255,255,255,.6); }
-.tk-caption textarea { flex:1; width:100%; resize:none; padding:10px; border:1px solid rgba(255,255,255,.2); border-radius:10px; background:#000; color:#fff; font-family:var(--font); font-size:16px; font-weight:500; line-height:1.4; text-transform:none; letter-spacing:0; }
-.tk-note { margin:8px 0 0; font-size:12px; color:rgba(255,255,255,.55); text-align:center; }
+#share-caption { flex:1; min-width:0; resize:none; padding:10px; border:1px solid rgba(255,255,255,.2); border-radius:10px; background:#000; color:#fff; font-family:var(--font); font-size:16px; font-weight:500; line-height:1.4; }
+.tk-note { margin:4px 0 0; font-size:12px; color:rgba(255,255,255,.55); text-align:center; }
 .tk-sheet .error:empty { display:none; }
 .tk-video { position:absolute; border-radius:14px; object-fit:cover; background:#000; }
 .tk-video.mirror { transform:scaleX(-1); }

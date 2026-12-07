@@ -538,13 +538,15 @@ function drawShare() {
           <div class="tk-sheet-head"><h2>Post to ${p.label}</h2><button type="button" class="tk-x" data-share="shut" aria-label="Close">✕</button></div>
           <div class="tk-post-row">
             <img id="tk-preview" alt="Your finished picture">
-            <label class="tk-caption"><span>Caption</span><textarea id="share-caption" rows="6" maxlength="600"></textarea></label>
+            <textarea id="share-caption" aria-label="Caption" rows="6" maxlength="600"></textarea>
           </div>
-          <button type="button" class="tk-share" data-share="share">Share to ${p.label}</button>
-          <div class="tk-post-more"><button type="button" class="tk-text" data-share="save">Save image</button><button type="button" class="tk-text" data-share="copy">Copy caption</button></div>
-          <p class="tk-note">Your phone's share menu opens: choose ${p.label} there. The caption is copied too, so you can paste it in.</p>
+          <div class="tk-post-actions">
+            <button type="button" class="tk-share tk-copy" data-share="copy">Copy caption</button>
+            <button type="button" class="tk-share" data-share="share">Share</button>
+          </div>
           <p class="error" id="share-error" role="alert"></p>
-          <p class="tk-note">Your photo is only used to make this post. It never leaves your phone, and TorchRep doesn't keep it.</p>
+          <button type="button" class="tk-text" data-share="save">Save image</button>
+          <p class="tk-note">Paste the caption into your post. Your photo stays on your phone.</p>
         </div>
       </dialog>
     </div>`;
@@ -559,6 +561,9 @@ function drawShare() {
 function openPost() {
   $("#share-caption").value = shareState.caption ?? shareCaption();
   $("#share-error").textContent = "";
+  $(".tk-copy").textContent = COPY_LABEL;
+  $('#tk-post [data-share="share"]').textContent = "Share";
+  $('#tk-post [data-share="save"]').textContent = "Save image";
   paintShareCard(true);
   $("#tk-preview").src = $("#share-canvas").toDataURL("image/jpeg", 0.8);
   $("#tk-post").showModal();
@@ -1143,7 +1148,10 @@ function attachStage(canvas) {
 }
 
 document.addEventListener("input", (e) => {
-  if (e.target.id === "share-caption" && shareState) shareState.caption = e.target.value;
+  if (e.target.id === "share-caption" && shareState) {
+    shareState.caption = e.target.value;
+    $(".tk-copy").textContent = COPY_LABEL; // what's on the clipboard is now out of date
+  }
 });
 
 /* ---------- the camera, live behind the filter ---------- */
@@ -1278,25 +1286,32 @@ document.addEventListener("visibilitychange", () => {
 const shareBlob = () => new Promise((resolve) => {
   shareState.sel = null;
   paintShareCard(true);
-  $("#share-canvas").toBlob(resolve, "image/png");
+  $("#share-canvas").toBlob(resolve, "image/jpeg", 0.95);
 });
-const shareFileName = () => `torchrep-${shareState.platform}-${shareState.format}.png`;
-const captionNow = () => $("#share-caption")?.value ?? shareCaption();
+const shareFileName = () => `torchrep-${shareState.platform}-${shareState.format}.jpg`;
+const COPY_LABEL = "Copy caption";
+const SAVED_LABEL = "Saved to downloads ✓";
+// Every caption carries #TorchRep, even if they took it out while editing.
+function captionNow() {
+  const text = $("#share-caption")?.value ?? shareCaption();
+  return /#torchrep(?!\w)/i.test(text) ? text : `${text.trimEnd()} #TorchRep`.trimStart();
+}
 
 async function shareCard(btn) {
   const err = $("#share-error");
   err.textContent = "";
   btn.disabled = true;
   try {
-    const text = captionNow();
-    // Instagram and Facebook drop the words that come with a picture, so they're on the clipboard too.
-    try { await navigator.clipboard.writeText(text); } catch { /* not allowed here */ }
+    // Only the picture is shared: Instagram and TikTok can fail when words come with it, and
+    // Facebook drops them. They copy the caption themselves and paste it into their post.
     const blob = await shareBlob();
-    const file = new File([blob], shareFileName(), { type: "image/png" });
+    const file = new File([blob], shareFileName(), { type: "image/jpeg" });
     if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], text });
+      await navigator.share({ files: [file] }); // throws if they close the menu
+      btn.textContent = "Shared ✓";
     } else {
       saveCard(blob);
+      $('#tk-post [data-share="save"]').textContent = SAVED_LABEL;
       err.textContent = "Sharing isn't available in this browser, so the image was saved instead. Post it from your photos.";
     }
   } catch (e) {
@@ -1425,8 +1440,18 @@ document.addEventListener("click", async (ev) => {
     return showCamera();
   }
   if (act === "share") shareCard(btn);
-  else if (act === "save") saveCard(await shareBlob());
+  else if (act === "save") {
+    saveCard(await shareBlob());
+    btn.textContent = SAVED_LABEL;
+  }
   else if (act === "copy") {
-    try { await navigator.clipboard.writeText(captionNow()); toast("Caption copied"); } catch { toast("Couldn't copy. Select the text instead.", { error: true }); }
+    // Said on the button, like Share and Save image.
+    const text = captionNow();
+    $("#share-caption").value = shareState.caption = text;
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = "Copied ✓";
+      $("#share-error").textContent = "";
+    } catch { $("#share-error").textContent = "Couldn't copy. Select the text instead."; }
   }
 });
