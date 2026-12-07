@@ -31,7 +31,7 @@ function ago(iso) {
 }
 const badge = (text, kind) => `<span class="adm-badge ${kind}">${esc(text)}</span>`;
 const statusBadges = (u) =>
-  (u.status === "suspended" ? badge("Suspended", "bad") : "") + (u.role === "admin" ? badge("Admin", "info") : "") + (u.betaSince ? badge("Beta", "beta") : "");
+  (u.status === "suspended" ? badge("Suspended", "bad") : "") + (u.lockedUntil ? badge("Locked", "bad") : "") + (u.role === "admin" ? badge("Admin", "info") : "") + (u.betaSince ? badge("Beta", "beta") : "");
 
 const EVENT_LABELS = {
   "admin.view_user": "Viewed account",
@@ -40,6 +40,8 @@ const EVENT_LABELS = {
   "admin.email_change": "Changed email",
   "admin.suspend": "Suspended account",
   "admin.unsuspend": "Unsuspended account",
+  "admin.unlock": "Unlocked account",
+  "login.locked": "Locked after failed sign-ins",
   "admin.export": "Downloaded data",
   "admin.delete": "Deleted account",
   "admin.view_as.start": "Started viewing as user",
@@ -287,6 +289,7 @@ async function renderUser(id) {
       <div class="adm-actions">
         <button data-act="reset">Send password reset</button>
         <button data-act="signout">Sign out everywhere</button>
+        ${u.lockedUntil ? `<button data-act="unlock" ${locked ? "disabled" : ""}>Unlock account</button>` : ""}
         <button data-act="email">Change email</button>
         <a class="adm-btn" href="/api/admin/users/${esc(u.id)}/export" download data-act="export">Download data</a>
         <button data-act="viewas" ${locked ? "disabled" : ""}>View as user</button>
@@ -376,6 +379,15 @@ const userActions = {
       type: "email",
       confirmLabel: "Change email",
       submit: (email) => post(u, "email", { email }),
+    });
+    if (r) notice(r.message), reload(u);
+  },
+  async unlock(u, name) {
+    const r = await ask({
+      title: `Unlock ${name}?`,
+      message: "They'll be able to sign in again right away. Only do this once you're sure it's them.",
+      confirmLabel: "Unlock",
+      submit: () => post(u, "unlock", {}),
     });
     if (r) notice(r.message), reload(u);
   },

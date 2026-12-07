@@ -146,6 +146,29 @@ If it wasn't you, reset your password right away from the log-in page: ${appUrl}
     };
   },
 
+  account_locked({ firstName, duration, appUrl }) {
+    return {
+      subject: "Your TorchRep account was temporarily locked",
+      html: brandLayout({
+        preheader: `Too many wrong passwords. It unlocks on its own in about ${duration}.`,
+        heading: "Your account is locked for now",
+        body:
+          bp(`Hi ${esc(firstName || "there")}, someone entered the wrong password for your TorchRep account several times in a row, so we locked it to keep your data safe.`) +
+          bp(`It unlocks on its own in about ${esc(duration)}. Nothing in your account was changed.`) +
+          bp(`<strong style="color:${INK};">If it was you</strong>, wait, or choose "Forgot password" on the log-in page to reset it and get back in right away.`) +
+          bp(`<strong style="color:${INK};">If it wasn't you</strong>, reset your password now so whoever was guessing is shut out for good.`) +
+          bbutton(appUrl, "Open TorchRep"),
+        footer: ACCOUNT_FOOTER,
+      }),
+      text: `${greet(firstName)}
+
+Someone entered the wrong password for your TorchRep account several times in a row, so we locked it to keep your data safe. It unlocks on its own in about ${duration}. Nothing in your account was changed.
+
+If it was you, wait, or choose "Forgot password" on the log-in page to get back in right away.
+If it wasn't you, reset your password now: ${appUrl}`,
+    };
+  },
+
   account_deleted({ firstName }) {
     return {
       subject: "Your TorchRep account was deleted",

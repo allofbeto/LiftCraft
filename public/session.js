@@ -614,10 +614,10 @@ function finishHtml(s, sets, mins, did, span) {
         <div><b>${mins}</b><small>minute${mins === 1 ? "" : "s"}</small></div>
       </div>
       ${s.clock?.restN || s.clock?.activeN ? `<div class="finish-stats sum-avgs">
-        ${s.clock.activeN ? `<div><b>${fmtClock(s.clock.activeMs / s.clock.activeN)}</b><small>avg active</small></div>` : ""}
-        ${s.clock.restN ? `<div><b>${fmtClock(s.clock.restMs / s.clock.restN)}</b><small>avg rest</small></div>` : ""}
+        ${s.clock.activeN ? `<div><b>${fmtSessSpan(s.clock.activeMs / s.clock.activeN)}</b><small>avg active</small></div>` : ""}
+        ${s.clock.restN ? `<div><b>${fmtSessSpan(s.clock.restMs / s.clock.restN)}</b><small>avg rest</small></div>` : ""}
       </div>
-      <p class="sum-length">${ico("stopwatch")} Active ${fmtClock(s.clock.activeMs)} · Rest ${fmtClock(s.clock.restMs)} in total</p>` : ""}
+      <p class="sum-length">${ico("stopwatch")} Active ${fmtSessSpan(s.clock.activeMs)} · Rest ${fmtSessSpan(s.clock.restMs)} in total</p>` : ""}
       ${span ? `<p class="sum-length">${ico("stopwatch")} ${esc(lengthLine(span))}</p>` : ""}
       ${g ? `<div class="fin-chips">${g.streak ? `<span class="fin-chip streak">${ico("fire")} ${g.streak}-day streak</span>` : ""}${g.today?.xp ? `<span class="fin-chip xp">+${fmtNumber(g.today.xp)} XP today</span>` : ""}</div>` : ""}
       ${wins.length ? `<section class="fin-sec"><h3><img src="/squad/torch-excited.webp" width="22" height="22" alt="">Torch's highlights</h3>
@@ -632,7 +632,7 @@ function finishHtml(s, sets, mins, did, span) {
       </div>
     </div>`;
 }
-const fmtClock = (ms) => {
+const fmtSessSpan = (ms) => {
   const sec = Math.round(ms / 1000);
   return sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, "0")}s`;
 };

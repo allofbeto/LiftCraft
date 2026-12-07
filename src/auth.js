@@ -75,9 +75,10 @@ export async function currentUser(request, env, ctx, token = getCookie(request, 
     .first();
   if (!row) return null;
   if (row.status !== "active" && !row.impersonator_id) return null; // suspended
-  // An admin session counts only after the second step. This also covers sessions from before MFA
-  // existed and accounts promoted to admin later. (Viewing as someone is the admin's own MFA'd session.)
-  if (row.role === "admin" && !row.impersonator_id && !row.mfa_at) return null;
+  // On the admin site a session counts only after the second step. This also covers sessions from
+  // before MFA existed and accounts promoted to admin later. (Viewing as someone is the admin's own
+  // MFA'd session.) The app doesn't ask admins for it: its sessions can't reach the admin API.
+  if (row.role === "admin" && !row.impersonator_id && !row.mfa_at && isAdminHost(new URL(request.url))) return null;
 
   if (!row.last_seen_at || now - row.last_seen_at > SEEN_EVERY_MS) {
     const writes = [env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?").bind(now, tokenHash)];
@@ -220,26 +221,83 @@ async function signup(request, env, url, ctx) {
 }
 
 const LOGIN_WINDOW = 15 * MINUTE;
-const LOGIN_FAILS_PER_ACCOUNT = 10;
 const LOGIN_FAILS_PER_IP = 50;
 
-async function login(request, env, url) {
+// Account lockout (OWASP / NIST SP 800-63B): after MAX_FAILED_LOGINS wrong passwords in a row the
+// account locks, for 15 minutes at first and twice as long for each lock after that, up to a day.
+// It's temporary on purpose: a permanent lock would let anyone shut a stranger out. The owner is
+// emailed, and a password reset (proof of the inbox) or an admin clears it.
+const MAX_FAILED_LOGINS = 5;
+const LOCK_BASE = 15 * MINUTE;
+const LOCK_MAX = 24 * 60 * MINUTE;
+const FAIL_MEMORY = 24 * 60 * MINUTE; // wrong passwords older than this stop counting
+const lockFor = (lockCount) => Math.min(LOCK_MAX, LOCK_BASE * 2 ** Math.min(lockCount, 8));
+// One message for a locked account, an unknown email and a busy address: it says nothing about
+// whether the account exists, and doesn't reveal the lock's length or when it ends.
+const LOCKED_MSG = "Too many failed sign-in attempts. Try again later, or reset your password.";
+const lengthText = (ms) => (ms >= 60 * MINUTE ? `${Math.round(ms / (60 * MINUTE))} hour${ms >= 90 * MINUTE ? "s" : ""}` : `${Math.round(ms / MINUTE)} minutes`);
+
+// Starts the lock once, even when several guesses arrive together: only the request that actually
+// changes the row records it and sends the email.
+async function lockAccount(env, request, url, ctx, row) {
+  const now = Date.now();
+  const ms = lockFor(row.lock_count);
+  const r = await env.DB.prepare(
+    "UPDATE users SET locked_until = ?, lock_count = lock_count + 1 WHERE id = ? AND (locked_until IS NULL OR locked_until <= ?)",
+  ).bind(now + ms, row.id, now).run();
+  if (r.meta.changes !== 1) return;
+  await audit(env, request, { actor: { publicId: row.public_id, role: row.role }, action: "login.locked", target: row.public_id, details: { minutes: Math.round(ms / MINUTE) } })
+    .catch((e) => console.error("lock audit:", e));
+  await queueEmail(env, ctx, { to: row.email, template: "account_locked", data: { firstName: row.first_name, duration: lengthText(ms), appUrl: appUrl(env, url) } })
+    .catch((e) => console.error("account locked email:", e));
+}
+
+async function login(request, env, url, ctx) {
   const body = await request.json().catch(() => ({}));
   const email = normalizeEmail(body.email);
   const password = String(body.password || "");
-  const keys = [`login:${email}`, `login-ip:${clientIp(request)}`];
+  const ipKey = `login-ip:${clientIp(request)}`;
+  const emailKey = `login:${email}`;
+  const now = Date.now();
 
-  if (
-    (await tooMany(env, keys[0], LOGIN_FAILS_PER_ACCOUNT, LOGIN_WINDOW)) ||
-    (await tooMany(env, keys[1], LOGIN_FAILS_PER_IP, LOGIN_WINDOW))
-  ) {
-    return json({ error: "Too many sign-in attempts. Wait 15 minutes, or reset your password." }, 429);
-  }
+  if (await tooMany(env, ipKey, LOGIN_FAILS_PER_IP, LOGIN_WINDOW)) return json({ error: LOCKED_MSG }, 429);
 
   const row = await env.DB.prepare("SELECT * FROM users WHERE email = ?").bind(email).first();
-  if (!(await passwordMatches(password, row))) {
-    await hit(env, ...keys);
+  if (!row) {
+    // No such account: the same wall after the same number of tries, so a lock can't be used to find accounts.
+    if (await tooMany(env, emailKey, MAX_FAILED_LOGINS, LOGIN_WINDOW)) return json({ error: LOCKED_MSG }, 429);
+    await passwordMatches(password, null); // same work as a real check
+    await hit(env, emailKey, ipKey);
     return json({ error: "Incorrect email or password." }, 401);
+  }
+
+  // Count this try before checking the password, so guesses sent in parallel can't get past the
+  // limit. A locked account is refused here, even for the right password.
+  const tries = await env.DB.prepare(
+    `UPDATE users SET
+       failed_logins = CASE WHEN last_attempt_at IS NULL OR last_attempt_at < ?1 OR (locked_until IS NOT NULL AND locked_until <= ?2) THEN 1 ELSE failed_logins + 1 END,
+       last_attempt_at = ?2,
+       locked_until = CASE WHEN locked_until <= ?2 THEN NULL ELSE locked_until END
+     WHERE id = ?3 AND (locked_until IS NULL OR locked_until <= ?2)
+     RETURNING failed_logins`,
+  ).bind(now - FAIL_MEMORY, now, row.id).first();
+  if (!tries) {
+    await hit(env, ipKey);
+    return json({ error: LOCKED_MSG }, 429);
+  }
+  if (tries.failed_logins > MAX_FAILED_LOGINS) {
+    // Over the limit before the lock landed (parallel tries): lock it, and don't check this one.
+    await lockAccount(env, request, url, ctx, row);
+    return json({ error: LOCKED_MSG }, 429);
+  }
+
+  if (!(await passwordMatches(password, row))) {
+    await hit(env, ipKey);
+    if (tries.failed_logins >= MAX_FAILED_LOGINS) await lockAccount(env, request, url, ctx, row);
+    return json({ error: "Incorrect email or password." }, 401);
+  }
+  if (tries.failed_logins > 1 || row.lock_count) {
+    await env.DB.prepare("UPDATE users SET failed_logins = 0, lock_count = 0, last_attempt_at = NULL WHERE id = ?").bind(row.id).run();
   }
   if (row.status !== "active") {
     return json({ error: "This account is suspended. Contact support if you think this is a mistake." }, 403);
@@ -247,8 +305,9 @@ async function login(request, env, url) {
   const admin = isAdminHost(url);
   if (admin && row.role !== "admin") return json({ error: "Only admin accounts can sign in here." }, 403);
 
-  // Admins go on to the authenticator step instead of getting a session (src/mfa.js).
-  if (row.role === "admin") {
+  // Signing in to the admin site takes the authenticator step instead of a session (src/mfa.js).
+  // On the app an admin signs in like anyone else; that session can't be used on the admin site.
+  if (admin) {
     const started = await startChallenge(env, row, admin);
     if (started.error) return json({ error: started.error }, started.status);
     return json({ mfa: started.mfa });
@@ -392,7 +451,7 @@ async function resetPassword(request, env, url, ctx) {
   const salt = newSalt();
   const hash = await hashPassword(password, salt);
   await env.DB.batch([
-    env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ?, password_changed_at = ? WHERE id = ?")
+    env.DB.prepare("UPDATE users SET password_hash = ?, password_salt = ?, password_changed_at = ?, failed_logins = 0, lock_count = 0, locked_until = NULL, last_attempt_at = NULL WHERE id = ?")
       .bind(hash, salt, now, row.id),
     // Any other outstanding links stop working, and every existing session is signed out.
     env.DB.prepare("UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL").bind(now, row.id),
@@ -494,7 +553,7 @@ export async function handleAuth(request, env, url, ctx) {
   const route = `${request.method} ${url.pathname}`;
   switch (route) {
     case "POST /api/login":
-      return login(request, env, url);
+      return login(request, env, url, ctx);
     case "POST /api/login/mfa":
       return loginMfa(request, env);
     case "POST /api/logout":

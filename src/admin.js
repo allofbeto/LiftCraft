@@ -25,6 +25,7 @@ const summary = (u, sessions) => ({
   lastActiveAt: msToIso(u.last_active_at),
   passwordChangedAt: msToIso(u.password_changed_at),
   betaSince: msToIso(u.beta_since),
+  lockedUntil: u.locked_until > Date.now() ? msToIso(u.locked_until) : null,
   activeSessions: sessions,
 });
 
@@ -274,6 +275,13 @@ export async function handleAdmin(request, env, url, ctx, admin) {
         env.DB.prepare("DELETE FROM sessions WHERE user_id = ? AND impersonator_id IS NULL").bind(target.id),
       ]);
       return json({ ok: true, message: "Account suspended and signed out everywhere." });
+    }
+
+    case "POST unlock": {
+      if (protectedAccount) return json({ error: protectedAccount }, 403);
+      await log("unlock", {});
+      await env.DB.prepare("UPDATE users SET failed_logins = 0, lock_count = 0, locked_until = NULL, last_attempt_at = NULL WHERE id = ?").bind(target.id).run();
+      return json({ ok: true, message: "Account unlocked. They can sign in again." });
     }
 
     case "POST unsuspend": {
