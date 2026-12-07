@@ -261,7 +261,7 @@ async function login(request, env, url) {
 async function loginMfa(request, env) {
   const body = await request.json().catch(() => ({}));
   const r = await finishChallenge(request, env, body);
-  if (r.error) return json({ error: r.error }, r.status);
+  if (r.error) return json({ error: r.error, expired: !!r.expired }, r.status);
   const { cookie: c } = await createSession(env, request, r.user.id, {
     minutes: r.adminHost ? ADMIN_SESSION_HOURS * 60 : SESSION_DAYS * 1440,
     mfa: true,

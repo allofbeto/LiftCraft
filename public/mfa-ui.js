@@ -61,8 +61,15 @@ function mountMfa(el, { mfa, post, onDone, onBack }) {
       else onDone(data.user, data);
     } catch (ex) {
       err.textContent = ex.message;
-      input.select();
       btn.disabled = false;
+      if (/sign in again/i.test(ex.message)) {
+        // The challenge is gone, so another code can't work: the button becomes the way back.
+        btn.textContent = "Back to sign in";
+        btn.type = "button";
+        btn.onclick = onBack;
+        return;
+      }
+      input.select();
     }
   });
 }

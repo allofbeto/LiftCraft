@@ -13,7 +13,8 @@ import { audit, tooMany, hit } from "./security.js";
 
 const STEP_MS = 30_000;
 const DIGITS = 6;
-const CHALLENGE_MINUTES = 5;
+const CHALLENGE_MINUTES = 5; // entering a code
+const SETUP_MINUTES = 20; // first time: they have to install an app and add the key
 const MAX_ATTEMPTS_PER_CHALLENGE = 5;
 const FAILS_PER_ACCOUNT = 10;
 const FAIL_WINDOW = 15 * 60_000;
@@ -137,7 +138,7 @@ export async function startChallenge(env, user, adminHost) {
     env.DB.prepare("DELETE FROM mfa_challenges WHERE user_id = ?").bind(user.id), // one at a time
     env.DB.prepare(
       "INSERT INTO mfa_challenges (token_hash, user_id, pending_secret, admin_host, expires_at) VALUES (?, ?, ?, ?, ?)",
-    ).bind(await sha256(token), user.id, pending ? await encryptSecret(env, pending) : null, adminHost ? 1 : 0, Date.now() + CHALLENGE_MINUTES * 60_000),
+    ).bind(await sha256(token), user.id, pending ? await encryptSecret(env, pending) : null, adminHost ? 1 : 0, Date.now() + (enrolled ? CHALLENGE_MINUTES : SETUP_MINUTES) * 60_000),
   ]);
   return {
     mfa: enrolled
@@ -148,7 +149,7 @@ export async function startChallenge(env, user, adminHost) {
 
 // POST /api/login/mfa  { challenge, code }.  Returns { error, status } or { user, adminHost, recoveryCodes?, recoveryLeft? }.
 export async function finishChallenge(request, env, body) {
-  const bad = { error: "That sign-in expired. Start again.", status: 401 };
+  const bad = { error: "That sign-in expired. Go back and sign in again.", status: 401, expired: true };
   const token = String(body.challenge || "");
   if (!/^[0-9a-f]{64}$/.test(token)) return bad;
   const tokenHash = await sha256(token);
