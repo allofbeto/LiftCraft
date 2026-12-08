@@ -30,13 +30,70 @@ function acCount(code, seconds, mistakes = 0) {
   squadSmall({ moment: "ember/puzzle" });
 }
 
-const acHud = (items) => `<div class="ac-hud">${items.map(([id, n, label]) => `<div><b id="${id}">${n}</b><span>${label}</span></div>`).join("")}</div>`;
-const acSet = (id, v) => { const el = $(`#${id}`); if (el) el.textContent = v; };
+const acHud = (items) => `<div class="ac-hud">${items.map(([id, n, label], i) => `<div style="--i:${i}"><b id="${id}">${n}</b><span>${label}</span></div>`).join("")}</div>`;
+// A number that changes hops (clocks just tick).
+function acSet(id, v) {
+  const el = $(`#${id}`);
+  if (!el || el.textContent === String(v)) return;
+  el.textContent = v;
+  if (!id.endsWith("-time")) replay(el, "bump");
+}
 
-function acResult(box, title, line, again) {
+/* ---------- the flash: pops, stamps, shakes and confetti ---------- */
+
+const AC_COLORS = ["var(--torch)", "var(--ember)", "var(--sizzle)", "var(--blaze)", "var(--spark)", "var(--go)"];
+
+// Everything flies inside the game's dialog, since a modal paints over the rest of the page.
+function acSpawn(cls, text, style, ms) {
+  if (!motionOK()) return;
+  const el = document.createElement("span");
+  el.className = cls;
+  el.setAttribute("aria-hidden", "true");
+  el.textContent = text;
+  el.style.cssText = style;
+  $("#arcade").append(el);
+  setTimeout(() => el.remove(), ms);
+}
+// Words that float up from something, like "+1".
+function acFloat(anchor, text, color = "var(--torch)") {
+  const r = anchor?.getBoundingClientRect();
+  if (r) acSpawn("ac-float", text, `left:${r.left + r.width / 2}px;top:${r.top + r.height / 3}px;color:${color}`, 900);
+}
+// A big word slammed across the middle for a milestone.
+function acStamp(text, color = "var(--torch)") {
+  $("#arcade .ac-stamp")?.remove();
+  acSpawn("ac-stamp", text, `--c:${color}`, 1000);
+}
+const acShake = (el) => motionOK() && replay(el, "ac-shake");
+const acFlash = (color) => acSpawn("ac-flash", "", `--c:${color}`, 450);
+// Embers and squad colors raining down.
+function acConfetti(n = 44) {
+  for (let i = 0; i < n; i++) {
+    acSpawn("ac-confetti", "", `left:${Math.random() * 100}%;background:${AC_COLORS[i % AC_COLORS.length]};--x:${acRand(-60, 60)}px;--spin:${acRand(-720, 720)}deg;animation-delay:${acRand(0, 450)}ms;animation-duration:${acRand(1300, 2100)}ms`, 2700);
+  }
+}
+
+const AC_WINNERS = ["torch-excited", "ember-triumphant", "spark-excited", "sizzle-proud", "blaze-impressed"];
+const AC_LOSERS = ["torch-confused", "blaze-embarrassed", "spark-exhausted", "sizzle-worried"];
+
+// The end of a round: a squad member, stars, and a party when it went well.
+function acResult(box, title, line, again, { win = false, best = false, stars = 0 } = {}) {
   box.querySelector(".ac-result")?.remove();
-  box.insertAdjacentHTML("beforeend", `<div class="ac-result" role="status"><b>${title}</b><span>${line}</span><button type="button" class="primary">Play again</button></div>`);
-  box.querySelector(".ac-result button").onclick = again;
+  box.insertAdjacentHTML("beforeend", `<div class="ac-result${win ? " win" : ""}" role="status">
+    <span class="ac-hero">${win ? `<i class="daily-rays" aria-hidden="true"></i>` : ""}<img src="/squad/${acPick(win ? AC_WINNERS : AC_LOSERS)}.webp" width="120" height="120" alt=""></span>
+    ${stars ? `<span class="ac-stars" aria-label="${stars} of 3 stars">${[1, 2, 3].map((n) => `<i class="${n <= stars ? "on" : ""}" style="--n:${n}">★</i>`).join("")}</span>` : ""}
+    <b>${title}</b><span>${line.replace(" · New best!", "").replace("New best!", "")}</span>
+    ${best ? `<em class="ac-best">New best!</em>` : ""}
+    <button type="button" class="primary">Play again</button></div>`);
+  const card = box.querySelector(".ac-result");
+  card.querySelector("button").onclick = again;
+  if (!win || !motionOK()) return;
+  acConfetti(best ? 70 : 44);
+  acBuzz([30, 50, 30, 50, 90]);
+  [0, 260, 520].forEach((ms, i) => setTimeout(() => {
+    const r = card.getBoundingClientRect();
+    if (card.isConnected) flameBurst(r.left + r.width * [0.1, 0.9, 0.5][i], r.top + r.height * [0.2, 0.3, 0.05][i]);
+  }, ms));
 }
 
 /* ---------- Spark Says: watch the squad light up, then repeat it ---------- */
@@ -46,7 +103,66 @@ const SAYS_PADS = [
   ["ember", "Ember", "/squad/ember-curious.webp", 392],
   ["sizzle", "Sizzle", "/squad/sizzle-delighted.webp", 494],
   ["blaze", "Blaze", "/squad/blaze-confident.webp", 587],
+  ["spark", "Spark", "/squad/spark-excited.webp", 659],
 ];
+// The wheel: each flame's wedge, clockwise from the top, in the order of SAYS_PADS.
+const SAYS_ANGLE = { spark: 0, ember: 72, blaze: 144, sizzle: 216, torch: 288 };
+const saysAt = (deg, r) => [200 + r * Math.sin((deg * Math.PI) / 180), 200 - r * Math.cos((deg * Math.PI) / 180)].map((n) => Math.round(n * 10) / 10);
+
+// One rounded window in the frame, between two spokes of even width.
+function saysWindow(mid) {
+  const outer = 160, inner = 66, half = 10, round = 22;
+  const edge = (r, side) => mid + side * (36 - (Math.asin(half / r) * 180) / Math.PI);
+  const turn = (r) => ((round / r) * 180) / Math.PI;
+  const P = (deg, r) => saysAt(deg, r).join(" ");
+  return `M${P(edge(outer, -1) + turn(outer), outer)} A${outer} ${outer} 0 0 1 ${P(edge(outer, 1) - turn(outer), outer)}
+    Q${P(edge(outer, 1), outer)} ${P(edge(outer - round, 1), outer - round)} L${P(edge(inner + 14, 1), inner + 14)}
+    Q${P(edge(inner, 1), inner)} ${P(edge(inner, 1) - turn(inner) / 2, inner)} A${inner} ${inner} 0 0 0 ${P(edge(inner, -1) + turn(inner) / 2, inner)}
+    Q${P(edge(inner, -1), inner)} ${P(edge(inner + 14, -1), inner + 14)} L${P(edge(outer - round, -1), outer - round)}
+    Q${P(edge(outer, -1), outer)} ${P(edge(outer, -1) + turn(outer), outer)} Z`;
+}
+
+// TorchRep's frame: ember-dark metal with gold trim, a flame for a crown, flame laurels, Torch in
+// the middle and the name on a ribbon.
+function saysFrame() {
+  const windows = Object.values(SAYS_ANGLE).map(saysWindow);
+  const ring = (r) => `M200 ${200 - r}a${r} ${r} 0 1 1 -.1 0Z`;
+  const flame = "M0 24C-13 24-22 16-22 3c0-11 8-17 12-25 2 6 4 9 8 11C-5-24 1-34 12-40c-1 12 4 18 10 26 4 6 6 11 6 18C28 16 16 24 0 24Z";
+  const wisp = (x, y, turn, size) => `<path d="${flame}" transform="translate(${x} ${y}) rotate(${turn}) scale(${size})" fill="url(#says-fire)" stroke="#4a1606" stroke-width="${3 / size}"/>`;
+  // Five flames climbing each side, biggest in the middle, like a laurel.
+  const laurel = [[232, 0.46], [248, 0.62], [266, 0.7], [284, 0.62], [300, 0.46]]
+    .map(([deg, size]) => { const [x, y] = saysAt(deg, 180); return wisp(x, y, deg - 270 - 14, size); }).join("");
+  return `<svg class="says-frame" viewBox="0 0 400 400" aria-hidden="true">
+    <defs>
+      <linearGradient id="says-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe36b"/><stop offset="1" stop-color="#ff9600"/></linearGradient>
+      <linearGradient id="says-fire" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd52e"/><stop offset=".55" stop-color="#ff8a00"/><stop offset="1" stop-color="#ff4b2b"/></linearGradient>
+      <linearGradient id="says-metal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8a2e0c"/><stop offset=".5" stop-color="#4a1606"/><stop offset="1" stop-color="#7a2408"/></linearGradient>
+      <clipPath id="says-hub"><circle cx="200" cy="200" r="46"/></clipPath>
+    </defs>
+    <path d="${ring(180)} ${windows.join(" ")}" fill="url(#says-metal)" fill-rule="evenodd"/>
+    <path d="${windows.join(" ")}" fill="none" stroke="url(#says-gold)" stroke-width="4"/>
+    <circle cx="200" cy="200" r="180" fill="none" stroke="#ff8a00" stroke-width="9"/>
+    <circle cx="200" cy="200" r="173" fill="none" stroke="url(#says-gold)" stroke-width="4"/>
+    ${laurel}<g transform="translate(400 0) scale(-1 1)">${laurel}</g>
+    <circle cx="200" cy="200" r="52" fill="url(#says-gold)" stroke="#4a1606" stroke-width="3"/>
+    <image href="/brand/icon-192.png" x="151" y="151" width="98" height="98" clip-path="url(#says-hub)"/>
+    ${wisp(176, 34, -26, 0.62)}${wisp(224, 34, 26, 0.62)}${wisp(200, 28, 0, 1.05)}
+    <path d="M88 350l34 4v34l-34 4 11-21zM312 350l-34 4v34l34 4-11-21z" fill="#d9480f" stroke="#4a1606" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M110 352q90 22 180 0v34q-90 22-180 0z" fill="url(#says-fire)" stroke="#4a1606" stroke-width="3" stroke-linejoin="round"/>
+    <text x="200" y="388" text-anchor="middle" font-size="22" font-weight="900" letter-spacing="2" fill="#fff" stroke="#4a1606" stroke-width="4" paint-order="stroke">TORCHREP</text>
+    <path d="M200 318l7 14 15 2-11 11 3 16-14-8-14 8 3-16-11-11 15-2z" fill="url(#says-gold)" stroke="#4a1606" stroke-width="3" stroke-linejoin="round"/>
+  </svg>`;
+}
+
+// A wedge button, clipped to its slice of the wheel, with its flame in the window.
+function saysPad([who, name, art], i) {
+  const mid = SAYS_ANGLE[who];
+  const pct = ([x, y]) => `${x / 4}% ${y / 4}%`;
+  const slice = [[200, 200], ...[-36, -24, -12, 0, 12, 24, 36].map((d) => saysAt(mid + d, 178))].map(pct).join(", ");
+  const [x, y] = saysAt(mid, 113);
+  return `<button type="button" class="says-pad ${who}" data-pad="${i}" aria-label="${name}" style="clip-path:polygon(${slice});--x:${x / 4}%;--y:${y / 4}%"><img src="${art}" width="96" height="96" alt=""></button>`;
+}
+
 let saysAudio = null;
 function saysTone(freq, ms = 260) {
   try {
@@ -69,16 +185,16 @@ function saysGame(box) {
   box.innerHTML = `
     ${acHud([["says-round", 0, "Round"], ["says-best", acStat("says").best, "Best"]])}
     <p class="ac-status" id="says-status" aria-live="polite">Watch the squad, then tap them in the same order.</p>
-    <div class="says-grid">${SAYS_PADS.map(([who, name, art], i) => `<button type="button" class="says-pad ${who}" data-pad="${i}" aria-label="${name}"><img src="${art}" width="96" height="96" alt=""></button>`).join("")}</div>
+    <div class="says-wheel">${SAYS_PADS.map(saysPad).join("")}${saysFrame()}</div>
     <button type="button" class="primary ac-start">Start</button>`;
   const pads = [...box.querySelectorAll(".says-pad")];
   const light = (i) => {
-    pads[i].classList.add("on");
+    replay(pads[i], "on");
     saysTone(SAYS_PADS[i][3]);
     acLater(() => pads[i].classList.remove("on"), 280);
   };
   const next = () => {
-    seq.push(acRand(0, 3));
+    seq.push(acRand(0, SAYS_PADS.length - 1));
     mine = false;
     at = 0;
     acSet("says-round", seq.length);
@@ -98,6 +214,7 @@ function saysGame(box) {
     if (!mine) return;
     light(i);
     acBuzz(10);
+    if (i === seq[at]) burstFrom(pad);
     if (i !== seq[at]) {
       mine = false;
       const done = seq.length - 1;
@@ -105,8 +222,10 @@ function saysGame(box) {
       acSave();
       acBuzz([80, 60, 80]);
       saysTone(140, 500);
+      acShake(box.querySelector(".says-wheel"));
+      acFlash("var(--go)");
       acSet("says-status", "");
-      return acResult(box, "Not quite!", `You repeated ${done} in a row.`, () => saysGame(box));
+      return acResult(box, done >= 5 ? "Great run!" : "Not quite!", `You repeated ${done} in a row.`, () => saysGame(box), { win: done >= 5, stars: done >= 10 ? 3 : done >= 7 ? 2 : done >= 5 ? 1 : 0 });
     }
     if (++at < seq.length) return;
     mine = false;
@@ -117,6 +236,9 @@ function saysGame(box) {
     }
     if (seq.length === 5) acCount(101, (Date.now() - began) / 1000);
     acSet("says-status", "Nice!");
+    const hot = seq.length % 5 === 0;
+    acStamp(hot ? `${seq.length} in a row!` : acPick(["Nice!", "Yes!", "Sharp!", "Got it!"]), hot ? "var(--torch)" : AC_COLORS[seq.length % 4]);
+    if (hot) acConfetti(30);
     acLater(next, 500);
   }));
 }
@@ -166,8 +288,15 @@ function hotGame(box) {
     acBuzz(15);
     draw();
   };
+  // Newly opened tiles flip in as a ripple out from the tap.
+  const ripple = (opened, from) => opened.forEach((k) => {
+    const el = grid.children[k];
+    el.style.setProperty("--d", `${Math.hypot((k % HOT_N) - (from % HOT_N), Math.floor(k / HOT_N) - Math.floor(from / HOT_N)) * 45}ms`);
+    el.classList.add("reveal");
+  });
   const dig = (i) => {
     if (over || cells[i].open || cells[i].flag) return;
+    const shut = cells.map((c, k) => (c.open ? -1 : k)).filter((k) => k >= 0);
     if (!laid) lay(i);
     const queue = [i];
     while (queue.length) {
@@ -183,7 +312,11 @@ function hotGame(box) {
       acSave();
       acBuzz([100, 60, 160]);
       draw();
-      return acLater(() => acResult(box, "Too hot!", "You stepped on a flame.", () => hotOpen(box)), 700);
+      ripple(shut.filter((k) => cells[k].open), i);
+      acShake(box);
+      acFlash("var(--go)");
+      cells.map((c, k) => (c.hot ? k : -1)).filter((k) => k >= 0).slice(0, 6).forEach((k, n) => acLater(() => burstFrom(grid.children[k]), n * 90));
+      return acLater(() => acResult(box, "Too hot!", "You stepped on a flame.", () => hotOpen(box)), 900);
     }
     if (cells.every((c) => c.hot || c.open)) {
       over = true;
@@ -196,9 +329,18 @@ function hotGame(box) {
       acCount(102, t);
       acBuzz([40, 60, 40, 60, 120]);
       acSet("hot-best", s.best);
-      acLater(() => acResult(box, "Field cleared!", `${t}s${best ? " · New best!" : ""}`, () => hotOpen(box)), 300);
+      grid.classList.add("won");
+      acStamp("Cleared!", "var(--sizzle)");
+      acLater(() => acResult(box, "Field cleared!", `${t}s${best ? " · New best!" : ""}`, () => hotOpen(box), { win: true, best, stars: t <= 45 ? 3 : t <= 90 ? 2 : 1 }), 900);
     }
     draw();
+    const opened = shut.filter((k) => cells[k].open);
+    ripple(opened, i);
+    if (!over) {
+      acBuzz(8);
+      if (opened.length >= 10) acStamp("Whoosh!", "var(--ember)");
+      if (opened.length >= 3) burstFrom(grid.children[i]);
+    }
   };
   grid.onclick = (e) => {
     const b = e.target.closest("[data-cell]");
@@ -310,12 +452,14 @@ function mergeGame(box, fresh = false) {
     try { localStorage.removeItem(AC_MERGE_KEY); } catch { /* storage blocked */ }
     acStat("merge").plays++;
     acSave();
-    acResult(box, "Board full!", `Score ${acNum(state.score)}`, () => mergeGame(box, true));
+    const top = Math.max(...state.tiles.map((t) => t.v));
+    acResult(box, "Board full!", `Score ${acNum(state.score)} · top ember ${top}`, () => mergeGame(box, true), { win: top >= 128, stars: top >= 512 ? 3 : top >= 256 ? 2 : top >= 128 ? 1 : 0 });
   };
   const move = (dir) => {
     if (box.querySelector(".ac-result")) return;
     const res = mergeSlide(state.tiles.map((t) => ({ ...t })), dir);
     if (!res.moved) return;
+    const wasTop = Math.max(...state.tiles.map((t) => t.v));
     state.tiles = res.tiles;
     state.score += res.gained;
     add();
@@ -325,6 +469,20 @@ function mergeGame(box, fresh = false) {
     acSave();
     if (res.gained) acBuzz(12);
     draw(res.gone);
+    const merged = res.tiles.filter((t) => t.merged);
+    const top = Math.max(...res.tiles.map((t) => t.v));
+    acLater(() => {
+      for (const t of merged) {
+        const el = layer.querySelector(`[data-id="${t.id}"]`);
+        if (t.v >= 8) acFloat(el, `+${t.v}`, "#fff");
+        if (t.v >= 32) burstFrom(el);
+      }
+      if (top > wasTop && top >= 32) {
+        acStamp(`${top}!`, "var(--torch)");
+        acShake(board);
+        if (top >= 128) acConfetti();
+      }
+    }, 100);
     acLater(() => [...layer.children].forEach((el) => !state.tiles.some((t) => String(t.id) === el.dataset.id) && el.remove()), 130);
     if (!state.counted && state.tiles.some((t) => t.v >= 128)) {
       state.counted = true;
@@ -373,6 +531,7 @@ function mathGame(box) {
   let score = 0, misses = 0, streak = 0, left = 60, q = null;
   box.innerHTML = `
     ${acHud([["math-time", 60, "Seconds"], ["math-score", 0, "Right"], ["math-best", acStat("math").best, "Best"]])}
+    <div class="ac-meter" id="math-meter"><i></i></div>
     <p class="ac-status" id="math-status" aria-live="polite">60 seconds. Get 10 to count it.</p>
     <div class="ac-big" id="math-q">?</div>
     <div class="ac-choices" id="math-choices"></div>
@@ -388,6 +547,10 @@ function mathGame(box) {
     ask();
     acEvery(() => {
       acSet("math-time", --left);
+      const meter = box.querySelector("#math-meter");
+      meter.style.setProperty("--p", left / 60);
+      meter.classList.toggle("low", left <= 10);
+      if (left === 10) acStamp("10 seconds!", "var(--go)");
       if (left > 0) return;
       acClear();
       choices.innerHTML = "";
@@ -397,7 +560,7 @@ function mathGame(box) {
       acSave();
       if (score >= 10) acCount(104, 60, misses);
       acSet("math-best", s.best);
-      acResult(box, "Time!", `${score} right, ${misses} wrong${best ? " · New best!" : ""}`, () => mathGame(box));
+      acResult(box, "Time!", `${score} right, ${misses} wrong${best ? " · New best!" : ""}`, () => mathGame(box), { win: score >= 10, best: best && score > 0, stars: score >= 25 ? 3 : score >= 18 ? 2 : score >= 10 ? 1 : 0 });
     }, 1000);
   };
   choices.onclick = (e) => {
@@ -409,11 +572,16 @@ function mathGame(box) {
       acBuzz(10);
       acSet("math-score", score);
       acSet("math-status", streak >= 3 ? `${streak} in a row!` : "Correct");
+      acFloat(b, "+1", "var(--sizzle)");
+      burstFrom(b);
+      if (streak % 5 === 0) { acStamp(`×${streak} on fire!`); acConfetti(24); }
     } else {
       misses++;
       streak = 0;
       acBuzz([60, 40, 60]);
       acSet("math-status", `${q.text} = ${q.answer}`);
+      acShake(box.querySelector("#math-q"));
+      acFlash("var(--go)");
     }
     ask();
   };
@@ -425,9 +593,10 @@ const STROOP = [["Red", "var(--go)"], ["Blue", "var(--ember)"], ["Green", "var(-
 const STROOP_WORDS = 20;
 
 function stroopGame(box) {
-  let done = 0, right = 0, ink = 0, word = 0, began = 0;
+  let done = 0, right = 0, ink = 0, word = 0, began = 0, run = 0;
   box.innerHTML = `
     ${acHud([["stroop-n", `0/${STROOP_WORDS}`, "Word"], ["stroop-right", 0, "Right"], ["stroop-best", acStat("stroop").best ? `${acStat("stroop").best}s` : "–", "Best time"]])}
+    <div class="ac-meter up" id="stroop-meter" style="--p:0"><i></i></div>
     <p class="ac-status">Tap the color of the ink, not what the word says.</p>
     <div class="ac-big" id="stroop-word">Ready?</div>
     <div class="ac-choices" id="stroop-choices" hidden>${STROOP.map(([name], i) => `<button type="button" class="ghost" data-ink="${i}">${name}</button>`).join("")}</div>
@@ -442,6 +611,7 @@ function stroopGame(box) {
     } while (`${word}:${ink}` === was);
     show.textContent = STROOP[word][0].toUpperCase();
     show.style.color = STROOP[ink][1];
+    replay(show, "slam");
   };
   box.querySelector(".ac-start").onclick = (e) => {
     e.currentTarget.hidden = true;
@@ -453,7 +623,19 @@ function stroopGame(box) {
     const b = e.target.closest("[data-ink]");
     if (!b || done >= STROOP_WORDS) return;
     done++;
-    if (Number(b.dataset.ink) === ink) { right++; acBuzz(10); } else acBuzz([60, 40, 60]);
+    if (Number(b.dataset.ink) === ink) {
+      right++;
+      acBuzz(10);
+      acFloat(b, "✓", STROOP[ink][1]);
+      burstFrom(b);
+      if (++run % 5 === 0) acStamp(`${run} straight!`, STROOP[ink][1]);
+    } else {
+      run = 0;
+      acBuzz([60, 40, 60]);
+      acShake(show);
+      acFlash("var(--go)");
+    }
+    box.querySelector("#stroop-meter").style.setProperty("--p", done / STROOP_WORDS);
     acSet("stroop-n", `${done}/${STROOP_WORDS}`);
     acSet("stroop-right", right);
     if (done < STROOP_WORDS) return ask();
@@ -469,7 +651,7 @@ function stroopGame(box) {
     acSave();
     if (counts) acCount(105, secs, wrong);
     if (best) acSet("stroop-best", `${total}s`);
-    acResult(box, `${right} of ${STROOP_WORDS}`, counts ? `${total}s with penalties${best ? " · New best!" : ""}` : "Get 15 right to set a time.", () => stroopGame(box));
+    acResult(box, `${right} of ${STROOP_WORDS}`, counts ? `${total}s with penalties${best ? " · New best!" : ""}` : "Get 15 right to set a time.", () => stroopGame(box), { win: counts, best, stars: !counts ? 0 : total <= 20 ? 3 : total <= 30 ? 2 : 1 });
   };
 }
 
@@ -498,7 +680,7 @@ function reactGame(box) {
   };
   const tap = () => {
     if (phase === "idle") { began = Date.now(); return arm(); }
-    if (phase === "wait") { acClear(); acBuzz([60, 40, 60]); return set("soon", "Too soon! Tap to try again."); }
+    if (phase === "wait") { acClear(); acBuzz([60, 40, 60]); acShake(pad); return set("soon", "Too soon! Tap to try again."); }
     if (phase === "soon" || phase === "between") return arm();
     if (phase !== "go") return;
     const ms = Math.round(performance.now() - shownAt);
@@ -506,6 +688,9 @@ function reactGame(box) {
     acBuzz(15);
     acSet("react-n", `${times.length}/${REACT_TRIES}`);
     acSet("react-last", `${ms} ms`);
+    const [rating, color] = ms < 230 ? ["Blazing!", "var(--torch)"] : ms < 300 ? ["Hot!", "var(--spark)"] : ms < 400 ? ["Warm", "var(--sizzle)"] : ["Wake up!", "var(--ember)"];
+    acStamp(rating, color);
+    if (ms < 300) burstFrom(pad);
     if (times.length < REACT_TRIES) return set("between", `${ms} ms. Tap for the next one.`);
     const avg = Math.round(times.reduce((a, b) => a + b, 0) / REACT_TRIES);
     const s = acStat("reaction"), best = !s.best || avg < s.best;
@@ -515,7 +700,7 @@ function reactGame(box) {
     acCount(106, (Date.now() - began) / 1000);
     acSet("react-best", `${s.best} ms`);
     set("done", `${avg} ms`);
-    acResult(box, `${avg} ms average`, best ? "New best!" : `Your best is ${s.best} ms.`, () => reactGame(box));
+    acResult(box, `${avg} ms average`, best ? "New best!" : `Your best is ${s.best} ms.`, () => reactGame(box), { win: true, best, stars: avg < 250 ? 3 : avg < 330 ? 2 : 1 });
   };
   pad.onpointerdown = tap;
   pad.onkeydown = (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); tap(); } };
@@ -550,6 +735,7 @@ $("#arcade").addEventListener("close", () => {
   acClear();
   mergeKey = null;
   $("#arcade-play").replaceChildren();
+  $("#arcade").querySelectorAll(".ac-float, .ac-stamp, .ac-flash, .ac-confetti, .burst").forEach((el) => el.remove());
   if (current?.view === "brain") renderBrain(); // fresh numbers after a game
 });
 
@@ -578,11 +764,11 @@ function renderBrain() {
   ];
   app.innerHTML = `
     <header class="page-head"><h1>Brain Academy</h1></header>
-    <section class="ba-hero">${idleSprite("ember", { cls: "ba-art" })}<p><b>Ember</b>Class is in session. Train your head too.</p></section>
-    ${rooms.map(([room, color, games]) => `
-      <h2 class="ba-room" style="--room:${color}">${room}</h2>
-      <div class="ba-pair" style="--room:${color}">${games.map(([id, icon, name, line]) => `
-        <button type="button" class="ba-tile" data-act="brain-play" data-game="${id}">
+    <section class="ba-hero"><span class="ba-embers" aria-hidden="true">${"<i></i>".repeat(10)}</span>${idleSprite("ember", { cls: "ba-art" })}<p><b>Ember</b>Class is in session. Train your head too.</p></section>
+    ${rooms.map(([room, color, games], r) => `
+      <h2 class="ba-room" style="--room:${color};--i:${r * 2}">${room}</h2>
+      <div class="ba-pair" style="--room:${color}">${games.map(([id, icon, name, line], g) => `
+        <button type="button" class="ba-tile" data-act="brain-play" data-game="${id}" style="--i:${r * 2 + g}">
           <img src="/icons/${icon}.webp" width="52" height="52" alt=""><b>${name}</b><small>${esc(line)}</small>
         </button>`).join("")}</div>`).join("")}`;
 }
@@ -591,6 +777,9 @@ app.addEventListener("click", (e) => {
   const b = e.target.closest('[data-act="brain-play"]');
   if (!b) return;
   const id = b.dataset.game;
+  const r = b.getBoundingClientRect();
   if (id === "sudoku" || id === "memory") openSudoku({ game: id });
   else openArcade(id);
+  flameBurst(r.left + r.width / 2, r.top + r.height / 2); // after opening, so it flies over the game
+  acBuzz(15);
 });
