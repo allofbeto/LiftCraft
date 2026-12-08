@@ -3,7 +3,12 @@
 //
 // GET  /api/squad?day=            your code, friends, and the feed (yours and theirs)
 // POST /api/squad/friends         { code } adds a friend (both ways); DELETE /api/squad/friends/:id
-// POST /api/squad/cheer           { item } cheers a feed item, or takes the cheer back
+// GET  /api/squad/friends/:id?day=  a friend's workout counts and medals
+// POST /api/squad/cheer           { item, emote } reacts to your own or a friend's feed item, one every
+//                                 5 seconds; the same one again takes it back
+// GET  /api/squad/inbox?since=    reactions friends have sent you since then, and how many friends
+//                                 have something new
+// POST /api/squad/seen            you've looked at the squad: nothing's new
 // POST /api/feed                  { kind: "workout", ... } a finished guided workout or challenge
 // GET  /api/avatar/:id            a profile picture (yours or a friend's); PUT|DELETE /api/avatar
 // GET  /api/trophies?day=         every trophy with its medal, recording any newly earned
@@ -31,6 +36,9 @@ export function cleanCode(code) {
   return !RAW_BLOCK.some((b) => code.includes(b)) && !CODE_BLOCK.some((b) => code.includes(b) || letters.includes(b));
 }
 const MAX_FRIENDS = 100;
+const EMOTES = ["fire", "muscle", "party", "trophy", "bolt", "star"]; // all cheering; public/social.js draws them
+const CHEER_EVERY_MS = 5000;
+const INBOX_MS = 3 * 864e5; // how far back unseen reactions are still worth showing
 const FEED_DAYS = 21;
 const AVATAR_MAX = 200_000; // bytes, after the app shrinks it
 
@@ -63,6 +71,12 @@ const friendIds = async (env, userId) =>
 
 /* ---------- the feed ---------- */
 
+// One item's reaction rows ({ emote, n, mine }) as { reactions: { fire: 2 }, mine: "fire" | null }.
+const reactionSummary = (rows = []) => ({
+  reactions: Object.fromEntries(rows.map((r) => [r.emote, r.n])),
+  mine: rows.find((r) => r.mine)?.emote || null,
+});
+
 async function squadFeed(env, user, ids) {
   const since = Date.now() - FEED_DAYS * 864e5;
   const sinceDay = new Date(since).toISOString().slice(0, 10);
@@ -93,15 +107,53 @@ async function squadFeed(env, user, ids) {
   if (top.length) {
     const keys = top.map((i) => i.key);
     const { results } = await env.DB.prepare(
-      `SELECT item, COUNT(*) AS n, MAX(user_id = ?) AS mine FROM cheers WHERE item IN (${marks(keys.length)}) GROUP BY item`,
+      `SELECT item, emote, COUNT(*) AS n, MAX(user_id = ?) AS mine FROM cheers WHERE item IN (${marks(keys.length)}) GROUP BY item, emote`,
     ).bind(user.id, ...keys).all();
-    const byKey = new Map(results.map((r) => [r.item, r]));
-    for (const i of top) {
-      i.cheers = byKey.get(i.key)?.n || 0;
-      i.cheered = !!byKey.get(i.key)?.mine;
-    }
+    const byKey = new Map();
+    for (const r of results) byKey.set(r.item, [...(byKey.get(r.item) || []), r]);
+    for (const i of top) Object.assign(i, reactionSummary(byKey.get(i.key)));
   }
   return top;
+}
+
+// Whether a feed item ("e:<feed id>" or "d:<public id>:<day>") is yours or a friend's.
+async function canSee(env, userId, item) {
+  const [kind, key] = item.split(":");
+  const mineOrFriends = (col) => `(${col} = ?2 OR EXISTS (SELECT 1 FROM friendships fr WHERE fr.user_id = ?2 AND fr.friend_id = ${col}))`;
+  const sql = kind === "e"
+    ? `SELECT 1 FROM feed f WHERE f.id = ?1 AND ${mineOrFriends("f.user_id")}`
+    : `SELECT 1 FROM users u WHERE u.public_id = ?1 AND ${mineOrFriends("u.id")}`;
+  return !!(await env.DB.prepare(sql).bind(kind === "e" ? Number(key) : key, userId).first());
+}
+
+// Reactions friends have put on your posts since `since`, newest first.
+async function inbox(env, user, since) {
+  const now = Date.now();
+  const { results } = await env.DB.prepare(
+    `SELECT c.emote, c.created_at, u.first_name, u.last_name FROM cheers c
+     JOIN friendships fr ON fr.user_id = ?1 AND fr.friend_id = c.user_id
+     JOIN users u ON u.id = c.user_id AND u.status = 'active'
+     WHERE c.created_at > ?2 AND (c.item LIKE 'd:' || ?3 || ':%' OR c.item IN (SELECT 'e:' || id FROM feed WHERE user_id = ?1))
+     ORDER BY c.created_at DESC LIMIT 100`,
+  ).bind(user.id, Math.max(Number(since) || 0, now - INBOX_MS), user.publicId).all();
+  return { now, reactions: results.map((r) => ({ emote: r.emote, name: shortName(r) })), news: await squadNews(env, user) };
+}
+
+// How many friends have something you haven't seen: they added you, or they have a new card in the
+// feed. Each friend counts once, however many cards they've piled up.
+async function squadNews(env, user) {
+  const from = Date.now() - FEED_DAYS * 864e5;
+  const since = "MAX(u.squad_seen_at, ?2, f.created_at)"; // nothing from before you were friends
+  const row = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM users u
+     JOIN friendships f ON f.user_id = u.id
+     JOIN users fr ON fr.id = f.friend_id AND fr.status = 'active'
+     WHERE u.id = ?1 AND (
+       (f.added_me = 1 AND f.created_at > MAX(u.squad_seen_at, ?2))
+       OR EXISTS (SELECT 1 FROM feed e WHERE e.user_id = f.friend_id AND e.created_at > ${since})
+       OR EXISTS (SELECT 1 FROM sets s WHERE s.user_id = f.friend_id AND s.day >= ?3 GROUP BY s.day HAVING MIN(s.created_at) > ${since}))`,
+  ).bind(user.id, from, new Date(from).toISOString().slice(0, 10)).first();
+  return row.n;
 }
 
 /* ---------- trophies ---------- */
@@ -157,6 +209,32 @@ async function trophies(env, user, today) {
   }
   if (writes.length) await env.DB.batch(writes);
   return { trophies: list, fresh, stats: { streak: all.streak, level: all.level } };
+}
+
+// What a friend can see of you: how much you've trained and the medals you've earned. Nothing about
+// weights, food or your body. Null unless they're your friend.
+async function friendProfile(env, user, publicId, today) {
+  const friend = await env.DB.prepare(
+    `SELECT u.id, f.created_at AS since FROM users u JOIN friendships f ON f.friend_id = u.id AND f.user_id = ?
+     WHERE u.public_id = ? AND u.status = 'active'`,
+  ).bind(user.id, publicId).first();
+  if (!friend) return null;
+  const weekAgo = new Date(new Date(`${today}T00:00:00Z`) - 6 * 864e5).toISOString().slice(0, 10);
+  const [counts, medals] = await env.DB.batch([
+    env.DB.prepare("SELECT COUNT(DISTINCT day) AS workouts, COUNT(DISTINCT CASE WHEN day >= ?2 THEN day END) AS week FROM sets WHERE user_id = ?1").bind(friend.id, weekAgo),
+    env.DB.prepare("SELECT trophy, MAX(tier) AS tier, COUNT(*) AS n FROM trophies WHERE user_id = ? GROUP BY trophy").bind(friend.id),
+  ]);
+  const have = new Map(medals.results.map((r) => [r.trophy, r]));
+  return {
+    since: friend.since,
+    workouts: counts.results[0].workouts,
+    week: counts.results[0].week,
+    medalCount: medals.results.reduce((n, r) => n + r.n, 0),
+    medals: TROPHIES.filter((t) => have.has(t.id)).map((t) => {
+      const tier = Math.min(have.get(t.id).tier, t.tiers.length);
+      return { id: t.id, tier, label: t.label(t.tiers[tier - 1]) };
+    }),
+  };
 }
 
 /* ---------- the challenge ---------- */
@@ -234,9 +312,16 @@ export async function handleSocial(request, env, user, url, { resource, id, sub,
     const now = Date.now();
     await env.DB.batch([
       env.DB.prepare("INSERT OR IGNORE INTO friendships (user_id, friend_id, created_at) VALUES (?, ?, ?)").bind(user.id, friend.id, now),
-      env.DB.prepare("INSERT OR IGNORE INTO friendships (user_id, friend_id, created_at) VALUES (?, ?, ?)").bind(friend.id, user.id, now),
+      env.DB.prepare("INSERT OR IGNORE INTO friendships (user_id, friend_id, created_at, added_me) VALUES (?, ?, ?, 1)").bind(friend.id, user.id, now),
     ]);
     return json({ friend: person(friend, user.id) }, 201);
+  }
+
+  if (resource === "squad" && id === "friends" && method === "GET" && sub) {
+    const day = url.searchParams.get("day");
+    if (!DAY_RE.test(day || "")) return json({ error: "Enter a valid day." }, 400);
+    const profile = await friendProfile(env, user, sub, day);
+    return profile ? json(profile) : json({ error: "They're not in your squad." }, 404);
   }
 
   if (resource === "squad" && id === "friends" && method === "DELETE" && sub) {
@@ -250,13 +335,36 @@ export async function handleSocial(request, env, user, url, { resource, id, sub,
     return json({ ok: true });
   }
 
+  if (resource === "squad" && id === "inbox" && method === "GET") {
+    return json(await inbox(env, user, url.searchParams.get("since")));
+  }
+
+  if (resource === "squad" && id === "seen" && method === "POST") {
+    await env.DB.prepare("UPDATE users SET squad_seen_at = ? WHERE id = ?").bind(Date.now(), user.id).run();
+    return json({ ok: true });
+  }
+
   if (resource === "squad" && id === "cheer" && method === "POST") {
     const item = String(body.item || "");
     if (!/^(e:\d+|d:[0-9a-f-]{36}:\d{4}-\d{2}-\d{2})$/.test(item)) return json({ error: "Bad item." }, 400);
-    const r = await env.DB.prepare("DELETE FROM cheers WHERE item = ? AND user_id = ?").bind(item, user.id).run();
-    if (!r.meta.changes) await env.DB.prepare("INSERT INTO cheers (item, user_id, created_at) VALUES (?, ?, ?)").bind(item, user.id, Date.now()).run();
-    const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM cheers WHERE item = ?").bind(item).first();
-    return json({ cheers: n, cheered: !r.meta.changes });
+    const emote = EMOTES.includes(body.emote) ? body.emote : "fire";
+    const had = await env.DB.prepare("SELECT emote FROM cheers WHERE item = ? AND user_id = ?").bind(item, user.id).first();
+    if (had?.emote === emote) await env.DB.prepare("DELETE FROM cheers WHERE item = ? AND user_id = ?").bind(item, user.id).run();
+    else {
+      if (!(await canSee(env, user.id, item))) return json({ error: "That post isn't there any more." }, 404);
+      // Claimed in one step, so requests sent all at once can't slip through together.
+      const now = Date.now();
+      const turn = await env.DB.prepare("UPDATE users SET cheered_at = ?1 WHERE id = ?2 AND cheered_at <= ?3").bind(now, user.id, now - CHEER_EVERY_MS).run();
+      if (!turn.meta.changes) return json({ error: "One reaction every 5 seconds." }, 429);
+      // A switch counts as new, so their phone plays the emote you picked now.
+      await env.DB.prepare(
+        "INSERT INTO cheers (item, user_id, created_at, emote) VALUES (?, ?, ?, ?) ON CONFLICT(item, user_id) DO UPDATE SET emote = excluded.emote, created_at = excluded.created_at",
+      ).bind(item, user.id, Date.now(), emote).run();
+    }
+    const { results } = await env.DB.prepare("SELECT emote, COUNT(*) AS n, MAX(user_id = ?) AS mine FROM cheers WHERE item = ? GROUP BY emote").bind(user.id, item).all();
+    const now = reactionSummary(results);
+    // cheers and cheered are for an app that hasn't reloaded yet.
+    return json({ ...now, cheers: results.reduce((n, r) => n + r.n, 0), cheered: !!now.mine });
   }
 
   if (resource === "feed" && method === "POST") {

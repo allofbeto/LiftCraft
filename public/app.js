@@ -553,7 +553,7 @@ function renderHome() {
       <span class="brand-bar"><img class="on-light" src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep"><img class="on-dark" src="/brand/logo-on-dark.webp" width="960" height="287" alt="TorchRep"></span>
       <span class="duo-top-right">
         <span class="duo-streak" id="duo-streak" aria-label="Day streak"><span aria-hidden="true">${ico("fire")}</span><b>\u2013</b></span>
-        <button class="duo-squad" data-go="#/squad" aria-label="Your squad">${SQUAD_ICON}</button>
+        <button class="duo-squad" data-go="#/squad" aria-label="Your squad${squadNewsCount ? `, ${squadNewsCount} new` : ""}">${SQUAD_ICON}</button>
         <button class="duo-avatar" data-go="#/profile" aria-label="Profile">${avatarHtml({ id: user.id, firstName: user.firstName, lastName: user.lastName, avatarAt: user.avatarAt })}</button>
       </span>
     </header>

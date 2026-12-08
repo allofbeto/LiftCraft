@@ -174,7 +174,6 @@ dialog h3 { margin:0 0 12px; }
 #tabbar button { position:relative; flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
   min-height:54px; padding:6px 1px; border:0; border-radius:20px; background:none; color:var(--muted); font-size:clamp(10px, 3vw, 11px); font-weight:600; }
 #tabbar button svg { width:23px; height:23px; transition:transform var(--dur) var(--ease); }
-#tabbar button span { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #tabbar button.active { color:var(--accent); }
 #tabbar button.active svg { transform:translateY(-1px); stroke-width:2.3; }
 #tabbar button:active svg { transform:scale(.9); }
@@ -1358,13 +1357,16 @@ body { font-family:var(--font); }
 .duo-empty img { width:120px; height:120px; }
 .duo-empty p { margin:0; font-weight:600; color:var(--muted); }
 
-/* A flat, full-width tab bar; the current tab sits in a rounded outline. */
-#tabbar { left:0; right:0; bottom:0; width:100%; translate:none; border-radius:0; border:0; border-top:2px solid var(--line);
-  padding:6px 8px max(6px, env(safe-area-inset-bottom)); background:var(--bg); backdrop-filter:none; -webkit-backdrop-filter:none; box-shadow:none; }
-#tabbar::before { top:6px; bottom:max(6px, env(safe-area-inset-bottom)); left:8px; width:calc((100% - 16px) / 5); border-radius:14px;
-  background:color-mix(in srgb, var(--torch) 12%, transparent); box-shadow:inset 0 0 0 2px var(--torch); }
-#tabbar button { font-weight:800; color:var(--muted); }
+/* A floating bar of icons, clear of the screen's edges; the current tab sits in a rounded outline.
+   (On phones with a home indicator it dips a little into that space, so it doesn't ride high.) */
+#tabbar { bottom:max(12px, calc(env(safe-area-inset-bottom) - 12px)); width:min(360px, calc(100% - 32px)); padding:6px;
+  border:2px solid var(--line); border-radius:999px; background:color-mix(in srgb, var(--bg) 90%, transparent);
+  box-shadow:0 4px 0 var(--line), 0 12px 28px rgba(0,0,0,.28); }
+#tabbar::before { border-radius:999px; background:color-mix(in srgb, var(--torch) 14%, transparent); box-shadow:inset 0 0 0 2px var(--torch); }
+#tabbar button { min-height:50px; padding:0; border-radius:999px; color:var(--muted); }
+#tabbar button svg { width:26px; height:26px; }
 #tabbar button.active { color:var(--torch); }
+#tabbar button.active svg { transform:none; }
 #squad-chip { bottom:calc(80px + env(safe-area-inset-bottom)); }
 
 /* Squad idle animations: a 24-frame strip stepped through at 10 frames a second, looping.
@@ -1628,7 +1630,7 @@ body > .card .logo { margin-bottom:22px; }
 /* ---------- The daily game (public/game.js) ---------- */
 
 /* Quests: a tab like the others, with a dot until today's quests are done. */
-#tabbar .tab-flame::after { content:""; position:absolute; top:8px; left:calc(50% + 9px); width:9px; height:9px; border-radius:50%;
+#tabbar .tab-flame::after { content:""; position:absolute; top:9px; left:calc(50% + 9px); width:9px; height:9px; border-radius:50%;
   background:var(--torch); box-shadow:0 0 0 2px var(--bg); opacity:0; transform:scale(.4); transition:opacity var(--dur), transform var(--dur) var(--ease-spring); }
 #tabbar.quests-due .tab-flame::after { opacity:1; transform:none; }
 #tabbar.quests-due .tab-flame.active::after { opacity:0; }
@@ -2010,22 +2012,53 @@ body > .card .logo { margin-bottom:22px; }
 .sq-card-art .idle-sprite + .idle-sprite { margin-left:-12px; }
 .sq-card > span:nth-child(2) { flex:1; display:grid; }
 .sq-card small { font-size:13px; color:var(--muted); font-weight:600; }
-.sq-code { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-radius:20px; border:2px solid var(--torch-edge);
+.sq-tabs button span { margin-left:4px; opacity:.7; }
+.sq-wide { width:100%; margin-top:12px; }
+.sq-code { display:grid; justify-items:center; gap:6px; padding:20px 16px; text-align:center; border-radius:20px; border:2px solid var(--torch-edge);
   background:color-mix(in srgb, var(--torch) 12%, var(--card)); box-shadow:0 4px 0 var(--torch-edge); }
-.sq-code-v { display:block; margin-top:2px; font-size:32px; font-weight:900; letter-spacing:.18em; font-variant-numeric:tabular-nums; }
-.sq-code .sess-btn { flex:none; }
-.sq-add { display:flex; gap:8px; margin-top:12px; }
+.sq-code-v { display:block; font-size:40px; font-weight:900; letter-spacing:.18em; padding-left:.18em; font-variant-numeric:tabular-nums; }
+.sq-code-actions { display:grid; grid-template-columns:1fr 2fr; gap:8px; width:100%; margin-top:6px; }
+.sq-add { display:flex; gap:8px; }
 .sq-add input { flex:1; min-width:0; text-transform:uppercase; letter-spacing:.12em; font-weight:800; }
-.sq-friends, .sq-feed { display:grid; gap:8px; }
-.sq-friend, .sq-item { display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:16px; border:2px solid var(--line); background:var(--card); }
-.sq-friend-main, .sq-item-main { flex:1; min-width:0; display:grid; gap:1px; }
-.sq-friend-main small, .sq-item-main small { font-size:12px; color:var(--muted); font-weight:600; }
-.sq-item-main p { margin:0; font-size:14px; }
-.sq-ago { font-size:11px !important; }
-.sq-cheer { flex:none; display:inline-flex; align-items:center; gap:4px; min-width:52px; justify-content:center; padding:6px 10px; border-radius:999px;
-  border:2px solid var(--line); background:var(--card); font-size:16px; cursor:pointer; filter:grayscale(1); }
-.sq-cheer span { font-size:13px; font-weight:800; color:var(--text); filter:none; }
-.sq-cheer.on { filter:none; border-color:var(--torch); background:color-mix(in srgb, var(--torch) 14%, var(--card)); }
+.sq-note { font-size:13px; font-weight:600; }
+.sq-friends, .sq-feed { display:grid; gap:10px; }
+.sq-friend { display:flex; align-items:center; gap:12px; padding:10px 12px; border-radius:16px; border:2px solid var(--line); background:var(--card); }
+.sq-friend-main { flex:1; min-width:0; display:grid; gap:1px; }
+.sq-friend-main small { font-size:12px; color:var(--muted); font-weight:600; }
+.sq-friend-main small.sq-on { color:var(--sizzle-ink); font-weight:800; }
+.sq-level { flex:none; padding:3px 9px; border-radius:999px; border:2px solid var(--line); font-size:12px; font-weight:800; }
+.sq-post { display:grid; gap:10px; padding:12px 14px; border-radius:18px; border:2px solid var(--line); background:var(--card); box-shadow:0 3px 0 var(--line); }
+.sq-post.me { border-color:color-mix(in srgb, var(--torch) 45%, var(--line)); }
+.sq-post header { display:flex; align-items:center; gap:10px; }
+.sq-post .avatar, .sq-friend .avatar { margin:0; } /* not the profile page's centered picture */
+.sq-post header > span:last-child { display:grid; min-width:0; }
+.sq-post header small { font-size:12px; color:var(--muted); font-weight:600; }
+.sq-post p { display:flex; align-items:center; gap:10px; margin:0; font-size:15px; font-weight:600; overflow-wrap:anywhere; }
+.sq-post-icon { flex:none; font-size:26px; }
+.sq-stats { display:flex; flex-wrap:wrap; gap:6px; }
+.sq-stats span { padding:4px 10px; border-radius:999px; background:var(--raised); font-size:12px; font-weight:800; color:var(--muted); }
+.sq-emotes { display:grid; grid-template-columns:repeat(6, 1fr); gap:6px; }
+.sq-emote { display:flex; align-items:center; justify-content:center; gap:3px; min-width:0; min-height:42px; padding:4px 2px; border-radius:999px;
+  border:2px solid var(--line); background:var(--card); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.sq-emote .ico { width:22px; height:22px; margin:0; transition:transform var(--dur) var(--ease-spring); }
+.sq-emote:active .ico { transform:scale(1.5) rotate(-12deg); }
+.sq-emote span { font-size:12px; font-weight:900; color:var(--text); }
+.sq-emote span:empty { display:none; }
+.sq-emote.has { border-color:color-mix(in srgb, var(--em) 45%, var(--line)); }
+.sq-emote.on { border-color:var(--em); background:color-mix(in srgb, var(--em) 22%, var(--card)); box-shadow:0 3px 0 var(--em); }
+.sq-emote.on .ico { animation:emote-idle 2.4s ease-in-out infinite; }
+@keyframes emote-idle { 0%, 70%, 100% { transform:none; } 76% { transform:scale(1.25) rotate(-14deg); } 84% { transform:scale(1.15) rotate(12deg); } 92% { transform:none; } }
+.emote-fx { position:fixed; inset:0; z-index:96; pointer-events:none; overflow:hidden; }
+.emote-fx i { position:absolute; display:block; font-style:normal; opacity:0; }
+.emote-fx .ico { display:block; width:100%; height:100%; margin:0; }
+.emote-fx .fx-big { width:116px; height:116px; z-index:2; filter:drop-shadow(0 0 18px var(--em)) drop-shadow(0 8px 10px rgba(0,0,0,.35)); }
+.emote-fx .fx-bit { width:36px; height:36px; }
+.emote-fx .fx-ring { width:90px; height:90px; border-radius:50%; border:5px solid var(--em); }
+.emote-fx .fx-dot { width:9px; height:13px; border-radius:3px; background:var(--em); }
+.emote-fx .fx-dot:nth-of-type(3n) { background:#fff; }
+.emote-fx .fx-dot:nth-of-type(3n+1) { background:#ffc800; border-radius:50%; height:9px; }
+.emote-fx .fx-flash { inset:0; background:#fff; }
+@media (prefers-reduced-motion: reduce) { .sq-emote.on .ico { animation:none; } }
 
 /* ---------- a folder's weekly schedule ---------- */
 .fd-sched { margin:14px 0 4px; padding:14px; border:2px solid var(--line); border-radius:18px; background:var(--card); }
@@ -2827,7 +2860,7 @@ label.terms-check a { color:inherit; text-decoration:underline; }
 .exl-thumb.none .ico, .ch-opt span .ico { vertical-align:middle; }
 .bb-tabs .ico { margin-right:6px; vertical-align:-.2em; }
 .meal-icon .ico { width:1.1em; height:1.1em; }
-.fin-wins li > span:first-child .ico, .sq-item-main .ico { vertical-align:-.2em; }
+.fin-wins li > span:first-child .ico { vertical-align:-.2em; }
 .bb-tabs .ico { width:18px; height:18px; }
 
 /* Workouts: the sub-tabs under the streak row sit in the page, not stuck to the top like the main ones */
@@ -3033,3 +3066,48 @@ body:has(#app .duo-top):not(:has(dialog[open]:not(#feedback), .exd-screen:not([h
 }
 @media (prefers-reduced-motion:reduce) { #fb-open, #fb-open::after { animation:none; } }
 .fb-note { margin:6px 0 0; font-size:12px; }
+
+/* Support from a friend (public/social.js): their emote as wallpaper, behind everything on the page.
+   body is its own layer so that z-index:-1 sits above its background and below its content. */
+body { isolation:isolate; }
+.support { position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none; animation:support-wash 4.8s ease-in-out both;
+  background:radial-gradient(120% 90% at 50% 50%, color-mix(in srgb, var(--em) 26%, transparent), color-mix(in srgb, var(--em) 8%, transparent)); }
+.support-tiles { position:absolute; top:0; left:-8%; right:-8%; height:180vh; display:grid; grid-template-columns:repeat(6, 1fr); grid-auto-rows:1fr; place-items:center;
+  animation:support-rise 4.8s linear both; }
+.support-tiles i { width:min(11vw, 62px); aspect-ratio:1; opacity:.42; transform:translateY(var(--y)) rotate(var(--r)); }
+.support-tiles i:nth-child(12n+7), .support-tiles i:nth-child(12n+8), .support-tiles i:nth-child(12n+9),
+.support-tiles i:nth-child(12n+10), .support-tiles i:nth-child(12n+11), .support-tiles i:nth-child(12n) { translate:50% 0; }
+.support .ico { display:block; width:100%; height:100%; margin:0; }
+.support p { position:absolute; left:50%; bottom:calc(104px + env(safe-area-inset-bottom)); translate:-50% 0; width:max-content; max-width:calc(100% - 32px); margin:0;
+  color:var(--text); font-size:15px; font-weight:800; text-align:center; opacity:.8; }
+@keyframes support-wash { 0%, 100% { opacity:0; } 8%, 88% { opacity:1; } }
+@keyframes support-rise { from { transform:translateY(100vh); } to { transform:translateY(-180vh); } }
+@media (prefers-reduced-motion: reduce) { .support-tiles { animation:none; } }
+
+/* Friends with something new (public/social.js): a number on the squad button and squad card. */
+.duo-squad, .sq-card { position:relative; }
+body.squad-news .duo-squad::after, body.squad-news .sq-card::after { content:var(--squad-news); position:absolute; top:-7px; right:-7px; min-width:20px; height:20px; padding:0 5px;
+  box-sizing:border-box; border-radius:999px; background:#e5484d; color:#fff; border:2px solid var(--bg); font-size:11px; font-weight:900; line-height:16px; text-align:center; }
+
+/* A friend up close (public/social.js) */
+button.sq-friend { width:100%; color:var(--text); text-align:left; font:inherit; cursor:pointer; }
+button.sq-friend:active { transform:translateY(2px); }
+#friend-dlg { width:min(94vw, 440px); }
+.fr-head { display:flex; align-items:center; gap:12px; }
+.fr-head .avatar { margin:0; width:56px; height:56px; font-size:18px; }
+.fr-head > span:not(.avatar) { flex:1; min-width:0; display:grid; }
+.fr-head h3 { margin:0; overflow-wrap:anywhere; }
+.fr-head small { font-size:13px; color:var(--muted); font-weight:600; }
+.fr-body { margin-top:16px; }
+.fr-stats { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
+.fr-stats div { display:grid; justify-items:center; gap:2px; padding:10px 4px; border-radius:14px; border:2px solid var(--line); text-align:center; }
+.fr-stats strong { font-size:24px; font-weight:900; font-variant-numeric:tabular-nums; }
+.fr-stats span { font-size:12px; color:var(--muted); font-weight:700; }
+.fr-h { margin:18px 0 8px; font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+#friend-dlg .trophy { cursor:default; }
+.fr-recent { list-style:none; margin:0; padding:0; display:grid; gap:10px; }
+.fr-recent li { display:flex; align-items:center; gap:10px; font-size:14px; }
+.fr-recent li > span:nth-child(2) { flex:1; min-width:0; display:grid; }
+.fr-recent small { font-size:12px; color:var(--muted); font-weight:600; }
+.fr-recent .ico { width:22px; height:22px; }
+.fr-remove { display:block; margin:18px auto 0; color:var(--bad-text); }
