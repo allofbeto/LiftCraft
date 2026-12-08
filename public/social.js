@@ -224,11 +224,11 @@ document.addEventListener("click", (e) => {
 /* ---------- the squad zone ---------- */
 
 async function renderSquad() {
-  app.innerHTML = `${topbar("", { back: "#/progress", returns: true })}<header class="page-head"><h1>Your squad</h1></header><span class="skel skel-panel"></span>`.trim();
+  app.innerHTML = `${topbar("", { back: "#/", returns: true })}<header class="page-head"><h1>Your squad</h1></header><span class="skel skel-panel"></span>`.trim();
   try {
     squadData = await api("squad");
   } catch (e) {
-    app.innerHTML = `${topbar("", { back: "#/progress", returns: true })}${emptyHero("The squad couldn't load. Check your connection and try again.", "torch-confused")}`;
+    app.innerHTML = `${topbar("", { back: "#/", returns: true })}${emptyHero("The squad couldn't load. Check your connection and try again.", "torch-confused")}`;
     return;
   }
   if (current?.view !== "squad") return;
@@ -631,7 +631,7 @@ let squadTab = "feed";
 function drawSquad() {
   const s = squadData;
   app.innerHTML = `
-    ${topbar("", { back: "#/progress", returns: true })}
+    ${topbar("", { back: "#/", returns: true })}
     <header class="page-head"><h1>Your squad</h1></header>
     <div class="tabs sq-tabs" role="tablist">${Object.entries(SQUAD_TABS).map(([key, [label]]) =>
       `<button type="button" role="tab" data-sq-tab="${key}" aria-selected="${key === squadTab}" class="${key === squadTab ? "active" : ""}">${label}${key === "friends" && s.friends.length ? ` <span>${s.friends.length}</span>` : ""}</button>`).join("")}</div>

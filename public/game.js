@@ -1,5 +1,5 @@
-// The daily game in the app: the Today card on Home, the Daily Quest screen (#/quests, the flame
-// in the middle of the tab bar), water on Meals, and the celebrations when a level or the day's
+// The daily game in the app: the Today card on Home, the Daily Quest screen (#/quests, from the
+// Today card and the streak at the top of Home), water on Meals, and the celebrations when a level or the day's
 // quests are done. The numbers all come from /api/game (src/game.js), which works them out from
 // what's been logged; nothing here keeps score.
 
@@ -15,7 +15,7 @@ async function loadGame() {
     const prev = game;
     game = next;
     noteQuestOrder(next);
-    $("#tabbar").classList.toggle("quests-due", next.today.done < next.today.quests.length); // the flame glows until they're done
+    $("#tabbar").classList.toggle("quests-due", next.today.done < next.today.quests.length); // puts a dot on Home's streak until they're done
     celebrateGame(prev, next);
   } catch {
     /* the game is extra: the app works without it */

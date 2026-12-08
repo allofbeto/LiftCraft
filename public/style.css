@@ -554,6 +554,13 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 [data-nav="forward"]::view-transition-new(root) { animation-name:vt-in-right; }
 [data-nav="back"]::view-transition-old(root) { animation-name:vt-out-right; }
 [data-nav="back"]::view-transition-new(root) { animation-name:vt-in-left; }
+[data-nav="down"]::view-transition-old(root) { animation:vt-hold 340ms both; mix-blend-mode:normal; }
+[data-nav="down"]::view-transition-new(root) { animation:vt-drop 340ms var(--ease) both; mix-blend-mode:normal; }
+[data-nav="up"]::view-transition-old(root) { animation:vt-lift 300ms var(--ease) both; mix-blend-mode:normal; z-index:1; }
+[data-nav="up"]::view-transition-new(root) { animation:vt-hold 300ms both; mix-blend-mode:normal; }
+@keyframes vt-hold { to { opacity:1; } }
+@keyframes vt-drop { from { transform:translateY(-100%); } }
+@keyframes vt-lift { to { transform:translateY(-100%); } }
 @keyframes vt-fade-out { to { opacity:0; } }
 @keyframes vt-fade-in { from { opacity:0; } }
 @keyframes vt-out-left { to { opacity:0; transform:translateX(-18px); } }
@@ -1296,7 +1303,7 @@ body { font-family:var(--font); }
 .duo-top .brand-bar img { height:34px; }
 .duo-top .brand-bar img + img { height:30px; }
 .duo-streak { display:inline-flex; align-items:center; gap:4px; padding:6px 12px; border:2px solid var(--line); border-radius:999px;
-  font-size:17px; font-weight:800; color:var(--muted); }
+  background:none; font-family:inherit; line-height:normal; font-size:17px; font-weight:800; color:var(--muted); cursor:pointer; }
 .duo-streak.lit { color:var(--torch); border-color:color-mix(in srgb, var(--torch) 40%, var(--line)); }
 .duo-streak:not(.lit) span { filter:grayscale(1); opacity:.6; }
 
@@ -1629,11 +1636,10 @@ body > .card .logo { margin-bottom:22px; }
 
 /* ---------- The daily game (public/game.js) ---------- */
 
-/* Quests: a tab like the others, with a dot until today's quests are done. */
-#tabbar .tab-flame::after { content:""; position:absolute; top:9px; left:calc(50% + 9px); width:9px; height:9px; border-radius:50%;
-  background:var(--torch); box-shadow:0 0 0 2px var(--bg); opacity:0; transform:scale(.4); transition:opacity var(--dur), transform var(--dur) var(--ease-spring); }
-#tabbar.quests-due .tab-flame::after { opacity:1; transform:none; }
-#tabbar.quests-due .tab-flame.active::after { opacity:0; }
+/* Quests: a dot on Home's streak until today's quests are done. */
+.duo-streak { position:relative; }
+body:has(#tabbar.quests-due) .duo-streak::after { content:""; position:absolute; top:-2px; right:-1px; width:9px; height:9px; border-radius:50%;
+  background:var(--torch); box-shadow:0 0 0 2px var(--bg); }
 
 .duo-top-right { display:flex; align-items:center; gap:8px; }
 .duo-avatar { display:grid; place-items:center; width:36px; height:36px; border-radius:50%; border:2px solid var(--line); background:var(--raised); color:var(--text); font-size:13px; font-weight:900; }
@@ -3111,3 +3117,88 @@ button.sq-friend:active { transform:translateY(2px); }
 .fr-recent small { font-size:12px; color:var(--muted); font-weight:600; }
 .fr-recent .ico { width:22px; height:22px; }
 .fr-remove { display:block; margin:18px auto 0; color:var(--bad-text); }
+
+/* Brain Academy */
+.ba-hero { display:flex; align-items:center; gap:14px; margin:0 0 16px; }
+.ba-hero .ba-art { width:92px; flex:none; }
+.ba-hero p { margin:0; padding:12px 14px; border:2px solid var(--line); border-radius:16px; background:var(--raised); }
+.ba-hero p b { display:block; }
+.ba-game { display:block; width:100%; margin:0 0 12px; padding:16px; border:2px solid var(--line); border-radius:20px; background:var(--raised); color:var(--text); font:inherit; text-align:left; cursor:pointer; }
+.ba-head { display:grid; grid-template-columns:1fr auto; align-items:center; gap:12px; }
+.ba-head b, .ba-head small { display:block; }
+.ba-head b { font-size:1.15rem; }
+.ba-game small { color:var(--muted); }
+/* very narrow screens: the four buttons at the top of Home tighten so none are cut off */
+@media (max-width:350px) {
+  .duo-top .brand-bar img { height:26px; }
+  .duo-top .brand-bar img + img { height:22px; }
+  .duo-top-right { gap:4px; }
+  .duo-squad { width:32px; height:32px; }
+  .duo-streak { padding:4px 8px; }
+}
+/* Blaze's Studio */
+.coach-today + .ba-game, .duo-continue + .ba-game { margin-top:12px; }
+
+/* Brain Academy: rooms of two games */
+.ba-room { margin:20px 0 10px; font-size:1.1rem; border-left:5px solid var(--room); padding-left:10px; }
+.ba-pair { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.ba-tile { display:flex; flex-direction:column; align-items:center; gap:6px; padding:16px 8px 14px; border:2px solid color-mix(in srgb, var(--room) 55%, var(--line)); border-radius:20px; background:var(--raised); color:var(--text); font:inherit; text-align:center; cursor:pointer; box-shadow:0 4px 0 color-mix(in srgb, var(--room) 35%, var(--line)); }
+.ba-tile:active { transform:translateY(4px); box-shadow:none; }
+.ba-tile small { color:var(--muted); font-size:.82rem; }
+
+/* the arcade: Brain Academy's games, full screen like the brain break */
+dialog#arcade { inset:0 0 auto; width:100%; max-width:none; height:100dvh; max-height:none; margin:0; overflow-y:auto; border:0; border-radius:0; padding:max(12px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+dialog#arcade[open] { display:flex; flex-direction:column; }
+#arcade > * { width:100%; max-width:440px; margin-inline:auto; }
+#arcade-play { position:relative; display:flex; flex-direction:column; gap:12px; padding-top:8px; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
+#arcade button { touch-action:manipulation; }
+.ac-hud { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:8px; text-align:center; }
+.ac-hud div { padding:8px 4px; border:2px solid var(--line); border-radius:14px; background:var(--raised); }
+.ac-hud b { display:block; font-size:1.3rem; font-variant-numeric:tabular-nums; }
+.ac-hud span { color:var(--muted); font-size:.75rem; }
+.ac-status { margin:0; text-align:center; min-height:1.4em; }
+.ac-note { margin:0; text-align:center; color:var(--muted); font-size:.85rem; }
+.ac-row { display:flex; gap:10px; justify-content:center; }
+.ac-row .ghost { flex:1; min-height:46px; }
+.ac-big { display:grid; place-items:center; min-height:150px; font-size:3rem; font-weight:900; font-variant-numeric:tabular-nums; }
+.ac-choices { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.ac-choices[hidden] { display:none; }
+.ac-choices .ghost { min-height:64px; font-size:1.4rem; font-weight:800; }
+.ac-result { position:absolute; left:50%; top:45%; transform:translate(-50%, -50%); z-index:3; width:min(280px, 90%); display:flex; flex-direction:column; align-items:center; gap:8px; padding:20px; border:2px solid var(--torch); border-radius:20px; background:var(--bg); box-shadow:0 16px 40px rgba(0,0,0,.45); text-align:center; }
+.ac-result b { font-size:1.5rem; }
+.ac-result .primary { width:100%; }
+
+.says-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.says-pad { --pad:var(--torch); aspect-ratio:1; display:grid; place-items:center; border:3px solid var(--pad); border-radius:28px; background:color-mix(in srgb, var(--pad) 16%, var(--raised)); cursor:pointer; transition:transform 90ms, background 90ms, box-shadow 90ms; }
+.says-pad img { width:68%; height:auto; opacity:.55; transition:opacity 90ms; pointer-events:none; }
+.says-pad.ember { --pad:var(--ember); } .says-pad.sizzle { --pad:var(--sizzle); } .says-pad.blaze { --pad:var(--blaze); }
+.says-pad.on { background:var(--pad); box-shadow:0 0 28px var(--pad); transform:scale(1.04); }
+.says-pad.on img { opacity:1; }
+
+.hot-grid { display:grid; grid-template-columns:repeat(var(--n), 1fr); gap:4px; touch-action:manipulation; }
+.hot-grid button { aspect-ratio:1; min-width:0; padding:0; display:grid; place-items:center; border:0; border-radius:8px; background:var(--line); color:var(--text); font:inherit; font-weight:900; font-size:1.1rem; box-shadow:inset 0 -3px 0 rgba(0,0,0,.28); cursor:pointer; }
+.hot-grid button.open { background:var(--raised); box-shadow:none; }
+.hot-grid button.flag { color:var(--torch); }
+.hot-grid button.hot { background:color-mix(in srgb, var(--go) 40%, var(--raised)); }
+.hot-grid button img { width:70%; height:auto; }
+.hot-grid .n1 { color:var(--ember); } .hot-grid .n2 { color:var(--sizzle); } .hot-grid .n3 { color:var(--go); } .hot-grid .n4, .hot-grid .n5, .hot-grid .n6, .hot-grid .n7, .hot-grid .n8 { color:var(--blaze); }
+
+.merge-board { --gap:8px; position:relative; display:grid; grid-template-columns:repeat(4, 1fr); gap:var(--gap); padding:var(--gap); border-radius:18px; background:var(--line); touch-action:none; }
+.merge-board > i { aspect-ratio:1; border-radius:12px; background:var(--bg); opacity:.6; }
+.merge-tiles { position:absolute; inset:var(--gap); container-type:inline-size; }
+.merge-tile { position:absolute; width:calc((100% - 3 * var(--gap)) / 4); aspect-ratio:1; left:0; top:0; transform:translate(calc(var(--c) * (100% + var(--gap))), calc(var(--r) * (100% + var(--gap)))); transition:transform 110ms ease-out; }
+.merge-tile b { display:grid; place-items:center; width:100%; height:100%; border-radius:12px; background:var(--heat); color:#2a1500; font-size:clamp(18px, 8cqi, 36px); font-weight:900; }
+.merge-tile.fresh b { animation:ac-pop 180ms ease-out 90ms backwards; }
+.merge-tile.merged { z-index:1; }
+.merge-tile.merged b { animation:ac-bump 200ms ease-out 80ms; }
+.merge-tile.h1 { --heat:#ffe9a8; } .merge-tile.h2 { --heat:#ffd95e; } .merge-tile.h3 { --heat:#ffc02e; } .merge-tile.h4 { --heat:#ff9600; }
+.merge-tile.h5 { --heat:#ff7a1f; } .merge-tile.h6 { --heat:#ff4b4b; } .merge-tile.h7 { --heat:#ff6fae; } .merge-tile.h8 { --heat:#ce82ff; }
+.merge-tile.h9 { --heat:#8f9bff; } .merge-tile.h10 { --heat:#5cc8ff; } .merge-tile.h11 { --heat:#e9fbff; }
+@keyframes ac-pop { from { transform:scale(.3); opacity:0; } }
+@keyframes ac-bump { 50% { transform:scale(1.14); } }
+
+.react-pad { min-height:300px; padding:20px; border:0; border-radius:28px; font:inherit; font-size:1.6rem; font-weight:900; color:#fff; background:var(--ember); cursor:pointer; }
+.react-pad.wait { background:var(--go); }
+.react-pad.go { background:var(--sizzle); }
+.react-pad.soon { background:var(--torch); }
+@media (prefers-reduced-motion: reduce) { .merge-tile { transition:none; } .merge-tile b { animation:none !important; } }

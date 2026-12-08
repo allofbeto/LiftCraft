@@ -40,6 +40,7 @@ const EMOTES = ["fire", "muscle", "party", "trophy", "bolt", "star"]; // all che
 const CHEER_EVERY_MS = 5000;
 const INBOX_MS = 3 * 864e5; // how far back unseen reactions are still worth showing
 const FEED_DAYS = 21;
+const FEED_ITEMS = 50; // the most the squad feed ever shows
 const AVATAR_MAX = 200_000; // bytes, after the app shrinks it
 
 const shortName = (u) => `${u.first_name}${u.last_name ? ` ${u.last_name[0]}.` : ""}`;
@@ -103,7 +104,7 @@ async function squadFeed(env, user, ids) {
       data: { day: d.day, sets: d.sets, exercises: d.exercises, minutes: Math.round(d.sec / 60) }, at: d.at });
   }
   items.sort((a, b) => b.at - a.at);
-  const top = items.filter((i) => i.who).slice(0, 60);
+  const top = items.filter((i) => i.who).slice(0, FEED_ITEMS);
   if (top.length) {
     const keys = top.map((i) => i.key);
     const { results } = await env.DB.prepare(

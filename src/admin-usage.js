@@ -11,10 +11,12 @@
 
 import { costUsd, FEATURES } from "./usage.js";
 
-// A puzzle's size is a sudoku's side (4, 6, 9) or a memory board's card count (12, 16).
-export const gameOf = (size) => (size <= 9 ? "sudoku" : "memory");
+// A puzzle's size is a sudoku's side (4, 6, 9), a memory board's card count (12, 16), or a Brain
+// Academy game's code (101 up).
+const ACADEMY = { 101: ["says", "Spark Says"], 102: ["mines", "Hot Spots"], 103: ["merge", "Heat Merge"], 104: ["math", "Mental Math"], 105: ["stroop", "Stroop Test"], 106: ["reaction", "Reaction Test"] };
+export const gameOf = (size) => ACADEMY[size]?.[0] || (size <= 9 ? "sudoku" : "memory");
 export const GAME_LABELS = { 4: "Sudoku 4×4", 6: "Sudoku 6×6", 9: "Sudoku 9×9", 12: "Memory, 12 cards", 16: "Memory, 16 cards" };
-export const gameLabel = (size) => GAME_LABELS[size] || (gameOf(size) === "sudoku" ? `Sudoku ${size}×${size}` : `Memory, ${size} cards`);
+export const gameLabel = (size) => GAME_LABELS[size] || ACADEMY[size]?.[1] || (gameOf(size) === "sudoku" ? `Sudoku ${size}×${size}` : `Memory, ${size} cards`);
 
 export const AI_SUMS = `SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
   SUM(cache_write_tokens) AS cache_write_tokens, SUM(cache_read_tokens) AS cache_read_tokens, COUNT(*) AS calls`;

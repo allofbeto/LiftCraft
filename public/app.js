@@ -175,15 +175,15 @@ function signedOut() {
 
 // Bottom tab bar: Home / Workouts / Meals / Progress / Profile. Tapping the open tab again goes to its top.
 // The flame in the middle opens the day's quests; Profile is the avatar at the top of Home.
-const TAB_HASH = { home: "#/", workouts: "#/workouts", quests: "#/quests", meals: "#/meals", progress: "#/progress" };
+const TAB_HASH = { home: "#/", workouts: "#/workouts", studio: "#/studio", meals: "#/meals", brain: "#/brain" };
 $("#tabbar").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-tab]");
   if (btn) location.hash = TAB_HASH[btn.dataset.tab];
 });
 
 function setActiveTab(view) {
-  const map = { workouts: "workouts", folder: "workouts", exercise: "workouts", quests: "quests", meals: "meals", progress: "progress", plan: "progress", squad: "progress",
-    summary: location.hash.split("/")[2] === localKey(new Date()) ? "home" : "progress" }; // today's opens from Home
+  const map = { workouts: "workouts", folder: "workouts", exercise: "workouts", studio: "studio", coach: "studio", meals: "meals", brain: "brain",
+    }; // progress, plan, squad and summaries are reached from Home // today's opens from Home
   const active = map[view] || "home";
   for (const b of document.querySelectorAll("#tabbar [data-tab]")) {
     const on = b.dataset.tab === active;
@@ -280,6 +280,7 @@ const FOLDER_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none"
 const DUMBBELL_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>`;
 const EDIT_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg>`;
 const ARCHIVE_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></svg>`;
+const TROPHY_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3"/><path d="M7 5H4v2a3 3 0 0 0 3 3"/></svg>`;
 const SQUAD_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7"/><path d="M18 14a6.5 6.5 0 0 1 3.5 6"/></svg>`;
 const TRASH_ICON = `<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l1 12.5h9l1-12.5"/><path d="M10 11v5M14 11v5"/></svg>`;
 const FOOD_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 2v20"/><path d="M4 2v6a3 3 0 0 0 6 0V2"/><path d="M18 22V2c-2.5 1-4 3.5-4 7v4h4"/></svg>`;
@@ -552,8 +553,9 @@ function renderHome() {
     <header class="duo-top">
       <span class="brand-bar"><img class="on-light" src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep"><img class="on-dark" src="/brand/logo-on-dark.webp" width="960" height="287" alt="TorchRep"></span>
       <span class="duo-top-right">
-        <span class="duo-streak" id="duo-streak" aria-label="Day streak"><span aria-hidden="true">${ico("fire")}</span><b>\u2013</b></span>
-        <button class="duo-squad" data-go="#/squad" aria-label="Your squad${squadNewsCount ? `, ${squadNewsCount} new` : ""}">${SQUAD_ICON}</button>
+        <button class="duo-streak" id="duo-streak" data-go="#/quests" data-drop aria-label="Day streak"><span aria-hidden="true">${ico("fire")}</span><b>\u2013</b></button>
+        <button class="duo-squad" data-go="#/squad" data-drop aria-label="Your squad${squadNewsCount ? `, ${squadNewsCount} new` : ""}">${SQUAD_ICON}</button>
+        <button class="duo-squad" data-go="#/progress" data-drop aria-label="Progress and trophies">${TROPHY_ICON}</button>
         <button class="duo-avatar" data-go="#/profile" aria-label="Profile">${avatarHtml({ id: user.id, firstName: user.firstName, lastName: user.lastName, avatarAt: user.avatarAt })}</button>
       </span>
     </header>
@@ -1842,15 +1844,24 @@ function animateIn(el) {
 
 /* ---------- routing ---------- */
 
-const TAB_ORDER = { home: 0, workouts: 1, meals: 2, progress: 3, profile: 4 };
+const TAB_ORDER = { home: 0, workouts: 1, studio: 2, meals: 3, brain: 4, profile: 5 };
+
+// The streak, squad and trophy buttons at the top of Home drop their page down from the top, and
+// going Home from one lifts it back up. (Profile slides in from the right like any page.)
+let dropNext = false;
+document.addEventListener("click", (e) => { if (e.target.closest("[data-drop]")) dropNext = true; }, true);
 
 // Which way a move between screens should slide: deeper or rightward goes forward.
 function navDirection(from, to) {
   if (!from) return "fade";
+  if (to.dropped) return "down";
+  if (from.dropped && (to.view || "") === "") return "up";
   const place = ({ view, id, stats, recipes, recipe, section }) => {
-    if (view === "progress") return [TAB_ORDER.progress, PROGRESS_SECTIONS.indexOf(section)];
+    if (view === "progress") return [TAB_ORDER.home, 1 + PROGRESS_SECTIONS.indexOf(section)];
+    if (view === "brain") return [TAB_ORDER.brain, 0];
+    if (view === "studio" || view === "coach") return [TAB_ORDER.studio, view === "coach" ? 1 : 0];
     if (view === "meals" || view === "profile") return [TAB_ORDER[view], recipe ? 3 : recipes ? 2 : stats ? 1 : 0];
-    if (view === "plan") return [TAB_ORDER.progress, 10 + (id || 0)];
+    if (view === "plan") return [TAB_ORDER.home, 10 + (id || 0)];
     if (view === "workouts") return [TAB_ORDER.workouts, 0];
     if (view === "exercise") return [TAB_ORDER.workouts, stats ? 101 : 100];
     if (view === "folder") {
@@ -1887,6 +1898,8 @@ function renderView({ view, id }) {
   }
   if (view === "workouts") return renderWorkouts();
   if (view === "progress") return renderProgress();
+  if (view === "brain") return renderBrain();
+  if (view === "studio") return renderStudio();
   if (view === "profile") return renderProfile();
   if (view === "squad") return renderSquad();
   return renderHome();
@@ -1912,6 +1925,8 @@ function route() {
   const recipes = view === "meals" && rawId === "recipes";
   current = { view, id, stats: rawId === "stats" || sub === "stats", recipes, recipe: recipes ? sub || null : null, section: view === "progress" && ["workouts", "body", "nutrition"].includes(rawId) ? rawId : "trophies" };
   keepExercise = from?.view === "exercise" && view === "exercise" && from.id === id;
+  current.dropped = dropNext;
+  dropNext = false;
   const to = current;
   setActiveTab(view);
   $("#tabbar").hidden = view === "plan" || (view === "coach" && !["plan", "diy"].includes(rawId)); // the planner and the chat have the whole screen
@@ -3050,7 +3065,7 @@ function sudokuLoad() {
 // top, with a "rest's up" call when it's time to lift. Opened from the rest screen ({ rest: true }),
 // a short rest also gets the quick 4×4.
 let sudokuCombo = 0; // right answers in a row, for the combo pop
-function openSudoku({ rest = false } = {}) {
+function openSudoku({ rest = false, game } = {}) {
   if (rest && session?.rest && restLeft() <= 150 && S_N !== 4) setSudokuSize(4);
   sudokuCombo = 0;
   sudoku = sudokuLoad();
@@ -3069,7 +3084,7 @@ function openSudoku({ rest = false } = {}) {
   const pref = coachProfile?.brainGame;
   let last = "sudoku";
   try { last = localStorage.getItem(BB_GAME_KEY) || "sudoku"; } catch { /* storage blocked */ }
-  showBrainGame(pref === "sudoku" || pref === "memory" ? pref : last, { rest: !!session?.rest });
+  showBrainGame(game || (pref === "sudoku" || pref === "memory" ? pref : last), { rest: !!session?.rest });
   drawRestPill?.();
 }
 
@@ -3375,6 +3390,7 @@ $("#sudoku").addEventListener("close", () => {
   sudokuOpenedAt = 0;
   clearInterval(sudokuTick);
   memClose();
+  if (current?.view === "brain") renderBrain(); // fresh numbers after a game
   $("#sudoku").classList.remove("rest-up-flash");
   // Back from a brain break mid-workout: the rest screen, with the clock where it is.
   const lift = sudokuLift; // "Back to it": straight to the set, no rest screen in between

@@ -265,8 +265,9 @@ export async function handleGame(request, env, user, url, { resource, sub, metho
   if (resource === "puzzles" && method === "POST") {
     const size = Number(body.size);
     const seconds = Math.round(Number(body.seconds));
-    // size: a sudoku's side (4, 6, 9), or a memory board's card count (12, 16).
-    if (!validDay(body.day) || ![4, 6, 9, 12, 16].includes(size) || !(seconds > 0 && seconds < 86400)) return json({ error: "Invalid puzzle." }, 400);
+    // size: a sudoku's side (4, 6, 9), a memory board's card count (12, 16), or a Brain Academy game's
+    // code (101 to 106, named in admin-usage.js).
+    if (!validDay(body.day) || ![4, 6, 9, 12, 16, 101, 102, 103, 104, 105, 106].includes(size) || !(seconds > 0 && seconds < 86400)) return json({ error: "Invalid puzzle." }, 400);
     await env.DB.prepare("INSERT INTO puzzle_solves (user_id, day, size, seconds, mistakes, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .bind(user.id, body.day, size, seconds, Math.max(0, Math.round(Number(body.mistakes) || 0)), Date.now()).run();
     return json({ ok: true }, 201);
