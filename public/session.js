@@ -191,10 +191,28 @@ function sessionAfterSet(exerciseId) {
     item.state = "done";
     const next = sessNext();
     if (next) startRest(betweenRest(item), { kind: "next", id: next.id, from: item.id });
-    else finishSession();
+    else return void showWrapUp(item); // the last one: a chance to add to the workout before the summary
   }
   saveSession();
   redrawSessBar();
+}
+
+// The last exercise is done: one more set, another exercise, or the summary.
+function showWrapUp(item) {
+  saveSession();
+  redrawSessBar();
+  const dlg = restDialog();
+  dlg.innerHTML = `
+    <div class="rest-card">
+      <div class="rest-head">${idleSprite("blaze", { small: true, cls: "rest-art" })}</div>
+      <p class="rest-k">That's the last one</p>
+      <h2>Finish strong?</h2>
+      <p class="rest-sub">Add a little more, or wrap up and see your summary.</p>
+      ${oneMoreHtml(item)}
+      ${session.challenge ? "" : `<button type="button" class="sess-btn ghost" data-sess="list">+ Add an exercise</button>`}
+      <div class="rest-actions"><button type="button" class="sess-btn primary big" data-sess="finish">Finish workout</button></div>
+    </div>`;
+  openSessDialog(dlg);
 }
 
 // The rest they last set (with −15s / +30s, or the picker) is the rest from then on: between sets
@@ -266,7 +284,8 @@ function sessTick() {
       session.rest.up = true; // rest's up: buzz once and show the go button
       // The scheduled rest is over, but they haven't said they're back: rest keeps counting until they do.
       try { navigator.vibrate?.([180, 90, 180]); } catch { /* no vibration */ }
-      if ($("#rest-dlg")?.open) drawRest();
+      if ($("#arcade")?.open) { $("#arcade").close(); showRest({ focus: false }); } // the game stops where it is; its progress is saved on close
+      else if ($("#rest-dlg")?.open) drawRest();
       else if (!$("#sudoku")?.open && !$("#hold-dlg")?.open) showRest({ focus: false }); // wherever they are; not over a brain game (its own bar speaks up) or a hold being timed
     }
     const ring = $("#rest-dlg .rest-ring");
@@ -278,6 +297,7 @@ function sessTick() {
     if (bar) bar.textContent = session.rest.up ? "Rest's up!" : `Resting ${fmtRest(left)}`;
     drawRestPill();
     sudokuRestTick?.();
+    arcadeRestTick();
   }, 250);
 }
 
@@ -404,6 +424,33 @@ function redrawSessBar() {
 // On to an exercise to do it: "Start set", "Skip rest", "Next exercise", "One more set", picking one
 // from the list. All of them mean they're exercising now. (Looking around without that — "Hide",
 // "Return to…", the other tabs — leaves the rest running.)
+// Choosing another exercise while a rest is still counting down doesn't end the rest: it becomes
+// the rest before that exercise, and "Move to it" (or the end of the countdown) is what starts it.
+// Returns false when there's no running rest, and the caller goes straight to the exercise.
+function retargetRest(id) {
+  const r = session?.rest;
+  if (!r || r.up) return false;
+  if (!(r.kind === "set" && r.id === id)) {
+    session.rest = { ...r, kind: "next", id };
+    delete session.rest.setNo;
+    delete session.rest.from;
+  }
+  session.at = id;
+  saveSession();
+  redrawSessBar();
+  return true;
+}
+
+// To an exercise's page while the rest keeps counting (in the pill), when one is still running:
+// "Move to", Skip and Later change where they're headed, not whether they're resting. Otherwise
+// it's goToItem.
+function moveTo(id) {
+  if (!retargetRest(id)) return goToItem(id);
+  closeRest(false);
+  if (location.hash !== `#/exercise/${id}`) location.hash = `#/exercise/${id}`;
+  else redrawSessBar();
+}
+
 function goToItem(id) {
   session.at = id;
   markWorking();
@@ -482,7 +529,7 @@ function sessionNewExerciseOpened(id) { // the added exercise is on screen: the 
   if (!sessAdding || !session) return;
   session.at = id;
   sessAddedGo = true;
-  markWorking(); // picked to do now, so any rest is over
+  if (!retargetRest(id)) markWorking(); // picked to do now, so a rest that's up is over; one still counting carries on
   closeRest(false);
 }
 function sessionPickExisting(x) { // an exercise they already have, picked in the sheet
@@ -501,13 +548,14 @@ function showSessList() {
   const more = sessMoreFromFolder();
   const folder = folders.find((f) => f.id === session.folderId);
   const mark = { done: "✓", later: ico("pause"), skipped: "–", todo: "" };
+  const wrapped = !session.rest && !sessNext(); // opened from the "last one" screen: Back goes there
   dlg.innerHTML = `
     <div class="rest-card list">
-      <button type="button" class="rest-hide" data-sess="${session.rest ? "back-rest" : "hide"}" aria-label="Close">${session.rest ? "Back" : "Close"}</button>
+      <button type="button" class="rest-hide" data-sess="${session.rest ? "back-rest" : wrapped ? "wrapup" : "hide"}" aria-label="Close">${session.rest || wrapped ? "Back" : "Close"}</button>
       <p class="rest-k">${esc(session.title)}</p>
       <h2>Your workout</h2>
       <div class="sess-list">${sessShown().map((i, n) => `
-        <button type="button" class="sess-row ${i.state}${i.id === session.at ? " cur" : ""}" data-sess="go" data-id="${i.id}">
+        <button type="button" class="sess-row ${i.state}${i.id === session.at ? " cur" : ""}" data-sess="pick" data-id="${i.id}">
           <span class="sess-n">${mark[i.state] || n + 1}</span>
           <span class="sess-row-main"><b>${esc(i.name)}</b><small>${i.state === "later" ? "Later" : i.state === "skipped" ? "Skipped" : i.kind === "cardio" ? "Cardio" : `${i.sets} sets${sessAmount(i) ? ` × ${sessAmount(i)}` : ""}`}</small></span>
         </button>`).join("")}</div>
@@ -878,10 +926,18 @@ document.addEventListener("click", async (ev) => {
   if (act === "share") return closeRest(false), (location.hash = "#/share");
   if (act === "home") return closeRest(false), (location.hash = "#/");
   if (!session) return closeRest(false);
-  if (act === "go") {
+  if (act === "pick") {
+    // From the workout list.
+    const item = sessItem(id);
+    if (item && item.state !== "done") item.state = "todo";
+    if (retargetRest(id)) drawRest();
+    else goToItem(id);
+  } else if (act === "go") {
     const item = sessItem(id);
     if (item && item.state !== "done") item.state = "todo"; // brought back from later or skipped
-    goToItem(id);
+    // "Skip rest" is the one that ends it; "Move to" (the rest before the next exercise) doesn't.
+    if (session.rest?.kind === "next" && session.rest.id === id) moveTo(id);
+    else goToItem(id);
     // "Start set" on a hold: straight into the get-ready countdown, not the exercise page.
     if (btn.dataset.starts && item && sessIsHold(item)) openHoldDialog({ exerciseId: id, name: item.name, go: true });
   } else if (act === "puzzle") {
@@ -897,7 +953,8 @@ document.addEventListener("click", async (ev) => {
     const x = exercises.find((y) => y.id === id);
     if (!x) return;
     sessionAdopt(x);
-    goToItem(id);
+    if (retargetRest(id)) drawRest();
+    else goToItem(id);
   } else if (act === "add-new") {
     sessionAddNew();
   } else if (act === "hide") {
@@ -910,7 +967,18 @@ document.addEventListener("click", async (ev) => {
     if (!item) return;
     item.sets += 1;
     item.state = "todo";
-    goToItem(id);
+    const r = session.rest;
+    if (r && !r.up) {
+      // Still resting: the rest carries on, now as the rest before this extra set. (Going to the
+      // set the usual way would end it, and the brain break and rest pill would lose the countdown.)
+      session.rest = { ...r, kind: "set", id, setNo: item.sets };
+      delete session.rest.from;
+      session.at = id;
+      saveSession();
+      closeRest(false);
+      if (location.hash !== `#/exercise/${id}`) location.hash = `#/exercise/${id}`;
+      else redrawSessBar();
+    } else goToItem(id);
     toast(item.kind === "cardio" ? `One more round of ${item.name}. Spark's in!` : `One more set of ${item.name}. Torch is fired up!`);
   } else if (act === "more" || act === "less") {
     bumpRest(act === "more" ? 30 : -15);
@@ -932,7 +1000,7 @@ document.addEventListener("click", async (ev) => {
       saveSession();
       drawRest();
       redrawSessBar();
-    } else if (next) goToItem(next.id);
+    } else if (next) moveTo(next.id);
     else saveSession(), redrawSessBar();
   } else if (act === "drop") {
     sessItem(id).state = "skipped";
@@ -947,7 +1015,14 @@ document.addEventListener("click", async (ev) => {
     const item = sessItem(id);
     item.state = sessSetsToday(id) ? "done" : "skipped";
     const next = sessNext();
-    next ? goToItem(next.id) : finishSession();
+    if (next) moveTo(next.id);
+    else if (item.state === "done") showWrapUp(item);
+    else finishSession();
+  } else if (act === "wrapup") {
+    const last = session.items.findLast((i) => i.state === "done");
+    last ? showWrapUp(last) : closeRest(false);
+  } else if (act === "finish") {
+    finishSession();
   } else if (act === "list") {
     showSessList();
   } else if (act === "end") {

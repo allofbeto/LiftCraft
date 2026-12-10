@@ -133,6 +133,12 @@
       <h3 id="arcade-title"></h3>
       <button type="button" id="arcade-close" class="icon-btn" aria-label="Close">✕</button>
     </div>
+    <div class="bb-tabs" role="tablist" aria-label="Game">
+      <button type="button" role="tab" data-bb="sudoku" aria-selected="false"><img class="ico" src="/icons/sudoku.webp" width="128" height="128" alt="">Sudoku</button>
+      <button type="button" role="tab" data-bb="memory" aria-selected="false"><img class="ico" src="/icons/cards.webp" width="128" height="128" alt="">Memory</button>
+      <button type="button" role="tab" data-bb="merge" aria-selected="false"><img class="ico" src="/icons/bolt.webp" width="128" height="128" alt="">Merge</button>
+      <button type="button" role="tab" data-bb="scramble" aria-selected="false"><img class="ico" src="/icons/pencil.webp" width="128" height="128" alt="">Words</button>
+    </div>
     <div id="arcade-play"></div>
   </dialog>
   <dialog id="sudoku">
@@ -143,6 +149,8 @@
     <div class="bb-tabs" role="tablist" aria-label="Game">
       <button type="button" role="tab" data-bb="sudoku" aria-selected="true" class="active"><img class="ico" src="/icons/sudoku.webp" width="128" height="128" alt="">Sudoku</button>
       <button type="button" role="tab" data-bb="memory" aria-selected="false"><img class="ico" src="/icons/cards.webp" width="128" height="128" alt="">Memory</button>
+      <button type="button" role="tab" data-bb="merge" aria-selected="false"><img class="ico" src="/icons/bolt.webp" width="128" height="128" alt="">Merge</button>
+      <button type="button" role="tab" data-bb="scramble" aria-selected="false"><img class="ico" src="/icons/pencil.webp" width="128" height="128" alt="">Words</button>
     </div>
     <div class="sudoku-play">
       <div id="sudoku-timer" class="sudoku-timer" role="timer" aria-label="This brain break">0:00</div>
@@ -152,6 +160,7 @@
         <div><strong id="sudoku-solved">0</strong><span>Solved</span></div>
         <div><strong id="sudoku-best">0</strong><span>Top score</span></div>
       </div>
+      <div id="sudoku-flames"></div>
       <p id="sudoku-status" class="sudoku-status muted"></p>
       <div id="sudoku-grid" class="sudoku-grid"></div>
       <div id="sudoku-pad" class="sudoku-pad" aria-label="Numbers"></div>
@@ -292,6 +301,7 @@
   <script src="/app.js"></script>
   <script src="/feedback.js"></script>
   <script src="/memory.js"></script>
+  <script src="/scramble-words.js"></script>
   <script src="/academy.js"></script>
 </body>
 </html>

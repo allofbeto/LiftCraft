@@ -251,3 +251,8 @@ if (window.visualViewport) {
     document.documentElement.style.setProperty("--kb", `${Math.round(covered)}px`);
   });
 }
+
+// The brain games' lives: three of Ember's flames, one going out with each mistake.
+const FLAMES = 3;
+const flamesHtml = (left) => `<span class="flames" role="img" aria-label="${left} of ${FLAMES} flames left">${Array.from({ length: FLAMES }, (_, i) =>
+  `<svg class="${i < left ? "on" : ""}" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 37c-7.2 0-12.5-4.8-12.5-11.7 0-5.8 3.6-9.6 6.3-12.5.7 2.9 2.3 4.8 4.3 5.8C18.7 12.4 21 7 25.8 3.4c-.3 5.4 1.7 8.6 4.3 11.8 1.8 2.3 3.3 5.2 3.3 8.7C33.4 31.6 27.9 37 20 37z"/></svg>`).join("")}</span>`;

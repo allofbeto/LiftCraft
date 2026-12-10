@@ -44,7 +44,7 @@ function memDeal(size) {
 function memNew(size = mem?.size || Number(localStorage.getItem(MEM_SIZE_KEY)) || 12) {
   if (!MEM_SIZES[size]) size = 12;
   clearInterval(mem?.timer);
-  mem = { size, cards: memDeal(size), open: [], moves: 0, misses: 0, combo: 0, best: 0, score: 0, startedAt: 0, timer: null, locked: false, done: false };
+  mem = { size, cards: memDeal(size), open: [], moves: 0, misses: 0, combo: 0, best: 0, score: 0, startedAt: 0, timer: null, locked: false, done: false, flames: FLAMES, seen: new Set() };
   for (const c of mem.cards) new Image().src = `/memory/${c.face}.webp`; // faces ready before the first flip
   memDraw();
 }
@@ -74,8 +74,9 @@ function memDraw() {
       <div><b id="mem-time">${memClock(memSecs())}</b><span>Time</span></div>
       <div><b id="mem-best">${(memStats.best[mem.size] || 0).toLocaleString("en-US")}</b><span>Best</span></div>
     </div>
+    <div id="mem-flames">${flamesHtml(mem.flames)}</div>
     <div class="mem-combo${mem.combo >= 2 ? " on" : ""}" id="mem-combo" aria-live="polite">${mem.combo >= 2 ? `${ico("fire")} ×${mem.combo} combo` : "Match pairs in a row for a combo!"}</div>
-    <div class="mem-grid c${cols}${mem.done ? " cleared" : ""}" id="mem-grid" style="--cols:${cols}">
+    <div class="mem-grid c${cols}${mem.done && !mem.out ? " cleared" : ""}" id="mem-grid" style="--cols:${cols}">
       ${mem.cards.map((c, i) => `
         <button type="button" class="mcard ${c.who}${c.up || c.matched ? " up" : ""}${c.matched ? " matched" : ""}" data-mem="${i}" style="--i:${i}"
           aria-label="${c.up || c.matched ? `${MEM_NAMES[c.who]}${c.matched ? ", matched" : ""}` : `Card ${i + 1}, face down`}" ${c.matched || mem.done ? "disabled" : ""}>
@@ -85,7 +86,7 @@ function memDraw() {
           </span>
         </button>`).join("")}
     </div>
-    <p class="mem-status muted" id="mem-status">${mem.done ? "" : mem.moves ? `${mem.cards.filter((c) => c.matched).length / 2} of ${mem.size / 2} pairs` : "Flip two cards. Find the pairs!"}</p>
+    <p class="mem-status muted" id="mem-status">${mem.done ? "" : mem.moves ? `${mem.cards.filter((c) => c.matched).length / 2} of ${mem.size / 2} pairs` : "Miss a pair you've already seen and a flame goes out."}</p>
     <div class="mem-controls">
       <div class="tabs mem-size" role="radiogroup" aria-label="Board size">${Object.entries(MEM_SIZES).map(([n, s]) =>
         `<button type="button" role="radio" data-mem-size="${n}" aria-checked="${Number(n) === mem.size}" class="${Number(n) === mem.size ? "active" : ""}">${s.label} · ${n}</button>`).join("")}</div>
@@ -121,6 +122,9 @@ function memFlip(i) {
   mem.moves++;
   $("#mem-moves").textContent = mem.moves;
   const [a, b] = mem.open.map((k) => mem.cards[k]);
+  // Forgot: the first card's partner had been shown before, and they turned over something else.
+  const forgot = a.face !== b.face && mem.cards.some((x, k) => x !== a && x.face === a.face && mem.seen.has(k));
+  mem.open.forEach((k) => mem.seen.add(k));
   const els = mem.open.map((k) => $(`.mcard[data-mem="${k}"]`));
   mem.open = [];
   if (a.face === b.face) {
@@ -145,12 +149,20 @@ function memFlip(i) {
     mem.misses++;
     mem.combo = 0;
     mem.locked = true;
+    if (forgot) {
+      mem.flames--;
+      $("#mem-flames").innerHTML = flamesHtml(mem.flames);
+      try { navigator.vibrate?.([60, 40, 60]); } catch { /* no vibration */ }
+    }
+    const board = mem;
     setTimeout(() => els.forEach((e) => replay(e, "miss")), 420);
     setTimeout(() => {
       a.up = b.up = false;
       els.forEach((e) => { e.classList.remove("up", "miss"); e.setAttribute("aria-label", "Face down"); });
+      if (mem !== board) return; // a new board since
       mem.locked = false;
       memHud();
+      if (!mem.flames) memOut();
     }, 1050);
   }
 }
@@ -211,9 +223,25 @@ function memWin() {
   }
 }
 
+// No flames left: the board is over and doesn't count.
+function memOut() {
+  mem.done = mem.out = true;
+  mem.doneAt = Date.now();
+  clearInterval(mem.timer);
+  memDraw();
+}
+
 function memWinBadge() {
   const grid = $("#mem-grid");
   if (!grid || grid.querySelector(".mem-win")) return;
+  if (mem.out) {
+    return grid.insertAdjacentHTML("beforeend", `
+      <div class="mem-win" role="status">
+        <b>Out of flames!</b>
+        <small>${mem.cards.filter((c) => c.matched).length / 2} of ${mem.size / 2} pairs found</small>
+        <button type="button" class="primary" data-mem-new>Try again</button>
+      </div>`);
+  }
   const s = memSecs();
   grid.insertAdjacentHTML("beforeend", `
     <div class="mem-win" role="status">

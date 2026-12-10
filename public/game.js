@@ -316,6 +316,7 @@ function drawQuests() {
         <h1>Daily Quest</h1>
         <p>${all ? "All done. See you tomorrow!" : "Finish all 3 for a <b>+50 XP</b> bonus"}</p>
         <div class="quest-list">${t.quests.map(questRow).join("")}</div>
+        ${t.canSwap ? `<button type="button" class="quest-swap" data-game="swap-quest">Injured or can't train? Swap the workout</button>` : ""}
       </div>
     </section>
     <section class="quest-stats">
@@ -376,6 +377,10 @@ function xpWeekHtml(week) {
 let waterDay = null;
 let water = { glasses: 0, goal: 8 };
 
+// A glass is 8 US fluid ounces.
+const GLASS_FLOZ = 8, GLASS_ML = 236.588;
+const glassMl = (n) => Math.round(n * GLASS_ML).toLocaleString("en-US");
+
 async function drawWater(day) {
   const box = $("#water-row");
   if (!box) return;
@@ -396,17 +401,35 @@ async function drawWater(day) {
 function waterHtml(w, loading = false) {
   const cups = Math.max(w.goal, w.glasses);
   return `<div class="water-head"><img src="/squad/sizzle-delighted.webp" width="26" height="26" alt=""><b>Water</b>
-      <span>${loading ? "" : `${w.glasses} of ${w.goal} glasses`}</span></div>
+      <span>${loading ? "" : `${w.glasses} of ${w.goal} glasses<small>${w.glasses * GLASS_FLOZ} of ${w.goal * GLASS_FLOZ} fl oz · ${glassMl(w.glasses)} of ${glassMl(w.goal)} ml</small>`}</span></div>
     <div class="water-cups" role="group" aria-label="Glasses of water">
       ${Array.from({ length: cups }, (_, i) => `<button type="button" class="cup${i < w.glasses ? " full" : ""}" data-game="water-set" data-n="${i + 1}" aria-label="${i + 1} glass${i ? "es" : ""}" aria-pressed="${i < w.glasses}"><i></i></button>`).join("")}
       <button type="button" class="cup add" data-game="water-add" aria-label="Add a glass">+</button>
     </div>`;
 }
 
-async function setWater(day, glasses) {
+// A quiet nod for a drink: the new glass pours in, the amount drifts up and the phone taps once.
+function sip(added, from) {
+  try { navigator.vibrate?.(12); } catch { /* no vibration */ }
+  if (!motionOK()) return;
+  const cups = [...document.querySelectorAll("#water-row .cup.full")].slice(-added);
+  cups.forEach((c, i) => { c.style.animationDelay = `${i * 60}ms`; c.classList.add("pour"); });
+  const r = cups.at(-1)?.getBoundingClientRect() || from;
+  if (!r) return;
+  const el = document.createElement("span");
+  el.className = "sip";
+  el.setAttribute("aria-hidden", "true");
+  el.textContent = `+${added * GLASS_FLOZ} fl oz`;
+  el.style.cssText = `left:${r.left + r.width / 2}px;top:${r.top}px`;
+  document.body.append(el);
+  setTimeout(() => el.remove(), 900);
+}
+
+async function setWater(day, glasses, from) {
   const prev = water.glasses;
   water = { ...water, glasses: Math.max(0, Math.min(40, glasses)) };
   if ($("#water-row") && waterDay === day) $("#water-row").innerHTML = waterHtml(water);
+  if (water.glasses > prev) sip(water.glasses - prev, from);
   try {
     water = await api("water", { method: "PUT", body: { day, glasses: water.glasses } });
     if (prev < water.goal && water.glasses >= water.goal && day === localKey(new Date())) squadSmall({ moment: "sizzle/water", essential: true });
@@ -425,6 +448,17 @@ document.addEventListener("click", async (ev) => {
     // Tapping the last full glass empties it, so a mis-tap is easy to undo.
     const day = waterDay || today;
     setWater(day, n === water.glasses ? n - 1 : n);
+  } else if (btn.dataset.game === "swap-quest") {
+    if (!(await askConfirm({ title: "Swap today's workout?", message: "Another quest takes its place today. Your streak still counts if you finish a quest.", confirmLabel: "Swap" }))) return;
+    btn.disabled = true;
+    try {
+      await api("game/swap", { body: { day: today } });
+      await loadGame();
+      if (current?.view === "quests") drawQuests();
+    } catch (e) {
+      btn.disabled = false;
+      toast(e.message || "Couldn't swap it.", { error: true });
+    }
   } else if (btn.dataset.game === "water-add") {
     if (current?.view === "quests") {
       // From the quest screen it's always today.
@@ -434,6 +468,6 @@ document.addEventListener("click", async (ev) => {
       }
       btn.disabled = true;
     }
-    await setWater(waterDay || today, water.glasses + 1);
+    await setWater(waterDay || today, water.glasses + 1, btn.getBoundingClientRect());
   }
 });

@@ -312,13 +312,15 @@ const topbar = (title, { back, returns = false, right = "" } = {}) => `
 
 const grip = `<span class="grip" aria-label="Drag to reorder" title="Drag to reorder">⠿</span>`;
 
-const exerciseItem = (x) => `
+const exerciseItem = (x) => exerciseRow(x, "");
+// where: the folder an exercise is filed in, for search results (which list them from every folder).
+const exerciseRow = (x, where) => `
   <div class="item" data-id="${x.id}" data-kind="exercise">
     <button class="item-main" data-go="#/exercise/${x.id}">
       ${swatch("exercise", x.color, x.kind === "cardio" ? cardioArt(cardioIcon(x.name, x.icon), 40) : "")}
       <span class="item-text">
         <span class="name">${esc(x.name)}</span>
-        <span class="meta">${[x.bodyGroup ? esc(x.bodyGroup) : "", x.dayCount ? `${x.dayCount} day${x.dayCount === 1 ? "" : "s"}` : "", x.lastDay === localKey(new Date()) ? "" : touched(x.lastDay)].filter(Boolean).join(`<i class="sep">·</i>`)}</span>
+        <span class="meta">${[where ? `<span class="fs-path">${esc(where)}</span>` : "", x.bodyGroup ? esc(x.bodyGroup) : "", x.dayCount ? `${x.dayCount} day${x.dayCount === 1 ? "" : "s"}` : "", x.lastDay === localKey(new Date()) ? "" : touched(x.lastDay)].filter(Boolean).join(`<i class="sep">·</i>`)}</span>
       </span>
       ${x.lastDay === localKey(new Date()) ? `<span class="item-today" title="Trained today">Today</span>` : ""}
     </button>
@@ -413,6 +415,61 @@ const closeFab = (keep) => { for (const d of document.querySelectorAll(".fab[ope
 document.addEventListener("click", (e) => closeFab(e.target.closest(".fab summary")?.parentElement));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeFab(); });
 
+/* ---------- search: Workouts looks through every folder, a folder through itself and the folders in it ---------- */
+
+let fsQuery = "", fsKey = null; // the words typed, and which screen they were typed on
+
+const folderPath = (id) => {
+  const names = [];
+  for (let f = folders.find((x) => x.id === id); f && names.length < 10; f = folders.find((x) => x.id === f.parentId)) names.unshift(f.name);
+  return names.length ? names.join(" › ") : "Not in a folder";
+};
+
+// Every word typed has to be in the name, the body group or the folder it's in. Names that start
+// with the first word come first.
+function fsFind(query, scopeId = null) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return null;
+  const inside = new Set(scopeId == null ? [] : [scopeId]);
+  for (let added = scopeId != null; added; ) {
+    added = false;
+    for (const f of folders) if (f.parentId != null && inside.has(f.parentId) && !inside.has(f.id)) { inside.add(f.id); added = true; }
+  }
+  const rank = (name, hay) => (words.every((w) => hay.includes(w)) ? (name.toLowerCase().startsWith(words[0]) ? 0 : 1) : -1);
+  const hits = (list, hay) => list.map((x) => ({ x, r: rank(x.name, hay(x)) })).filter((h) => h.r >= 0)
+    .sort((a, b) => a.r - b.r || a.x.name.localeCompare(b.x.name)).map((h) => h.x);
+  return {
+    folders: hits(folders.filter((f) => scopeId == null || (f.id !== scopeId && inside.has(f.id))), (f) => `${f.name} ${folderPath(f.parentId)}`.toLowerCase()),
+    exercises: hits(exercises.filter((x) => scopeId == null || inside.has(x.folderId)), (x) => `${x.name} ${x.bodyGroup || ""} ${folderPath(x.folderId)}`.toLowerCase()),
+  };
+}
+
+// The results for what's typed, in place of the folders and exercises lists.
+function fsResultsHtml(query, scopeId) {
+  const found = fsFind(query, scopeId);
+  if (!found) return "";
+  const { folders: fs, exercises: xs } = found;
+  if (!fs.length && !xs.length) return `<div class="empty">Nothing matches “${esc(query.trim())}”${scopeId != null ? " in this folder" : ""}.</div>`;
+  return `${fs.length ? `${sectionHead("Folders", fs.length)}<div class="list">${fs.map(folderItem).join("")}</div>` : ""}
+    ${xs.length ? `${sectionHead("Exercises", xs.length)}<div class="list">${xs.map((x) => exerciseRow(x, folderPath(x.folderId))).join("")}</div>` : ""}`;
+}
+
+// The box. Typing swaps the lists for results (and back when it's cleared) without redrawing the
+// box, so the keyboard stays up. screen: "workouts" or "folder-<id>".
+function fsBox(screen) {
+  if (fsKey !== screen) { fsKey = screen; fsQuery = ""; }
+  return `<label class="hist-search fs-box"><span aria-hidden="true">${ico("search")}</span><input type="search" id="fs-q" enterkeyhint="search" autocomplete="off" maxlength="60" placeholder="${screen === "workouts" ? "Search exercises and folders" : "Search this folder"}" aria-label="Search" value="${esc(fsQuery)}"></label>`;
+}
+const fsScope = () => (current?.view === "folder" ? current.id : null);
+document.addEventListener("input", (e) => {
+  if (e.target.id !== "fs-q") return;
+  fsQuery = e.target.value;
+  const searching = !!fsQuery.trim();
+  $("#fs-browse").hidden = searching;
+  $("#fs-results").hidden = !searching;
+  $("#fs-results").innerHTML = searching ? fsResultsHtml(fsQuery, fsScope()) : "";
+});
+
 let archivedOpen = false;
 document.addEventListener("toggle", (e) => { if (e.target.classList?.contains("archived-box")) archivedOpen = e.target.open; }, true);
 
@@ -424,10 +481,14 @@ function renderWorkouts() {
       <h1>Workouts</h1>
       <p>${exercises.length} exercise${exercises.length === 1 ? "" : "s"}${folders.length ? ` in ${folders.length} folder${folders.length === 1 ? "" : "s"}` : ""}</p>
     </header>
+    ${exercises.length || folders.length ? fsBox("workouts") : ""}
+    <div id="fs-results"${fsQuery.trim() ? "" : " hidden"}>${fsQuery.trim() ? fsResultsHtml(fsQuery, null) : ""}</div>
+    <div id="fs-browse"${fsQuery.trim() ? " hidden" : ""}>
     ${sectionHead("Folders", topFolders.length)}
     <div class="list" data-reorder="folders">${topFolders.length ? topFolders.map(folderItem).join("") : `<div class="empty">No folders yet. Group exercises by day or split, like “Push day”.</div>`}</div>
     ${sectionHead("Exercises", unfiled.length)}
     <div class="list" data-reorder="exercises">${unfiled.length ? unfiled.map(exerciseItem).join("") : topFolders.length ? `<div class="empty">No loose exercises</div>` : emptyHero("Let's get to work. Add your first exercise to start logging.", "torch-excited")}</div>
+    </div>
     ${addButtons()}
     ${exercises.length && !archived.length ? `<p class="muted swipe-tip">Tip: swipe an exercise left to archive or delete it.</p>` : ""}
     ${archived.length ? `<details class="archived-box"${archivedOpen ? " open" : ""}>
@@ -650,11 +711,15 @@ function renderFolder(id) {
     ${total ? `<button type="button" class="duo-btn duo-btn-go sess-start" data-sess="start-folder" data-id="${f.id}">
       <span class="sess-play" aria-hidden="true">${ico("play")}</span><span>Start guided workout</span><small>${total} exercise${total === 1 ? "" : "s"} · rest timer between sets</small></button>` : ""}
     <div class="dropout" data-dropout="${f.parentId != null ? f.parentId : ""}">${ico("arrow-up")} Move out to ${esc(parentName)}</div>
+    ${list.length || subs.length || elsewhere.length ? fsBox(`folder-${id}`) : ""}
+    <div id="fs-results"${fsQuery.trim() ? "" : " hidden"}>${fsQuery.trim() ? fsResultsHtml(fsQuery, id) : ""}</div>
+    <div id="fs-browse"${fsQuery.trim() ? " hidden" : ""}>
     ${subs.length ? `${sectionHead("Folders", subs.length)}<div class="list" data-reorder="folders">${subs.map(folderItem).join("")}</div>` : ""}
     ${sectionHead("Exercises", list.length)}
     <div class="list" data-reorder="exercises">${list.length ? list.map(exerciseItem).join("") : (subs.length || elsewhere.length ? `<div class="empty">No exercises filed in this folder</div>` : emptyHero("This folder is empty. Add an exercise to fill it."))}</div>
     ${elsewhere.length ? `${sectionHead("Also on this day", elsewhere.length)}<p class="muted fd-note">In your plan for ${esc(planDay.name)}, filed in another folder.</p>
       <div class="list">${elsewhere.map(exerciseItem).join("")}</div>` : ""}
+    </div>
     ${addButtons()}`;
 }
 
@@ -2418,9 +2483,9 @@ const actions = {
     const { folder } = await api("folders", { body: { name, parentId: ctx.folderId } });
     folders.push(folder);
     folders.sort((a, b) => a.name.localeCompare(b.name));
-    if (current.view === "folder") renderFolder(current.id);
-    else if (current.view === "workouts") renderWorkouts();
-    else location.hash = "#/workouts"; // from elsewhere, show the new top-level folder in Workouts
+    // Step into the new folder so the next exercise or folder goes inside it.
+    location.hash = `#/folder/${folder.id}`;
+    toast(`Created “${folder.name}”. Add exercises or folders inside.`);
   },
   async "rename-folder"() {
     const f = folders.find((x) => x.id === current.id);
@@ -3113,8 +3178,33 @@ function showBrainGame(game, { rest = false } = {}) {
 }
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-bb]");
-  if (t && t.dataset.bb !== bbGame) showBrainGame(t.dataset.bb, { rest: !!session?.rest });
+  if (!t) return;
+  const game = t.dataset.bb;
+  const inArcade = !!t.closest("#arcade");
+  const crossing = inArcade ? game === "sudoku" || game === "memory" : game === "merge" || game === "scramble";
+  if (crossing) { // one dialog replaces the other: no slide out and in at the same time
+    document.documentElement.classList.add("bb-swap");
+    setTimeout(() => document.documentElement.classList.remove("bb-swap"), 600);
+  }
+  if (game === "merge" || game === "scramble") {
+    if (inArcade && $("#arcade").dataset.game === game) return;
+    if (!inArcade) {
+      bbSwap = true; // the dialogs trade places: no rest screen in between
+      $("#sudoku").close();
+      bbSwap = false;
+    }
+    openArcade(game);
+  } else if (inArcade) {
+    bbSwap = true;
+    $("#arcade").close();
+    bbSwap = false;
+    openSudoku({ game });
+  } else if (game !== bbGame) {
+    showBrainGame(game, { rest: !!session?.rest });
+    $("#sudoku").scrollTop = 0;
+  }
 });
+let bbSwap = false;
 
 // The rest countdown inside the puzzle (session.js ticks it).
 function drawSudokuRest() {
@@ -3190,6 +3280,19 @@ function drawSudoku() {
   grid.innerHTML = html;
   markSudoku();
   sudokuStatus();
+  drawSudokuFlames();
+}
+
+// A wrong number puts out a flame. With none left the puzzle is over, until a new one is dealt.
+const sudokuFlamesLeft = () => Math.max(0, FLAMES - (sudoku.wrong || 0));
+function drawSudokuFlames() {
+  $("#sudoku-flames").innerHTML = flamesHtml(sudokuFlamesLeft());
+  if (sudokuFlamesLeft()) return;
+  sudokuSel = null;
+  const grid = $("#sudoku-grid");
+  grid.querySelectorAll("button").forEach((el) => (el.disabled = true));
+  sudokuStatus("Out of flames!");
+  grid.insertAdjacentHTML("beforeend", `<div class="sudoku-win out" role="status"><b>Out of flames!</b><button type="button" class="primary" data-sudoku-retry>New puzzle</button></div>`);
 }
 
 // Sizes the grid to the room left above the number pad.
@@ -3225,6 +3328,7 @@ function markSudoku() {
     for (let dr = 0; dr < S_BOX_R; dr++) for (let dc = 0; dc < S_BOX_C; dc++) idxs.push((r0 + dr) * S_N + (c0 + dc));
     scan(idxs);
   }
+  for (let i = 0; i < S_CELLS; i++) if (e[i] !== "0" && e[i] !== sudoku.solution[i]) bad.add(i); // wrong, even with no clash yet
   bad.forEach((idx) => cells[idx]?.classList.add("bad"));
   drawSudokuPad();
 }
@@ -3264,6 +3368,7 @@ function onSudokuCell(e) {
 function onSudokuPad(e) {
   const key = e.target.closest("button[data-d]");
   if (!key) return;
+  if (!sudokuFlamesLeft()) return;
   if (sudokuSel == null) return sudokuStatus("Tap a square first.");
   const i = sudokuSel;
   const entries = sudoku.entries.split("");
@@ -3277,8 +3382,10 @@ function onSudokuPad(e) {
   else box.dataset.d = d;
   markSudoku();
   if (d !== "0" && box.classList.contains("bad")) {
-    sudoku.mistakes = (sudoku.mistakes || 0) + 1; // a digit that clashes costs points
+    sudoku.mistakes = (sudoku.mistakes || 0) + 1; // a wrong number costs points, and a flame
+    sudoku.wrong = (sudoku.wrong || 0) + 1;
     sudokuCombo = 0;
+    try { navigator.vibrate?.([60, 40, 60]); } catch { /* no vibration */ }
   } else if (d !== "0") {
     replayClass(box, "placed");
     if (d === sudoku.solution[i]) {
@@ -3290,8 +3397,9 @@ function onSudokuPad(e) {
     } else sudokuCombo = 0;
   }
   sudokuSave();
-  if (sudoku.entries === sudoku.solution) sudokuSolved();
-  else sudokuStatus();
+  if (sudoku.entries === sudoku.solution) return sudokuSolved();
+  sudokuStatus();
+  drawSudokuFlames();
 }
 
 const replayClass = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
@@ -3379,6 +3487,15 @@ function sudokuSolved() {
 }
 
 $("#sudoku-grid").addEventListener("click", onSudokuCell);
+$("#sudoku-grid").addEventListener("click", (e) => {
+  if (!e.target.closest("[data-sudoku-retry]")) return;
+  sudokuAccrue();
+  sudoku = sudokuNew();
+  sudokuSel = null;
+  sudokuCombo = 0;
+  sudokuSave();
+  drawSudoku();
+});
 $("#sudoku-pad").addEventListener("click", onSudokuPad);
 $("#sudoku-size").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-n]");
@@ -3396,7 +3513,7 @@ $("#sudoku").addEventListener("close", () => {
   const lift = sudokuLift; // "Back to it": straight to the set, no rest screen in between
   sudokuLift = false;
   if (lift && session?.rest) goToItem(session.rest.id);
-  else if (session?.rest) showRest(); // a guided workout's rest still going (or just ran out): back to its countdown, however the game was opened
+  else if (session?.rest && !bbSwap) showRest(); // a guided workout's rest still going (or just ran out): back to its countdown, however the game was opened
   sudokuRestUp = false;
   drawSudokuRest();
 });

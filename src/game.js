@@ -56,7 +56,7 @@ const dayNumber = (day) => Math.floor(toDate(day) / 864e5);
 
 async function loadLog(env, userId) {
   const q = (sql) => env.DB.prepare(sql).bind(userId);
-  const [sets, meals, water, puzzles, goals, plans, user] = await env.DB.batch([
+  const [sets, meals, water, puzzles, goals, plans, user, swaps] = await env.DB.batch([
     q(`SELECT s.day, s.exercise_id AS ex, s.weight, s.unit, COALESCE(s.reps, MIN(s.reps_left, s.reps_right)) AS reps,
               s.duration_sec AS sec, s.style, x.kind FROM sets s JOIN exercises x ON x.id = s.exercise_id
        WHERE s.user_id = ? ORDER BY s.day, s.id`),
@@ -66,12 +66,14 @@ async function loadLog(env, userId) {
     q("SELECT protein FROM user_goals WHERE user_id = ?"),
     q("SELECT status, answers, plan, started_at, ended_at FROM coach_plans WHERE user_id = ? AND status IN ('active', 'ended') AND started_at IS NOT NULL ORDER BY started_at"),
     q("SELECT game_start, water_goal, level_seen FROM users WHERE id = ?"),
+    q("SELECT day FROM quest_swaps WHERE user_id = ?"),
   ]);
   return {
     sets: sets.results,
     meals: new Map(meals.results.map((r) => [r.day, r])),
     water: new Map(water.results.map((r) => [r.day, r.glasses])),
     puzzles: new Map(puzzles.results.map((r) => [r.day, r.n])),
+    swaps: new Set(swaps.results.map((r) => r.day)), // days the workout quest was swapped out
     protein: goals.results[0]?.protein || 0,
     plans: plans.results.map((r) => ({
       ...JSON.parse(r.plan),
@@ -131,8 +133,11 @@ function questsFor(day, log, facts) {
   const goal = log.user?.water_goal || 8;
 
   const q = (id, who, title, progress, target, extra = {}) => ({ id, who, title, progress: Math.min(progress, target), goal: target, done: progress >= target, ...extra });
+  const swapped = log.swaps.has(day);
   let training = null;
-  if (planDay) {
+  if (swapped) {
+    training = null; // swapped out: another quest takes its place
+  } else if (planDay) {
     const ids = planDay.exercises.map((e) => e.exerciseId);
     const done = ids.filter((id) => f?.exercises.has(id)).length;
     training = q("plan", "torch", `Finish ${planDay.name}`, done, ids.length, { unit: "exercises", next: ids.find((id) => !f?.exercises.has(id)) ?? null });
@@ -151,7 +156,7 @@ function questsFor(day, log, facts) {
   const start = dayNumber(day) % pool.length;
   const picked = Array.from({ length: Math.min(take, pool.length) }, (_, i) => pool[(start + i) % pool.length]);
   const quests = training ? [training, ...picked] : picked;
-  return { quests, plan: !!plan, restDay: !!plan && !planDay, planDay: planDay?.name || null };
+  return { quests, plan: !!plan, restDay: !!plan && !planDay, planDay: planDay?.name || null, swapped, canSwap: !!training && !training.done };
 }
 
 /* ---------- streak ---------- */
@@ -159,7 +164,7 @@ function questsFor(day, log, facts) {
 function dayCounts(day, log, facts) {
   const plan = planOn(log, day);
   const trained = (facts.get(day)?.any || 0) > 0;
-  if (plan) return trained || !plan.days.some((d) => d.weekday === weekday(day)); // planned rest days count
+  if (plan && !log.swaps.has(day)) return trained || !plan.days.some((d) => d.weekday === weekday(day)); // planned rest days count
   return trained || questsFor(day, log, facts).quests.some((q) => q.done);
 }
 
@@ -266,11 +271,18 @@ export async function handleGame(request, env, user, url, { resource, sub, metho
     const size = Number(body.size);
     const seconds = Math.round(Number(body.seconds));
     // size: a sudoku's side (4, 6, 9), a memory board's card count (12, 16), or a Brain Academy game's
-    // code (101 to 106, named in admin-usage.js).
-    if (!validDay(body.day) || ![4, 6, 9, 12, 16, 101, 102, 103, 104, 105, 106].includes(size) || !(seconds > 0 && seconds < 86400)) return json({ error: "Invalid puzzle." }, 400);
+    // code (103 Heat Merge, 107 Word Scramble; named in admin-usage.js).
+    if (!validDay(body.day) || ![4, 6, 9, 12, 16, 103, 107].includes(size) || !(seconds > 0 && seconds < 86400)) return json({ error: "Invalid puzzle." }, 400);
     await env.DB.prepare("INSERT INTO puzzle_solves (user_id, day, size, seconds, mistakes, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .bind(user.id, body.day, size, seconds, Math.max(0, Math.round(Number(body.mistakes) || 0)), Date.now()).run();
     return json({ ok: true }, 201);
+  }
+
+  // Swap today's workout quest for another one (an injury, say). One way: it stays swapped for the day.
+  if (resource === "game" && sub === "swap" && method === "POST") {
+    if (!validDay(body.day)) return json({ error: "Enter a valid day." }, 400);
+    await env.DB.prepare("INSERT OR IGNORE INTO quest_swaps (user_id, day) VALUES (?, ?)").bind(user.id, body.day).run();
+    return json({ ok: true });
   }
 
   if (resource === "game" && sub === "seen" && method === "POST") {

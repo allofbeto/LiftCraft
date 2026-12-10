@@ -1,6 +1,5 @@
-// Brain Academy (#/brain): four rooms of two games each. Sudoku and Memory Match are the brain
-// break's own games (app.js, memory.js). The other six live here and play in the #arcade dialog:
-// Spark Says, Hot Spots, Heat Merge, Mental Math, the Stroop Test and the Reaction Test. A good
+// Brain Academy (#/brain): four games. Sudoku and Memory Match are the brain break's own games
+// (app.js, memory.js). Heat Merge and Word Scramble live here and play in the #arcade dialog. A good
 // enough round counts as a brain break for Ember's daily quest. Best scores stay on this device.
 
 const AC_KEY = "torchrep-academy"; // { <game>: { best, plays, ... } }
@@ -17,10 +16,13 @@ const acPick = (list) => list[Math.floor(Math.random() * list.length)];
 
 // Timers belong to the round on screen: a restart or a close drops them all.
 let acTimers = [];
-const acLater = (fn, ms) => acTimers.push(setTimeout(fn, ms));
-const acEvery = (fn, ms) => acTimers.push(setInterval(fn, ms));
+const acLater = (fn, ms) => {
+  const t = setTimeout(fn, ms);
+  acTimers.push(t);
+  return t;
+};
 function acClear() {
-  acTimers.forEach((t) => { clearTimeout(t); clearInterval(t); });
+  acTimers.forEach((t) => { clearTimeout(t); });
   acTimers = [];
 }
 
@@ -77,14 +79,14 @@ const AC_WINNERS = ["torch-excited", "ember-triumphant", "spark-excited", "sizzl
 const AC_LOSERS = ["torch-confused", "blaze-embarrassed", "spark-exhausted", "sizzle-worried"];
 
 // The end of a round: a squad member, stars, and a party when it went well.
-function acResult(box, title, line, again, { win = false, best = false, stars = 0 } = {}) {
+function acResult(box, title, line, again, { win = false, best = false, stars = 0, label = "Play again", hero = acPick(win ? AC_WINNERS : AC_LOSERS) } = {}) {
   box.querySelector(".ac-result")?.remove();
   box.insertAdjacentHTML("beforeend", `<div class="ac-result${win ? " win" : ""}" role="status">
-    <span class="ac-hero">${win ? `<i class="daily-rays" aria-hidden="true"></i>` : ""}<img src="/squad/${acPick(win ? AC_WINNERS : AC_LOSERS)}.webp" width="120" height="120" alt=""></span>
+    <span class="ac-hero">${win ? `<i class="daily-rays" aria-hidden="true"></i>` : ""}<img src="/squad/${hero}.webp" width="120" height="120" alt=""></span>
     ${stars ? `<span class="ac-stars" aria-label="${stars} of 3 stars">${[1, 2, 3].map((n) => `<i class="${n <= stars ? "on" : ""}" style="--n:${n}">★</i>`).join("")}</span>` : ""}
     <b>${title}</b><span>${line.replace(" · New best!", "").replace("New best!", "")}</span>
     ${best ? `<em class="ac-best">New best!</em>` : ""}
-    <button type="button" class="primary">Play again</button></div>`);
+    <button type="button" class="primary">${label}</button></div>`);
   const card = box.querySelector(".ac-result");
   card.querySelector("button").onclick = again;
   if (!win || !motionOK()) return;
@@ -96,280 +98,23 @@ function acResult(box, title, line, again, { win = false, best = false, stars = 
   }, ms));
 }
 
-/* ---------- Spark Says: watch the squad light up, then repeat it ---------- */
+/* ---------- Ember's dress, shared by both games in the arcade ---------- */
 
-const SAYS_PADS = [
-  ["torch", "Torch", "/squad/torch-excited.webp", 330],
-  ["ember", "Ember", "/squad/ember-curious.webp", 392],
-  ["sizzle", "Sizzle", "/squad/sizzle-delighted.webp", 494],
-  ["blaze", "Blaze", "/squad/blaze-confident.webp", 587],
-  ["spark", "Spark", "/squad/spark-excited.webp", 659],
-];
-// The wheel: each flame's wedge, clockwise from the top, in the order of SAYS_PADS.
-const SAYS_ANGLE = { spark: 0, ember: 72, blaze: 144, sizzle: 216, torch: 288 };
-const saysAt = (deg, r) => [200 + r * Math.sin((deg * Math.PI) / 180), 200 - r * Math.cos((deg * Math.PI) / 180)].map((n) => Math.round(n * 10) / 10);
-
-// One rounded window in the frame, between two spokes of even width.
-function saysWindow(mid) {
-  const outer = 160, inner = 66, half = 10, round = 22;
-  const edge = (r, side) => mid + side * (36 - (Math.asin(half / r) * 180) / Math.PI);
-  const turn = (r) => ((round / r) * 180) / Math.PI;
-  const P = (deg, r) => saysAt(deg, r).join(" ");
-  return `M${P(edge(outer, -1) + turn(outer), outer)} A${outer} ${outer} 0 0 1 ${P(edge(outer, 1) - turn(outer), outer)}
-    Q${P(edge(outer, 1), outer)} ${P(edge(outer - round, 1), outer - round)} L${P(edge(inner + 14, 1), inner + 14)}
-    Q${P(edge(inner, 1), inner)} ${P(edge(inner, 1) - turn(inner) / 2, inner)} A${inner} ${inner} 0 0 0 ${P(edge(inner, -1) + turn(inner) / 2, inner)}
-    Q${P(edge(inner, -1), inner)} ${P(edge(inner + 14, -1), inner + 14)} L${P(edge(outer - round, -1), outer - round)}
-    Q${P(edge(outer, -1), outer)} ${P(edge(outer, -1) + turn(outer), outer)} Z`;
+const acEmbers = () => `<span class="scr-embers" aria-hidden="true">${"<i></i>".repeat(12)}</span>`;
+const acHost = (line) => `<div class="scr-host"><img src="/squad/ember-curious.webp" width="64" height="64" alt=""><p aria-live="polite"><b>Ember</b> <span>${line}</span></p></div>`;
+function acSay(box, mood, text) {
+  const host = box.querySelector(".scr-host");
+  host.querySelector("img").src = `/squad/ember-${mood}.webp`;
+  host.querySelector("span").textContent = text;
+  replay(host, "pop");
 }
-
-// TorchRep's frame: ember-dark metal with gold trim, a flame for a crown, flame laurels, Torch in
-// the middle and the name on a ribbon.
-function saysFrame() {
-  const windows = Object.values(SAYS_ANGLE).map(saysWindow);
-  const ring = (r) => `M200 ${200 - r}a${r} ${r} 0 1 1 -.1 0Z`;
-  const flame = "M0 24C-13 24-22 16-22 3c0-11 8-17 12-25 2 6 4 9 8 11C-5-24 1-34 12-40c-1 12 4 18 10 26 4 6 6 11 6 18C28 16 16 24 0 24Z";
-  const wisp = (x, y, turn, size) => `<path d="${flame}" transform="translate(${x} ${y}) rotate(${turn}) scale(${size})" fill="url(#says-fire)" stroke="#4a1606" stroke-width="${3 / size}"/>`;
-  // Five flames climbing each side, biggest in the middle, like a laurel.
-  const laurel = [[232, 0.46], [248, 0.62], [266, 0.7], [284, 0.62], [300, 0.46]]
-    .map(([deg, size]) => { const [x, y] = saysAt(deg, 180); return wisp(x, y, deg - 270 - 14, size); }).join("");
-  return `<svg class="says-frame" viewBox="0 0 400 400" aria-hidden="true">
-    <defs>
-      <linearGradient id="says-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe36b"/><stop offset="1" stop-color="#ff9600"/></linearGradient>
-      <linearGradient id="says-fire" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd52e"/><stop offset=".55" stop-color="#ff8a00"/><stop offset="1" stop-color="#ff4b2b"/></linearGradient>
-      <linearGradient id="says-metal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8a2e0c"/><stop offset=".5" stop-color="#4a1606"/><stop offset="1" stop-color="#7a2408"/></linearGradient>
-      <clipPath id="says-hub"><circle cx="200" cy="200" r="46"/></clipPath>
-    </defs>
-    <path d="${ring(180)} ${windows.join(" ")}" fill="url(#says-metal)" fill-rule="evenodd"/>
-    <path d="${windows.join(" ")}" fill="none" stroke="url(#says-gold)" stroke-width="4"/>
-    <circle cx="200" cy="200" r="180" fill="none" stroke="#ff8a00" stroke-width="9"/>
-    <circle cx="200" cy="200" r="173" fill="none" stroke="url(#says-gold)" stroke-width="4"/>
-    ${laurel}<g transform="translate(400 0) scale(-1 1)">${laurel}</g>
-    <circle cx="200" cy="200" r="52" fill="url(#says-gold)" stroke="#4a1606" stroke-width="3"/>
-    <image href="/brand/icon-192.png" x="151" y="151" width="98" height="98" clip-path="url(#says-hub)"/>
-    ${wisp(176, 34, -26, 0.62)}${wisp(224, 34, 26, 0.62)}${wisp(200, 28, 0, 1.05)}
-    <path d="M88 350l34 4v34l-34 4 11-21zM312 350l-34 4v34l34 4-11-21z" fill="#d9480f" stroke="#4a1606" stroke-width="3" stroke-linejoin="round"/>
-    <path d="M110 352q90 22 180 0v34q-90 22-180 0z" fill="url(#says-fire)" stroke="#4a1606" stroke-width="3" stroke-linejoin="round"/>
-    <text x="200" y="388" text-anchor="middle" font-size="22" font-weight="900" letter-spacing="2" fill="#fff" stroke="#4a1606" stroke-width="4" paint-order="stroke">TORCHREP</text>
-    <path d="M200 318l7 14 15 2-11 11 3 16-14-8-14 8 3-16-11-11 15-2z" fill="url(#says-gold)" stroke="#4a1606" stroke-width="3" stroke-linejoin="round"/>
-  </svg>`;
-}
-
-// A wedge button, clipped to its slice of the wheel, with its flame in the window.
-function saysPad([who, name, art], i) {
-  const mid = SAYS_ANGLE[who];
-  const pct = ([x, y]) => `${x / 4}% ${y / 4}%`;
-  const slice = [[200, 200], ...[-36, -24, -12, 0, 12, 24, 36].map((d) => saysAt(mid + d, 178))].map(pct).join(", ");
-  const [x, y] = saysAt(mid, 113);
-  return `<button type="button" class="says-pad ${who}" data-pad="${i}" aria-label="${name}" style="clip-path:polygon(${slice});--x:${x / 4}%;--y:${y / 4}%"><img src="${art}" width="96" height="96" alt=""></button>`;
-}
-
-let saysAudio = null;
-function saysTone(freq, ms = 260) {
-  try {
-    saysAudio ||= new (window.AudioContext || window.webkitAudioContext)();
-    saysAudio.resume?.();
-    const osc = saysAudio.createOscillator(), gain = saysAudio.createGain();
-    const t = saysAudio.currentTime;
-    osc.type = "triangle";
-    osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.18, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + ms / 1000);
-    osc.connect(gain).connect(saysAudio.destination);
-    osc.start(t);
-    osc.stop(t + ms / 1000);
-  } catch { /* no sound */ }
-}
-
-function saysGame(box) {
-  let seq = [], at = 0, mine = false, began = 0;
-  box.innerHTML = `
-    ${acHud([["says-round", 0, "Round"], ["says-best", acStat("says").best, "Best"]])}
-    <p class="ac-status" id="says-status" aria-live="polite">Watch the squad, then tap them in the same order.</p>
-    <div class="says-wheel">${SAYS_PADS.map(saysPad).join("")}${saysFrame()}</div>
-    <button type="button" class="primary ac-start">Start</button>`;
-  const pads = [...box.querySelectorAll(".says-pad")];
-  const light = (i) => {
-    replay(pads[i], "on");
-    saysTone(SAYS_PADS[i][3]);
-    acLater(() => pads[i].classList.remove("on"), 280);
-  };
-  const next = () => {
-    seq.push(acRand(0, SAYS_PADS.length - 1));
-    mine = false;
-    at = 0;
-    acSet("says-round", seq.length);
-    acSet("says-status", "Watch…");
-    const step = Math.max(340, 640 - seq.length * 25); // quicker as it grows
-    seq.forEach((p, i) => acLater(() => light(p), 600 + i * step));
-    acLater(() => { mine = true; acSet("says-status", "Your turn!"); }, 600 + seq.length * step);
-  };
-  box.querySelector(".ac-start").onclick = (e) => {
-    e.currentTarget.hidden = true;
-    saysTone(SAYS_PADS[0][3], 1); // wakes the sound on a tap, as iPhones require
-    seq = [];
-    began = Date.now();
-    next();
-  };
-  pads.forEach((pad, i) => (pad.onclick = () => {
-    if (!mine) return;
-    light(i);
-    acBuzz(10);
-    if (i === seq[at]) burstFrom(pad);
-    if (i !== seq[at]) {
-      mine = false;
-      const done = seq.length - 1;
-      acStat("says").plays++;
-      acSave();
-      acBuzz([80, 60, 80]);
-      saysTone(140, 500);
-      acShake(box.querySelector(".says-wheel"));
-      acFlash("var(--go)");
-      acSet("says-status", "");
-      return acResult(box, done >= 5 ? "Great run!" : "Not quite!", `You repeated ${done} in a row.`, () => saysGame(box), { win: done >= 5, stars: done >= 10 ? 3 : done >= 7 ? 2 : done >= 5 ? 1 : 0 });
-    }
-    if (++at < seq.length) return;
-    mine = false;
-    if (seq.length > acStat("says").best) {
-      acStat("says").best = seq.length;
-      acSave();
-      acSet("says-best", seq.length);
-    }
-    if (seq.length === 5) acCount(101, (Date.now() - began) / 1000);
-    acSet("says-status", "Nice!");
-    const hot = seq.length % 5 === 0;
-    acStamp(hot ? `${seq.length} in a row!` : acPick(["Nice!", "Yes!", "Sharp!", "Got it!"]), hot ? "var(--torch)" : AC_COLORS[seq.length % 4]);
-    if (hot) acConfetti(30);
-    acLater(next, 500);
-  }));
-}
-
-/* ---------- Hot Spots: clear the field without stepping on a flame ---------- */
-
-const HOT_N = 8, HOT_COUNT = 10;
-const hotAround = (i) => {
-  const r = Math.floor(i / HOT_N), c = i % HOT_N, out = [];
-  for (let y = r - 1; y <= r + 1; y++) for (let x = c - 1; x <= c + 1; x++) if (y >= 0 && y < HOT_N && x >= 0 && x < HOT_N && (y !== r || x !== c)) out.push(y * HOT_N + x);
-  return out;
-};
-
-function hotGame(box) {
-  const cells = Array.from({ length: HOT_N * HOT_N }, () => ({ hot: false, open: false, flag: false }));
-  let laid = false, over = false, began = 0, flagging = false, held = false, hold = 0;
-  box.innerHTML = `
-    ${acHud([["hot-left", HOT_COUNT, "Hot spots"], ["hot-time", 0, "Seconds"], ["hot-best", acStat("mines").best || "–", "Best time"]])}
-    <p class="ac-status">A number counts the hot spots touching that tile.</p>
-    <div class="hot-grid" style="--n:${HOT_N}">${cells.map((_, i) => `<button type="button" data-cell="${i}"></button>`).join("")}</div>
-    <div class="ac-row"><button type="button" class="ghost" id="hot-flag" aria-pressed="false">⚑ Flag mode: off</button><button type="button" class="ghost" id="hot-new">New field</button></div>
-    <p class="ac-note">Or press and hold a tile to flag it.</p>`;
-  const grid = box.querySelector(".hot-grid");
-  const draw = () => {
-    cells.forEach((c, i) => {
-      const el = grid.children[i];
-      const n = c.open && !c.hot ? hotAround(i).filter((k) => cells[k].hot).length : 0;
-      el.className = c.open ? (c.hot ? "open hot" : `open n${n}`) : c.flag ? "flag" : "";
-      el.innerHTML = c.open ? (c.hot ? ico("fire") : n || "") : c.flag ? "⚑" : "";
-      el.setAttribute("aria-label", `Row ${Math.floor(i / HOT_N) + 1}, column ${(i % HOT_N) + 1}: ${c.open ? (c.hot ? "hot spot" : n ? `${n} nearby` : "clear") : c.flag ? "flagged" : "hidden"}`);
-    });
-    acSet("hot-left", HOT_COUNT - cells.filter((c) => c.flag).length);
-  };
-  const secs = () => (began ? Math.floor((Date.now() - began) / 1000) : 0);
-  // The first tap is always safe, with clear ground around it.
-  const lay = (first) => {
-    const safe = new Set([first, ...hotAround(first)]);
-    const spots = cells.map((_, i) => i).filter((i) => !safe.has(i));
-    for (let k = 0; k < HOT_COUNT; k++) cells[spots.splice(acRand(0, spots.length - 1), 1)[0]].hot = true;
-    laid = true;
-    began = Date.now();
-    acEvery(() => !over && acSet("hot-time", secs()), 500);
-  };
-  const flag = (i) => {
-    if (over || cells[i].open) return;
-    cells[i].flag = !cells[i].flag;
-    acBuzz(15);
-    draw();
-  };
-  // Newly opened tiles flip in as a ripple out from the tap.
-  const ripple = (opened, from) => opened.forEach((k) => {
-    const el = grid.children[k];
-    el.style.setProperty("--d", `${Math.hypot((k % HOT_N) - (from % HOT_N), Math.floor(k / HOT_N) - Math.floor(from / HOT_N)) * 45}ms`);
-    el.classList.add("reveal");
-  });
-  const dig = (i) => {
-    if (over || cells[i].open || cells[i].flag) return;
-    const shut = cells.map((c, k) => (c.open ? -1 : k)).filter((k) => k >= 0);
-    if (!laid) lay(i);
-    const queue = [i];
-    while (queue.length) {
-      const k = queue.pop();
-      if (cells[k].open || cells[k].flag) continue;
-      cells[k].open = true;
-      if (!cells[k].hot && !hotAround(k).some((a) => cells[a].hot)) queue.push(...hotAround(k));
-    }
-    if (cells[i].hot) {
-      over = true;
-      cells.forEach((c) => c.hot && (c.open = true));
-      acStat("mines").plays++;
-      acSave();
-      acBuzz([100, 60, 160]);
-      draw();
-      ripple(shut.filter((k) => cells[k].open), i);
-      acShake(box);
-      acFlash("var(--go)");
-      cells.map((c, k) => (c.hot ? k : -1)).filter((k) => k >= 0).slice(0, 6).forEach((k, n) => acLater(() => burstFrom(grid.children[k]), n * 90));
-      return acLater(() => acResult(box, "Too hot!", "You stepped on a flame.", () => hotOpen(box)), 900);
-    }
-    if (cells.every((c) => c.hot || c.open)) {
-      over = true;
-      const t = Math.max(1, secs()), s = acStat("mines");
-      const best = !s.best || t < s.best;
-      if (best) s.best = t;
-      s.plays++;
-      s.wins = (s.wins || 0) + 1;
-      acSave();
-      acCount(102, t);
-      acBuzz([40, 60, 40, 60, 120]);
-      acSet("hot-best", s.best);
-      grid.classList.add("won");
-      acStamp("Cleared!", "var(--sizzle)");
-      acLater(() => acResult(box, "Field cleared!", `${t}s${best ? " · New best!" : ""}`, () => hotOpen(box), { win: true, best, stars: t <= 45 ? 3 : t <= 90 ? 2 : 1 }), 900);
-    }
-    draw();
-    const opened = shut.filter((k) => cells[k].open);
-    ripple(opened, i);
-    if (!over) {
-      acBuzz(8);
-      if (opened.length >= 10) acStamp("Whoosh!", "var(--ember)");
-      if (opened.length >= 3) burstFrom(grid.children[i]);
-    }
-  };
-  grid.onclick = (e) => {
-    const b = e.target.closest("[data-cell]");
-    if (!b) return;
-    if (held) { held = false; return; }
-    (flagging ? flag : dig)(Number(b.dataset.cell));
-  };
-  grid.onpointerdown = (e) => {
-    const b = e.target.closest("[data-cell]");
-    held = false;
-    if (b) hold = setTimeout(() => { held = true; flag(Number(b.dataset.cell)); }, 380);
-  };
-  grid.onpointerup = grid.onpointercancel = grid.onpointerleave = () => clearTimeout(hold);
-  grid.oncontextmenu = (e) => {
-    e.preventDefault();
-    const b = e.target.closest("[data-cell]");
-    if (b && !held) { clearTimeout(hold); held = e.button !== 2; flag(Number(b.dataset.cell)); }
-  };
-  box.querySelector("#hot-flag").onclick = (e) => {
-    flagging = !flagging;
-    e.currentTarget.setAttribute("aria-pressed", flagging);
-    e.currentTarget.textContent = `⚑ Flag mode: ${flagging ? "on" : "off"}`;
-  };
-  box.querySelector("#hot-new").onclick = () => hotOpen(box);
-  draw();
-}
-function hotOpen(box) {
-  acClear();
-  hotGame(box);
+// The fire behind the game is Ember's blue; this flashes it another color for a moment, or with
+// "done" runs through them all (the colors are in style.css).
+let acCooling = 0;
+function acFlare(n) {
+  clearTimeout(acCooling);
+  $("#arcade").dataset.heat = n;
+  if (n !== "done") acCooling = acLater(() => delete $("#arcade").dataset.heat, 900);
 }
 
 /* ---------- Heat Merge: slide embers together until they burn brighter ---------- */
@@ -404,7 +149,14 @@ function mergeSlide(tiles, dir) {
   return { tiles: out, gained, moved, gone };
 }
 
+// The fire along the bottom of Heat Merge: tongues of different heights, each flickering on its own.
+const mergeFire = () => `<span class="merge-fire" aria-hidden="true">${[96, 66, 50, 74, 56, 70, 48, 64, 100].map((h, i) =>
+  `<svg viewBox="0 0 60 76" preserveAspectRatio="none" style="--h:${h}px;--i:${i}"><path d="${SCRAMBLE_FLAME}"/><path d="M30 30c4 11 18 17 18 30 0 9-8 14-18 14s-18-5-18-14c0-13 14-19 18-30z"/></svg>`).join("")}</span>`;
+
+const MERGE_SECS = 180, MERGE_MORE = 15; // the clock, and what a new hottest ember (32 up) adds
+
 function mergeGame(box, fresh = false) {
+  acClear(); // the last game's clock
   let state = null;
   if (!fresh) try { state = JSON.parse(localStorage.getItem(AC_MERGE_KEY)); } catch { /* start over */ }
   const add = () => {
@@ -419,13 +171,23 @@ function mergeGame(box, fresh = false) {
     add();
     add();
   }
+  state.left ??= MERGE_SECS;
+  let ticking = false; // the clock starts with the first move
   const keep = () => { try { localStorage.setItem(AC_MERGE_KEY, JSON.stringify(state)); } catch { /* storage blocked */ } };
+  const hottest = () => Math.max(...state.tiles.map((t) => t.v));
+  const goal = () => (hottest() < 128 ? 128 : hottest() * 2);
   box.innerHTML = `
-    ${acHud([["merge-score", acNum(state.score), "Score"], ["merge-best", acNum(acStat("merge").best), "Best"]])}
-    <p class="ac-status">Swipe to slide. Matching embers merge and burn hotter.</p>
-    <div class="merge-board" aria-label="Board">${"<i></i>".repeat(16)}<div class="merge-tiles"></div></div>
+    ${mergeFire()}
+    ${acEmbers()}
+    ${acHud([["merge-time", memClock(state.left), "Time"], ["merge-score", acNum(state.score), "Score"], ["merge-top", hottest(), "Hottest"], ["merge-best", acNum(acStat("merge").best), "Best"]])}
+    ${acHost("Swipe to slide. Matching embers burn hotter.")}
+    <div class="merge-wrap">
+      <h4 class="scr-ribbon"><img src="/squad/ember-curious.webp" width="24" height="24" alt="">Reach <span id="merge-goal">${goal()}</span></h4>
+      <div class="merge-board" aria-label="Board">${"<i></i>".repeat(16)}<div class="merge-tiles"></div></div>
+    </div>
     <div class="ac-row"><button type="button" class="ghost" id="merge-new">New game</button></div>
-    <p class="ac-note">Reach 128 to count it as a brain break.</p>`;
+    <p class="ac-note">New hottest ember: +${MERGE_MORE}s · 128 is a brain break</p>`;
+  delete $("#arcade").dataset.heat;
   const layer = box.querySelector(".merge-tiles");
   const draw = (gone = []) => {
     const all = [...state.tiles, ...gone];
@@ -446,20 +208,33 @@ function mergeGame(box, fresh = false) {
     }
     acSet("merge-score", acNum(state.score));
     acSet("merge-best", acNum(acStat("merge").best));
+    acSet("merge-top", hottest());
+    acSet("merge-goal", goal());
   };
   const stuck = () => state.tiles.length === 16 && !["left", "right", "up", "down"].some((d) => mergeSlide(state.tiles.map((t) => ({ ...t })), d).moved);
-  const end = () => {
+  const end = (title = "Board full!") => {
+    if (box.querySelector(".ac-result")) return;
     try { localStorage.removeItem(AC_MERGE_KEY); } catch { /* storage blocked */ }
     acStat("merge").plays++;
     acSave();
     const top = Math.max(...state.tiles.map((t) => t.v));
-    acResult(box, "Board full!", `Score ${acNum(state.score)} · top ember ${top}`, () => mergeGame(box, true), { win: top >= 128, stars: top >= 512 ? 3 : top >= 256 ? 2 : top >= 128 ? 1 : 0 });
+    acResult(box, title, `Score ${acNum(state.score)} · top ember ${top}`, () => mergeGame(box, true), { win: top >= 128, stars: top >= 512 ? 3 : top >= 256 ? 2 : top >= 128 ? 1 : 0, hero: top >= 128 ? "ember-triumphant" : "ember-curious" });
   };
+  const tick = () => acLater(() => {
+    if (box.querySelector(".ac-result")) return;
+    state.left--;
+    acSet("merge-time", memClock(state.left));
+    if (state.left <= 0) return end("Time's up!");
+    if (state.left === 30) acStamp("30 seconds!", "var(--go)");
+    keep();
+    tick();
+  }, 1000);
   const move = (dir) => {
     if (box.querySelector(".ac-result")) return;
     const res = mergeSlide(state.tiles.map((t) => ({ ...t })), dir);
     if (!res.moved) return;
     const wasTop = Math.max(...state.tiles.map((t) => t.v));
+    if (!ticking) { ticking = true; tick(); }
     state.tiles = res.tiles;
     state.score += res.gained;
     add();
@@ -468,6 +243,12 @@ function mergeGame(box, fresh = false) {
     s.top = Math.max(s.top || 0, ...state.tiles.map((t) => t.v));
     acSave();
     if (res.gained) acBuzz(12);
+    const hotter = Math.max(...res.tiles.map((t) => t.v));
+    if (hotter > wasTop && hotter >= 32) {
+      state.left += MERGE_MORE;
+      acSet("merge-time", memClock(state.left));
+      acFloat(box.querySelector("#merge-time"), `+${MERGE_MORE}s`, "#e8590c");
+    }
     draw(res.gone);
     const merged = res.tiles.filter((t) => t.merged);
     const top = Math.max(...res.tiles.map((t) => t.v));
@@ -476,6 +257,10 @@ function mergeGame(box, fresh = false) {
         const el = layer.querySelector(`[data-id="${t.id}"]`);
         if (t.v >= 8) acFloat(el, `+${t.v}`, "#fff");
         if (t.v >= 32) burstFrom(el);
+      }
+      if (top > wasTop && top >= 16) {
+        acFlare(1 + (Math.log2(top) % 5));
+        acSay(box, "triumphant", top >= 128 ? `${top}! Beautifully calculated.` : `${top}! Burning hotter.`);
       }
       if (top > wasTop && top >= 32) {
         acStamp(`${top}!`, "var(--torch)");
@@ -489,7 +274,7 @@ function mergeGame(box, fresh = false) {
       acCount(103, (Date.now() - state.began) / 1000);
     }
     keep();
-    if (stuck()) acLater(end, 400);
+    if (stuck()) acLater(() => end(), 400);
   };
   const board = box.querySelector(".merge-board");
   let from = null;
@@ -509,231 +294,414 @@ function mergeGame(box, fresh = false) {
   draw();
 }
 
-/* ---------- Mental Math: as many as you can in 60 seconds ---------- */
+/* ---------- Word Scramble: swipe the letter wheel to find each level's words ---------- */
 
-// Gets harder every five right answers.
-function mathQuestion(score) {
-  const level = Math.min(3, Math.floor(score / 5));
-  const op = acPick(level === 0 ? ["+", "−"] : ["+", "−", "×"]);
-  let a, b;
-  if (op === "×") { a = acRand(2, 6 + level * 2); b = acRand(2, 9); }
-  else { const top = [12, 30, 70, 150][level]; a = acRand(3, top); b = acRand(2, top); if (op === "−" && b > a) [a, b] = [b, a]; }
-  const answer = op === "+" ? a + b : op === "−" ? a - b : a * b;
-  const choices = new Set([answer]);
-  while (choices.size < 4) {
-    const near = answer + acPick([-10, -3, -2, -1, 1, 2, 3, 10, op === "×" ? a : 5, op === "×" ? -a : -5]);
-    if (near >= 0) choices.add(near);
-  }
-  return { text: `${a} ${op} ${b}`, answer, choices: [...choices].sort(() => Math.random() - 0.5) };
-}
+// [words to find, extra words that count as a bonus]. The last word uses every letter on the wheel.
+// Any other dictionary word the letters spell is a bonus too (scramble-words.js).
+const SCRAMBLE_LEVELS = [
+  ["fit lit lift", "flit"],
+  ["bun run burn", "urn rub nub"],
+  ["set tea wet seat sweat", "eat ate saw was sat sew awe east west stew swat eats teas wets waste"],
+  ["owe row rope power", "pew per rep pro woe ore roe prow pore wore"],
+  ["ear hat rate heat heart", "art ate eat tea her the rat are era tar hare hear tear hate earth"],
+  ["eel peel sleep", "see pee seep"],
+  ["war wet tear wear water", "raw tea eat ate art rat tar awe ear era are rate wart"],
+  ["nap lap plan plank", "pan pal alp lank"],
+  ["set the etch chest", "she tech sect"],
+  ["red bad bear read bread", "bar bed ear era are dab bard bare dare dear drab beard"],
+  ["tan ant rain rant train", "tin air art rat ran nit"],
+  ["mat sea team meat steam", "set sat met tea eat ate seat east mast mate tame same seam teas eats mats meats mates tames teams"],
+  ["one men mole lemon", "melon eon elm omen lone noel"],
+  ["ape pal leap plea apple", "pea lap pap ale pep pale peal"],
+  ["sum use clue mule muscle", "cue elm emu slum mules clues scum"],
+  ["red ride dirt tide stride", "sit side rise site rest die tie ire its sir set rid sited tired tried tides rides diet edit tier tire rite stir dries driest"],
+  ["eye gene green energy", "yen gee rye ere grey genre"],
+  ["cat car cart actor carrot", "rat tar oat act cot arc orc coat taco roar rot"],
+  ["bat hat bait habit", "bit hit bah tab"],
+  ["hot rot torch", "cot orc"],
+  ["lab ale zeal blaze", "bale able"],
+  ["elf ale leaf meal flame", "elm male lame fame flea"],
+  ["age ran gear range orange", "ear one nag rag oar ore nor ego era are ago near earn goer gore ogre rang anger groan organ argon"],
+  ["too mat atom moat tomato", "tom oat moot toot"],
+  ["try out tour your yogurt", "you rut got rot toy rug gut yurt grout gory tug gout"],
+  ["man loan moan salon salmon", "son also slam mason alms loam soma"],
+  ["toy ivy city ivory victory", "try cot rot coy cry orc icy riot trio"],
+  ["son rot sort song strong", "got not nor ton snot rots sorn togs tongs"],
+  ["pin ship chin chain spinach", "pan nap sap spa pas sin his has ash asp sic can cap hip nip pic pain pins spin snip snap naps span pans cash chap caps chips chins chains china pinch panic inch pics"],
+  ["ten tone point tripe protein", "pin pie pen pet pit rip ripe note port pore rope rent riot tire tier pine open nope poet pointer pinto print inert inter noir iron tin net not ton one ore toe tie top opt pot rot nor per rep pro tip pint pert pier trip tern trio intro tenor toner prone repot inept"],
+].map(([find, extra], i) => ({ find: find.split(" "), extra: [...extra.split(" "), ...SCRAMBLE_DICT[i].split(" ")] }));
 
-function mathGame(box) {
-  let score = 0, misses = 0, streak = 0, left = 60, q = null;
+// Points by word length; words in a row multiply them, up to 3 times.
+const SCRAMBLE_PTS = { 3: 100, 4: 200, 5: 350, 6: 500, 7: 700 };
+const SCRAMBLE_BONUS = 50, SCRAMBLE_CLEAR = 500, SCRAMBLE_CLEAN = 300; // a bonus word, a level, a level with no hints
+// What Ember says to a found word.
+const SCRAMBLE_CHEERS = ["Brilliant!", "Beautifully spelled.", "Your brain gains are showing.", "Intellectually impressive.", "Sharp thinking!"];
+
+const SCRAMBLE_HEATS = 5; // flash colors
+const SCRAMBLE_HINTS = 3, SCRAMBLE_PER_HINT = 3; // hints to start with, and bonus words for one more
+
+// The hint button: a flame that fills like a thermometer as bonus words come in.
+const SCRAMBLE_FLAME = "M31 2C34 14 46 19 46 31c3-2 4-6 4-10 6 8 8 17 8 26 0 17-12 27-28 27S2 64 2 47c0-10 5-18 12-25 0 7 2 11 6 13-2-12 3-24 11-33z";
+// Where the surface sits for 0, 1, 2 and 3 words. A flame is widest low down, so these are set by
+// eye to look like thirds, not by height.
+const SCRAMBLE_FILL = [80, 55, 39, -4];
+const scrambleFlame = () => `<svg viewBox="0 0 60 76" aria-hidden="true">
+  <defs><clipPath id="scr-flame-clip"><path d="${SCRAMBLE_FLAME}"/></clipPath></defs>
+  <path class="glass" d="${SCRAMBLE_FLAME}"/>
+  <g clip-path="url(#scr-flame-clip)"><g class="level"><path class="liquid" d="M-20 4q5-3 10 0t10 0 10 0 10 0 10 0 10 0 10 0 10 0 10 0 10 0V100H-20z"/></g></g>
+  <path class="core" d="M30 36c4 9 15 13 15 24 0 8-6 12-15 12s-15-4-15-12c0-11 11-15 15-24z"/>
+  <path class="rim" d="${SCRAMBLE_FLAME}"/>
+  <text x="30" y="63" text-anchor="middle"></text>
+</svg>`;
+
+let scrambleKey = null; // the typing handler while Word Scramble is up
+
+function scrambleGame(box) {
+  const s = acStat("scramble");
+  s.level ||= 1;
+  const level = SCRAMBLE_LEVELS[(s.level - 1) % SCRAMBLE_LEVELS.length]; // round again after the last
+  const letters = [...level.find.at(-1)];
+  // Where this level stands, so closing the game keeps it: { found, bonus, shown: { word: letters hinted }, hints, secs, score, streak }
+  const at = (s.now ||= { found: [], bonus: [], shown: {}, hints: 0, secs: 0 });
+  at.score ||= 0;
+  at.streak ||= 0;
+  at.flames ??= FLAMES;
+  s.score ||= 0; // points from every level
+  s.hints ??= SCRAMBLE_HINTS; // hints in hand, carried between levels
+  s.toward ||= 0; // bonus words toward the next hint, counted across levels
+  at.earned ||= 0; // hints earned on this level
+  at.toward0 ??= s.toward; // where the count stood when it began
+  let order = scrambleMix(letters), picked = [], tapping = false, drag = null, over = false, began = Date.now();
+  const combo = () => `×${Math.min(Math.max(at.streak, 1), 3)}`;
   box.innerHTML = `
-    ${acHud([["math-time", 60, "Seconds"], ["math-score", 0, "Right"], ["math-best", acStat("math").best, "Best"]])}
-    <div class="ac-meter" id="math-meter"><i></i></div>
-    <p class="ac-status" id="math-status" aria-live="polite">60 seconds. Get 10 to count it.</p>
-    <div class="ac-big" id="math-q">?</div>
-    <div class="ac-choices" id="math-choices"></div>
-    <button type="button" class="primary ac-start">Start</button>`;
-  const choices = box.querySelector("#math-choices");
-  const ask = () => {
-    q = mathQuestion(score);
-    acSet("math-q", q.text);
-    choices.innerHTML = q.choices.map((n) => `<button type="button" class="ghost" data-n="${n}">${n}</button>`).join("");
+    ${acEmbers()}
+    ${acHud([["scramble-score", acNum(s.score), "Score"], ["scramble-combo", combo(), "Combo"], ["scramble-flames", flamesHtml(at.flames), "Flames"]])}
+    ${acHost("Find all the words!")}
+    <div class="scr-board">
+      <h4 class="scr-ribbon"><img src="/squad/ember-curious.webp" width="24" height="24" alt="">Level ${s.level}<small id="scramble-found"></small></h4>
+      ${level.find.map((w) => `<div class="scr-word" data-word="${w}">${"<i></i>".repeat(w.length)}</div>`).join("")}</div>
+    <button type="button" class="scr-now" id="scramble-now" aria-live="polite"></button>
+    <div class="scr-play">
+      <button type="button" class="scr-tool" id="scramble-shuffle" aria-label="Shuffle the letters">⟳</button>
+      <div class="scr-wheel"><svg viewBox="0 0 100 100" aria-hidden="true"><polyline></polyline></svg></div>
+      <button type="button" class="scr-hint" id="scramble-hint"><b></b>${scrambleFlame()}</button>
+    </div>
+    <p class="ac-note">${SCRAMBLE_PER_HINT} bonus words unlock a free hint. A wrong word puts out a flame.</p>`;
+  const wheel = box.querySelector(".scr-wheel");
+  const line = wheel.querySelector("polyline");
+  const now = box.querySelector("#scramble-now");
+  const spot = (i) => {
+    const a = (i / letters.length) * Math.PI * 2;
+    return [50 + 34 * Math.sin(a), 50 - 34 * Math.cos(a)];
   };
-  box.querySelector(".ac-start").onclick = (e) => {
-    e.currentTarget.hidden = true;
-    ask();
-    acEvery(() => {
-      acSet("math-time", --left);
-      const meter = box.querySelector("#math-meter");
-      meter.style.setProperty("--p", left / 60);
-      meter.classList.toggle("low", left <= 10);
-      if (left === 10) acStamp("10 seconds!", "var(--go)");
-      if (left > 0) return;
-      acClear();
-      choices.innerHTML = "";
-      const s = acStat("math"), best = score > s.best;
-      if (best) s.best = score;
-      s.plays++;
-      acSave();
-      if (score >= 10) acCount(104, 60, misses);
-      acSet("math-best", s.best);
-      acResult(box, "Time!", `${score} right, ${misses} wrong${best ? " · New best!" : ""}`, () => mathGame(box), { win: score >= 10, best: best && score > 0, stars: score >= 25 ? 3 : score >= 18 ? 2 : score >= 10 ? 1 : 0 });
-    }, 1000);
+  wheel.insertAdjacentHTML("beforeend", letters.map((l, i) => `<button type="button" class="scr-letter" data-letter="${i}">${l}</button>`).join(""));
+  const keys = [...wheel.querySelectorAll(".scr-letter")];
+  const place = () => keys.forEach((el, i) => {
+    const [x, y] = spot(order.indexOf(i));
+    el.style.left = `${x}%`;
+    el.style.top = `${y}%`;
+  });
+  const spelled = () => picked.map((i) => letters[i]).join("");
+  const draw = (point) => {
+    keys.forEach((el, i) => el.classList.toggle("on", picked.includes(i)));
+    const path = picked.map((i) => spot(order.indexOf(i)));
+    if (point && path.length) path.push(point);
+    line.setAttribute("points", path.join(" "));
+    now.textContent = spelled();
+    now.className = `scr-now${picked.length ? " live" : ""}`;
   };
-  choices.onclick = (e) => {
-    const b = e.target.closest("[data-n]");
-    if (!b || left <= 0) return;
-    if (Number(b.dataset.n) === q.answer) {
-      score++;
-      streak++;
-      acBuzz(10);
-      acSet("math-score", score);
-      acSet("math-status", streak >= 3 ? `${streak} in a row!` : "Correct");
-      acFloat(b, "+1", "var(--sizzle)");
-      burstFrom(b);
-      if (streak % 5 === 0) { acStamp(`×${streak} on fire!`); acConfetti(24); }
-    } else {
-      misses++;
-      streak = 0;
-      acBuzz([60, 40, 60]);
-      acSet("math-status", `${q.text} = ${q.answer}`);
-      acShake(box.querySelector("#math-q"));
-      acFlash("var(--go)");
+  const board = (fresh) => {
+    for (const w of level.find) {
+      const row = box.querySelector(`[data-word="${w}"]`);
+      const done = at.found.includes(w);
+      [...row.children].forEach((el, i) => {
+        el.textContent = done || i < (at.shown[w] || 0) ? w[i] : "";
+        el.className = done ? "on" : el.textContent ? "hint" : "";
+        el.style.setProperty("--n", i);
+      });
+      row.classList.toggle("fresh", w === fresh);
     }
-    ask();
+    acSet("scramble-found", `${at.found.length}/${level.find.length}`);
+    acSet("scramble-score", acNum(s.score));
+    acSet("scramble-combo", combo());
   };
-}
-
-/* ---------- Stroop Test: name the ink, not the word ---------- */
-
-const STROOP = [["Red", "var(--go)"], ["Blue", "var(--ember)"], ["Green", "var(--sizzle)"], ["Yellow", "var(--spark)"]];
-const STROOP_WORDS = 20;
-
-function stroopGame(box) {
-  let done = 0, right = 0, ink = 0, word = 0, began = 0, run = 0;
-  box.innerHTML = `
-    ${acHud([["stroop-n", `0/${STROOP_WORDS}`, "Word"], ["stroop-right", 0, "Right"], ["stroop-best", acStat("stroop").best ? `${acStat("stroop").best}s` : "–", "Best time"]])}
-    <div class="ac-meter up" id="stroop-meter" style="--p:0"><i></i></div>
-    <p class="ac-status">Tap the color of the ink, not what the word says.</p>
-    <div class="ac-big" id="stroop-word">Ready?</div>
-    <div class="ac-choices" id="stroop-choices" hidden>${STROOP.map(([name], i) => `<button type="button" class="ghost" data-ink="${i}">${name}</button>`).join("")}</div>
-    <button type="button" class="primary ac-start">Start</button>`;
-  const show = box.querySelector("#stroop-word");
-  const choices = box.querySelector("#stroop-choices");
-  const ask = () => {
-    const was = `${word}:${ink}`;
-    do {
-      word = acRand(0, 3);
-      ink = Math.random() < 0.25 ? word : (word + acRand(1, 3)) % 4;
-    } while (`${word}:${ink}` === was);
-    show.textContent = STROOP[word][0].toUpperCase();
-    show.style.color = STROOP[ink][1];
-    replay(show, "slam");
+  const flare = () => acFlare(1 + ((at.found.length + at.bonus.length - 1) % SCRAMBLE_HEATS));
+  const host = (mood, text) => acSay(box, mood, text);
+  // The count of hints sits beside the flame; the flame holds the bonus words toward the next.
+  const hints = box.querySelector("#scramble-hint");
+  const hintLabel = () => hints.setAttribute("aria-label", `Use a hint, ${s.hints} left. ${s.toward} of ${SCRAMBLE_PER_HINT} bonus words toward the next.`);
+  const hintCount = () => {
+    hints.querySelector("b").textContent = s.hints;
+    hints.classList.toggle("empty", !s.hints);
+    hintLabel();
   };
-  box.querySelector(".ac-start").onclick = (e) => {
-    e.currentTarget.hidden = true;
-    choices.hidden = false;
-    began = Date.now();
-    ask();
+  const meter = (n = s.toward) => {
+    hints.style.setProperty("--y", `${SCRAMBLE_FILL[n]}px`);
+    hints.querySelector("text").textContent = `${n}/${SCRAMBLE_PER_HINT}`;
+    hints.classList.toggle("full", n >= SCRAMBLE_PER_HINT);
+    hintLabel();
   };
-  choices.onclick = (e) => {
-    const b = e.target.closest("[data-ink]");
-    if (!b || done >= STROOP_WORDS) return;
-    done++;
-    if (Number(b.dataset.ink) === ink) {
-      right++;
-      acBuzz(10);
-      acFloat(b, "✓", STROOP[ink][1]);
-      burstFrom(b);
-      if (++run % 5 === 0) acStamp(`${run} straight!`, STROOP[ink][1]);
-    } else {
-      run = 0;
-      acBuzz([60, 40, 60]);
-      acShake(show);
-      acFlash("var(--go)");
-    }
-    box.querySelector("#stroop-meter").style.setProperty("--p", done / STROOP_WORDS);
-    acSet("stroop-n", `${done}/${STROOP_WORDS}`);
-    acSet("stroop-right", right);
-    if (done < STROOP_WORDS) return ask();
-    choices.hidden = true;
-    const wrong = STROOP_WORDS - right;
-    const secs = (Date.now() - began) / 1000;
-    const total = Math.round((secs + wrong) * 10) / 10; // a second more for each mistake
-    const s = acStat("stroop");
-    const counts = right >= 15; // tapping at random doesn't set a time
-    const best = counts && (!s.best || total < s.best);
-    if (best) s.best = total;
+  const score = (points, from) => {
+    at.score += points;
+    s.score += points;
+    acFloat(from, `+${acNum(points)}`, "var(--torch)");
+  };
+  // The pill says what happened to the last word, then empties.
+  const say = (text, kind) => {
+    picked = [];
+    tapping = false;
+    draw();
+    now.textContent = text;
+    now.className = `scr-now ${kind}`;
+    acLater(() => !picked.length && draw(), 900);
+  };
+  const finish = () => {
+    over = true;
+    acFlare("done");
+    const secs = Math.max(1, Math.round(at.secs + (Date.now() - began) / 1000));
+    const hints = at.hints, bonus = at.bonus.length, done = s.level;
+    const extra = SCRAMBLE_CLEAR + (hints ? 0 : SCRAMBLE_CLEAN);
+    score(extra, box.querySelector(".scr-ribbon"));
+    acSet("scramble-score", acNum(s.score));
+    const points = at.score;
+    s.best = Math.max(s.best, done);
+    s.level++;
     s.plays++;
+    delete s.now;
     acSave();
-    if (counts) acCount(105, secs, wrong);
-    if (best) acSet("stroop-best", `${total}s`);
-    acResult(box, `${right} of ${STROOP_WORDS}`, counts ? `${total}s with penalties${best ? " · New best!" : ""}` : "Get 15 right to set a time.", () => stroopGame(box), { win: counts, best, stars: !counts ? 0 : total <= 20 ? 3 : total <= 30 ? 2 : 1 });
+    acCount(107, secs, hints);
+    acLater(() => acResult(box, `Level ${done} complete!`, `+${acNum(points)} points · ${bonus} bonus word${bonus === 1 ? "" : "s"} · ${hints} hint${hints === 1 ? "" : "s"}`, () => scrambleOpen(box), { win: true, stars: !hints ? 3 : hints <= 2 ? 2 : 1, label: "Next level", hero: "ember-triumphant" }), 900);
   };
-}
-
-/* ---------- Reaction Test: five taps, averaged ---------- */
-
-const REACT_TRIES = 5;
-
-function reactGame(box) {
-  let times = [], phase = "idle", shownAt = 0, began = 0;
-  box.innerHTML = `
-    ${acHud([["react-n", `0/${REACT_TRIES}`, "Try"], ["react-last", "–", "Last"], ["react-best", acStat("reaction").best ? `${acStat("reaction").best} ms` : "–", "Best average"]])}
-    <p class="ac-status">When the pad turns green, tap as fast as you can.</p>
-    <button type="button" class="react-pad idle">Tap to start</button>`;
-  const pad = box.querySelector(".react-pad");
-  const set = (p, text) => {
-    phase = p;
-    pad.className = `react-pad ${p}`;
-    pad.textContent = text;
-  };
-  const arm = () => {
-    set("wait", "Wait…");
-    acLater(() => {
-      set("go", "Tap!");
-      shownAt = performance.now();
-    }, acRand(1200, 3500));
-  };
-  const tap = () => {
-    if (phase === "idle") { began = Date.now(); return arm(); }
-    if (phase === "wait") { acClear(); acBuzz([60, 40, 60]); acShake(pad); return set("soon", "Too soon! Tap to try again."); }
-    if (phase === "soon" || phase === "between") return arm();
-    if (phase !== "go") return;
-    const ms = Math.round(performance.now() - shownAt);
-    times.push(ms);
+  const found = (word, spelledIt = false) => {
+    at.found.push(word);
+    const row = box.querySelector(`[data-word="${word}"]`);
+    if (spelledIt) {
+      at.streak++;
+      score(SCRAMBLE_PTS[word.length] * Math.min(at.streak, 3), row);
+      host("triumphant", acPick(SCRAMBLE_CHEERS));
+      if (at.streak >= 2) acStamp(`Combo ${combo()}`, "var(--ember)");
+    }
+    board(word);
+    flare();
     acBuzz(15);
-    acSet("react-n", `${times.length}/${REACT_TRIES}`);
-    acSet("react-last", `${ms} ms`);
-    const [rating, color] = ms < 230 ? ["Blazing!", "var(--torch)"] : ms < 300 ? ["Hot!", "var(--spark)"] : ms < 400 ? ["Warm", "var(--sizzle)"] : ["Wake up!", "var(--ember)"];
-    acStamp(rating, color);
-    if (ms < 300) burstFrom(pad);
-    if (times.length < REACT_TRIES) return set("between", `${ms} ms. Tap for the next one.`);
-    const avg = Math.round(times.reduce((a, b) => a + b, 0) / REACT_TRIES);
-    const s = acStat("reaction"), best = !s.best || avg < s.best;
-    if (best) s.best = avg;
-    s.plays++;
+    burstFrom(box.querySelector(`[data-word="${word}"]`));
     acSave();
-    acCount(106, (Date.now() - began) / 1000);
-    acSet("react-best", `${s.best} ms`);
-    set("done", `${avg} ms`);
-    acResult(box, `${avg} ms average`, best ? "New best!" : `Your best is ${s.best} ms.`, () => reactGame(box), { win: true, best, stars: avg < 250 ? 3 : avg < 330 ? 2 : 1 });
+    if (at.found.length === level.find.length) finish();
   };
-  pad.onpointerdown = tap;
-  pad.onkeydown = (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); tap(); } };
+  const submit = () => {
+    const word = spelled();
+    if (over || word.length < 2) return say("", "");
+    if (word.length < 3) return say("Too short", "");
+    if (at.found.includes(word) || at.bonus.includes(word)) return say("Already found", "");
+    if (level.find.includes(word)) {
+      say(word, "good");
+      return found(word, true);
+    }
+    if (level.extra.includes(word)) {
+      at.bonus.push(word);
+      score(SCRAMBLE_BONUS, now);
+      if (++s.toward >= SCRAMBLE_PER_HINT) {
+        s.toward = 0;
+        s.hints++;
+        at.earned++;
+        hintCount();
+        acFloat(hints, "+1 hint", "var(--ember)");
+        host("triumphant", "Free hint unlocked!");
+        meter(SCRAMBLE_PER_HINT); // fills right up, then starts again
+        acLater(meter, 1400);
+      } else {
+        const more = SCRAMBLE_PER_HINT - s.toward;
+        host("triumphant", `Bonus word! ${more} more for a free hint.`);
+        meter();
+      }
+      acSave();
+      board();
+      flare();
+      acBuzz(15);
+      return say(`Bonus: ${word}`, "good");
+    }
+    acBuzz([60, 40, 60]);
+    say(word, "bad");
+    acShake(now);
+    at.streak = 0;
+    at.flames--;
+    box.querySelector("#scramble-flames").innerHTML = flamesHtml(at.flames);
+    host("curious", at.flames === 1 ? "Careful, one flame left." : "Hmm, not that one.");
+    acSave();
+    board();
+    if (!at.flames) fail();
+  };
+  // No flames left: the level starts over, without the points it had earned.
+  const fail = () => {
+    over = true;
+    const done = at.found.length;
+    s.score -= at.score;
+    s.hints = Math.max(0, s.hints - at.earned); // or restarting would farm them
+    s.toward = at.toward0;
+    s.plays++;
+    delete s.now;
+    acSave();
+    acLater(() => acResult(box, "Out of flames!", `You found ${done} of ${level.find.length} words.`, () => scrambleOpen(box), { label: "Try again", hero: "ember-curious" }), 700);
+  };
+  const add = (i) => {
+    if (over || picked.includes(i)) return;
+    picked.push(i);
+    acBuzz(8);
+    draw();
+  };
+  // Swiping: the pointer picks up each letter it crosses; going back over the one before drops the last.
+  const point = (e) => {
+    const r = wheel.getBoundingClientRect();
+    return [((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100];
+  };
+  const under = ([x, y]) => keys.findIndex((_, i) => {
+    const [a, b] = spot(order.indexOf(i));
+    return Math.hypot(a - x, b - y) < 13;
+  });
+  wheel.onpointerdown = (e) => {
+    const i = under(point(e));
+    if (over || i < 0) return;
+    e.preventDefault();
+    wheel.setPointerCapture?.(e.pointerId);
+    if (!tapping) picked = [];
+    drag = { first: i, moved: false };
+    add(i);
+  };
+  wheel.onpointermove = (e) => {
+    if (!drag) return;
+    const p = point(e), i = under(p);
+    if (i >= 0 && i !== drag.first) drag.moved = true;
+    if (i >= 0 && i === picked.at(-2)) picked.pop();
+    else if (i >= 0) add(i);
+    draw(p);
+  };
+  wheel.onpointerup = () => {
+    if (!drag) return;
+    const swiped = drag.moved;
+    drag = null;
+    if (swiped) return submit();
+    tapping = true; // tapped one at a time: the word above sends it
+    draw();
+  };
+  wheel.onpointercancel = () => { drag = null; picked = []; draw(); };
+  // Enter or Space on a focused letter (pointers are handled above).
+  wheel.onclick = (e) => {
+    const b = e.target.closest("[data-letter]");
+    if (b && !e.detail) { tapping = true; add(Number(b.dataset.letter)); }
+  };
+  now.onclick = () => picked.length && submit();
+  box.querySelector("#scramble-shuffle").onclick = () => {
+    if (over) return;
+    order = scrambleMix(order);
+    picked = [];
+    place();
+    draw();
+    acBuzz(8);
+  };
+  box.querySelector("#scramble-hint").onclick = () => {
+    const word = level.find.find((w) => !at.found.includes(w));
+    if (over || !word) return;
+    if (!s.hints) return host("curious", `Find ${SCRAMBLE_PER_HINT - s.toward} more bonus word${SCRAMBLE_PER_HINT - s.toward === 1 ? "" : "s"} for a hint.`);
+    s.hints--;
+    hintCount();
+    at.shown[word] = (at.shown[word] || 0) + 1;
+    at.hints++;
+    at.streak = 0;
+    host("curious", "Here's a letter.");
+    acSave();
+    if (at.shown[word] >= word.length) return found(word);
+    board();
+  };
+  scrambleKey = (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "Enter" && picked.length) { e.preventDefault(); return submit(); }
+    if (e.key === "Backspace") { e.preventDefault(); picked.pop(); return draw(); }
+    const i = letters.findIndex((l, k) => l === e.key.toLowerCase() && !picked.includes(k));
+    if (i >= 0) { tapping = true; add(i); }
+  };
+  // Time on the level adds up over visits.
+  const bank = () => {
+    at.secs += (Date.now() - began) / 1000;
+    began = Date.now();
+    if (!over) acSave();
+  };
+  scrambleLeave = bank;
+  place();
+  board();
+  draw();
+  hintCount();
+  meter();
+}
+let scrambleLeave = null;
+// A new order for the wheel.
+function scrambleMix(list) {
+  const start = list.map((_, i) => i);
+  const was = typeof list[0] === "number" ? list.join() : start.join();
+  let out;
+  do out = memShuffle([...start]); while (out.join() === was);
+  return out;
+}
+function scrambleOpen(box) {
+  acClear();
+  scrambleGame(box);
 }
 
 /* ---------- the arcade dialog ---------- */
 
 const AC_GAMES = {
-  says: ["Spark Says", saysGame],
-  mines: ["Hot Spots", hotGame],
   merge: ["Heat Merge", mergeGame],
-  math: ["Mental Math", mathGame],
-  stroop: ["Stroop Test", stroopGame],
-  reaction: ["Reaction Test", reactGame],
+  scramble: ["Word Scramble", scrambleGame],
 };
+
+// The rest countdown above an arcade game (session.js ticks it). When the rest ends the game closes.
+function arcadeRestTick() {
+  const dlg = $("#arcade");
+  let bar = $("#arcade-rest");
+  if (!dlg?.open || !session?.rest || session.rest.up) return void bar?.remove();
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "arcade-rest";
+    bar.className = "sudoku-rest";
+    bar.innerHTML = `<span class="sr-track"><i></i></span><span class="sr-txt"></span>`;
+    dlg.querySelector(".bb-tabs").after(bar);
+  }
+  const item = sessItem(session.rest.id);
+  bar.style.setProperty("--p", restLeft() / session.rest.total);
+  bar.querySelector(".sr-txt").innerHTML = `<b>${fmtRest(restLeft())}</b> rest left · ${esc(item?.name ?? "")}`;
+}
 
 function openArcade(id) {
   const [name, start] = AC_GAMES[id];
+  const open = $("#arcade").open; // switching tabs swaps the game in place: no dialog closing and reopening
+  if (open) {
+    scrambleLeave?.(); // bank the game being left
+    scrambleLeave = null;
+    $("#arcade").querySelectorAll(".ac-float, .ac-stamp, .ac-flash, .ac-confetti, .burst").forEach((el) => el.remove());
+  }
   acClear();
-  mergeKey = null;
+  mergeKey = scrambleKey = null;
   $("#arcade-title").textContent = name;
   const box = $("#arcade-play");
   box.replaceChildren();
-  $("#arcade").showModal();
+  $("#arcade").dataset.game = id; // each game has its own colors
+  for (const t of $("#arcade").querySelectorAll("[data-bb]")) {
+    t.classList.toggle("active", t.dataset.bb === id);
+    t.setAttribute("aria-selected", t.dataset.bb === id);
+  }
+  if (!open) $("#arcade").showModal();
+  $("#arcade").scrollTop = 0;
   start(box);
+  arcadeRestTick();
 }
 
 $("#arcade-close").addEventListener("click", () => $("#arcade").close());
-$("#arcade").addEventListener("keydown", (e) => mergeKey?.(e));
+$("#arcade").addEventListener("keydown", (e) => (mergeKey || scrambleKey)?.(e));
 $("#arcade").addEventListener("close", () => {
   if ($("#arcade").open) return; // already on to another game (the event arrives late)
+  scrambleLeave?.();
+  $("#arcade-rest")?.remove();
   acClear();
-  mergeKey = null;
+  mergeKey = scrambleKey = scrambleLeave = null;
   $("#arcade-play").replaceChildren();
   $("#arcade").querySelectorAll(".ac-float, .ac-stamp, .ac-flash, .ac-confetti, .burst").forEach((el) => el.remove());
   if (current?.view === "brain") renderBrain(); // fresh numbers after a game
@@ -742,35 +710,20 @@ $("#arcade").addEventListener("close", () => {
 /* ---------- the page ---------- */
 
 function renderBrain() {
-  const plural = (n, one, many = `${one}s`) => `${acNum(n)} ${n === 1 ? one : many}`;
   const s = acStats;
-  const rooms = [
-    ["Memory Lab", "var(--ember)", [
-      ["memory", "cards", "Memory Match", memStats.cleared ? plural(memStats.cleared, "board") + " cleared" : "Match the squad cards"],
-      ["says", "party", "Spark Says", s.says?.best ? `Best: ${s.says.best} in a row` : "Repeat the pattern"],
-    ]],
-    ["Logic Chamber", "var(--blaze)", [
-      ["sudoku", "sudoku", "Sudoku", sudokuStats.completed ? `${acNum(sudokuStats.completed)} solved` : "4×4 or 9×9"],
-      ["mines", "fire", "Hot Spots", s.mines?.best ? `Best: ${s.mines.best}s` : "Dodge the hidden flames"],
-    ]],
-    ["Number Crunch", "var(--sizzle)", [
-      ["merge", "bolt", "Heat Merge", s.merge?.best ? `Best: ${acNum(s.merge.best)}` : "Merge your way up"],
-      ["math", "checklist", "Mental Math", s.math?.best ? `Best: ${s.math.best} in 60s` : "60 seconds of sums"],
-    ]],
-    ["Focus Zone", "var(--torch)", [
-      ["stroop", "search", "Stroop Test", s.stroop?.best ? `Best: ${s.stroop.best}s` : "Ink beats the word"],
-      ["reaction", "stopwatch", "Reaction Test", s.reaction?.best ? `Best: ${s.reaction.best} ms` : "How fast are you?"],
-    ]],
+  const games = [
+    ["sudoku", "sudoku", "Sudoku", "var(--blaze)", sudokuStats.completed ? `${acNum(sudokuStats.completed)} solved` : "4×4 or 9×9"],
+    ["memory", "cards", "Memory Match", "var(--ember)", memStats.cleared ? `${acNum(memStats.cleared)} ${memStats.cleared === 1 ? "board" : "boards"} cleared` : "Match the squad cards"],
+    ["merge", "bolt", "Heat Merge", "var(--torch)", s.merge?.best ? `Best: ${acNum(s.merge.best)}` : "Merge your way up"],
+    ["scramble", "pencil", "Word Scramble", "var(--sizzle)", s.scramble?.score ? `Level ${s.scramble.level} · ${acNum(s.scramble.score)} pts` : "Swipe to find words"],
   ];
   app.innerHTML = `
     <header class="page-head"><h1>Brain Academy</h1></header>
     <section class="ba-hero"><span class="ba-embers" aria-hidden="true">${"<i></i>".repeat(10)}</span>${idleSprite("ember", { cls: "ba-art" })}<p><b>Ember</b>Class is in session. Train your head too.</p></section>
-    ${rooms.map(([room, color, games], r) => `
-      <h2 class="ba-room" style="--room:${color};--i:${r * 2}">${room}</h2>
-      <div class="ba-pair" style="--room:${color}">${games.map(([id, icon, name, line], g) => `
-        <button type="button" class="ba-tile" data-act="brain-play" data-game="${id}" style="--i:${r * 2 + g}">
-          <img src="/icons/${icon}.webp" width="52" height="52" alt=""><b>${name}</b><small>${esc(line)}</small>
-        </button>`).join("")}</div>`).join("")}`;
+    <div class="ba-pair">${games.map(([id, icon, name, color, line], i) => `
+      <button type="button" class="ba-tile" data-act="brain-play" data-game="${id}" style="--room:${color};--i:${i}">
+        <img src="/icons/${icon}.webp" width="52" height="52" alt=""><b>${name}</b><small>${esc(line)}</small>
+      </button>`).join("")}</div>`;
 }
 
 app.addEventListener("click", (e) => {
