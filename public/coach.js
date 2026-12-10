@@ -216,15 +216,16 @@ const COACH_STEPS = [
   },
   {
     who: "ember", when: (c) => c.brainBreaks,
-    say: () => "I've got two games: sudoku, or a memory match with the squad's cards. Is either fine, or do you have a favorite?",
-    ask: { type: "one", key: "brainGame", options: () => [
-      { id: "either", label: "Either is fine", detail: "Mix it up" },
+    say: () => "I've got four games: sudoku, a memory match, Heat Merge and Word Scramble. Which ones do you like? Pick as many as you want.",
+    ask: { type: "many", key: "brainGame", min: 1, max: 4, options: () => [
       { id: "sudoku", label: "Sudoku", detail: "Numbers" },
       { id: "memory", label: "Memory", detail: "Flip and match" },
+      { id: "merge", label: "Heat Merge", detail: "Slide and combine" },
+      { id: "scramble", label: "Word Scramble", detail: "Swipe to find words" },
     ] },
   },
   { who: "ember", say: (c) => (c.brainBreaks
-    ? `${c.brainGame === "memory" ? "Memory it is!" : c.brainGame === "sudoku" ? "Sudoku it is!" : "Both, then!"} Look for me on the rest screen, and you can switch games anytime. Sizzle, you're up!`
+    ? `${{ memory: "Memory it is!", sudoku: "Sudoku it is!", merge: "Heat Merge it is!", scramble: "Word Scramble it is!" }[(c.brainGame || [])[0]] && c.brainGame.length === 1 ? { memory: "Memory it is!", sudoku: "Sudoku it is!", merge: "Heat Merge it is!", scramble: "Word Scramble it is!" }[c.brainGame[0]] : "Great picks!"} Look for me on the rest screen, and you can switch games anytime. Sizzle, you're up!`
     : "No worries. Sizzle, you're up!") },
   { who: "sizzle", say: () => "Hi! I'm Sizzle. Training is only half of it, so let's sort out your food." },
   {
@@ -331,7 +332,7 @@ function newCoachChat() {
       ...(p.goal || PLAN_GOALS[g.plan] ? { goal: p.goal || g.plan } : {}),
       ...(p.experience ? { experience: p.experience } : {}),
       ...(p.goal ? { cardioGoalMin: p.cardioGoalMin || 0, brainBreaks: !!p.brainBreaks } : {}),
-      ...(p.brainGame ? { brainGame: p.brainGame } : {}),
+      ...(p.brainGame ? { brainGame: p.brainGame === "either" ? ["sudoku", "memory", "merge", "scramble"] : p.brainGame.split(",") } : {}),
       ...(g.activity ? { activity: g.activity } : {}),
       ...(g.sex ? { sex: g.sex } : {}),
     },
@@ -398,6 +399,7 @@ async function renderCoach() {
   const hash = location.hash;
   if (hash.startsWith("#/coach/diy")) return renderDiy(hash === "#/coach/diy/edit");
   if (hash === "#/coach/plan") return coachPlan ? drawCoachPlanScreen() : void (location.hash = "#/coach");
+  if (hash === "#/coach/welcome") return renderOnboarding(); // a new member's first run: full screen (onboarding.js)
   if (!coachChat || coachChat.started) newCoachChat(); // a finished chat never reopens
   if (hash === "#/coach/welcome" && !coachChat.trail.length) coachChat.welcome = true; // a new member's first hello
   // "Build my plan" goes straight into the plan chat; #/coach asks first.
@@ -634,7 +636,7 @@ async function coachBuild() {
 async function coachSaveProfile(c, later) {
   ({ profile: coachProfile } = await api("coach/profile", {
     method: "PUT",
-    body: { goal: c.goal, experience: c.experience, cardioGoalMin: c.cardioGoalMin || 0, cardioKinds: c.cardioKinds || [], brainBreaks: !!c.brainBreaks, brainGame: c.brainBreaks ? c.brainGame || "either" : "", planLater: later },
+    body: { goal: c.goal, experience: c.experience, cardioGoalMin: c.cardioGoalMin || 0, cardioKinds: c.cardioKinds || [], brainBreaks: !!c.brainBreaks, brainGame: c.brainBreaks ? (Array.isArray(c.brainGame) && c.brainGame.length && c.brainGame.length < 4 ? c.brainGame.join(",") : "either") : "", planLater: later },
   }));
   const have = new Set(exercises.filter((x) => x.kind === "cardio").map((x) => cardioIcon(x.name, x.icon)));
   const NAMES = { run: "Running", walk: "Walking", bike: "Cycling", row: "Rowing", swim: "Swimming", yoga: "Yoga", climb: "Climbing", skate: "Skating", box: "Boxing", dance: "Dancing", hike: "Hiking" };
@@ -757,7 +759,7 @@ function coachPlanCard(plan, { fresh = false, intro = false } = {}) {
   const todayWd = new Date().getDay();
   return `<section class="coach-plan${fresh ? " fresh" : ""}${intro ? " intro" : ""}">
     <header class="cp-head">
-      <div class="cp-art" aria-hidden="true">${["blaze", "torch", "spark"].map((w) => `<img src="${SQUAD_FACE[w]}" width="56" height="56" alt="">`).join("")}</div>
+      <div class="cp-art" aria-hidden="true">${["blaze", "spark", "torch", "ember", "sizzle"].map((w) => `<img src="${SQUAD_FACE[w]}" width="56" height="56" alt="">`).join("")}</div>
       <span class="duo-kicker">Your week</span>
       <h2>${esc(plan.splitName)}</h2>
       ${plan.summary ? `<p>${esc(plan.summary)}</p>` : ""}

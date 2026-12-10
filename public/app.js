@@ -3131,6 +3131,9 @@ function sudokuLoad() {
 // a short rest also gets the quick 4×4.
 let sudokuCombo = 0; // right answers in a row, for the combo pop
 function openSudoku({ rest = false, game } = {}) {
+  // Their favorite from Ember can be one of the two arcade games.
+  const favs = (coachProfile?.brainGame || "").split(",").filter((g) => g && g !== "either");
+  if (!game && favs.length && favs.every((g) => g === "merge" || g === "scramble")) return openArcade(favs[0]);
   if (rest && session?.rest && restLeft() <= 150 && S_N !== 4) setSudokuSize(4);
   sudokuCombo = 0;
   sudoku = sudokuLoad();
@@ -3149,7 +3152,7 @@ function openSudoku({ rest = false, game } = {}) {
   const pref = coachProfile?.brainGame;
   let last = "sudoku";
   try { last = localStorage.getItem(BB_GAME_KEY) || "sudoku"; } catch { /* storage blocked */ }
-  showBrainGame(game || (pref === "sudoku" || pref === "memory" ? pref : last), { rest: !!session?.rest });
+  showBrainGame(game || (pref && pref !== "either" && !pref.split(",").includes(last) ? pref.split(",").find((g) => g === "sudoku" || g === "memory") || last : last), { rest: !!session?.rest });
   drawRestPill?.();
 }
 

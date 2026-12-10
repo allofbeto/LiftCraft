@@ -414,7 +414,7 @@ function cleanProfile(b) {
     cardioGoalMin: minutes > 0 && minutes <= 1200 ? minutes : 0,
     cardioKinds: Array.isArray(b?.cardioKinds) ? [...new Set(b.cardioKinds)].filter((k) => CARDIO_KINDS.includes(k)) : [],
     brainBreaks: b?.brainBreaks === true,
-    brainGame: b?.brainBreaks === true && ["either", "sudoku", "memory"].includes(b?.brainGame) ? b.brainGame : "", // Ember's games: either, or a favorite
+    brainGame: b?.brainBreaks === true && typeof b?.brainGame === "string" ? (b.brainGame === "either" ? "either" : [...new Set(b.brainGame.split(","))].filter((g) => ["sudoku", "memory", "merge", "scramble"].includes(g)).join(",") || "either") : "", // Ember's games: either, or a favorite
     planLater: b?.planLater === true, // chatted, but wants the training plan built another time
     updatedAt: Date.now(),
   };
