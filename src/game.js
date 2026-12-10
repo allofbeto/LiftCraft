@@ -56,7 +56,7 @@ const dayNumber = (day) => Math.floor(toDate(day) / 864e5);
 
 async function loadLog(env, userId) {
   const q = (sql) => env.DB.prepare(sql).bind(userId);
-  const [sets, meals, water, puzzles, goals, plans, user, swaps] = await env.DB.batch([
+  const [sets, meals, water, puzzles, goals, plans, user, swaps, rests] = await env.DB.batch([
     q(`SELECT s.day, s.exercise_id AS ex, s.weight, s.unit, COALESCE(s.reps, MIN(s.reps_left, s.reps_right)) AS reps,
               s.duration_sec AS sec, s.style, x.kind FROM sets s JOIN exercises x ON x.id = s.exercise_id
        WHERE s.user_id = ? ORDER BY s.day, s.id`),
@@ -67,6 +67,7 @@ async function loadLog(env, userId) {
     q("SELECT status, answers, plan, started_at, ended_at FROM coach_plans WHERE user_id = ? AND status IN ('active', 'ended') AND started_at IS NOT NULL ORDER BY started_at"),
     q("SELECT game_start, water_goal, level_seen FROM users WHERE id = ?"),
     q("SELECT day FROM quest_swaps WHERE user_id = ?"),
+    q("SELECT day FROM rest_days WHERE user_id = ?"),
   ]);
   return {
     sets: sets.results,
@@ -74,6 +75,7 @@ async function loadLog(env, userId) {
     water: new Map(water.results.map((r) => [r.day, r.glasses])),
     puzzles: new Map(puzzles.results.map((r) => [r.day, r.n])),
     swaps: new Set(swaps.results.map((r) => r.day)), // days the workout quest was swapped out
+    rest: new Set(rests.results.map((r) => r.day)), // days a rest day was spent on: they count
     protein: goals.results[0]?.protein || 0,
     plans: plans.results.map((r) => ({
       ...JSON.parse(r.plan),
@@ -162,6 +164,7 @@ function questsFor(day, log, facts) {
 /* ---------- streak ---------- */
 
 function dayCounts(day, log, facts) {
+  if (log.rest.has(day)) return true; // a rest day keeps the streak
   const plan = planOn(log, day);
   const trained = (facts.get(day)?.any || 0) > 0;
   if (plan && !log.swaps.has(day)) return trained || !plan.days.some((d) => d.weekday === weekday(day)); // planned rest days count
@@ -246,6 +249,19 @@ export async function gameStats(env, userId, today) {
 
 const validDay = (d) => DAY_RE.test(d || "");
 
+const REST_MAX = 3; // rest days that can be held at once
+const REST_BACK = 7; // how far back one can be spent
+
+// A brain break, a logged meal or a finished guided workout on that day.
+async function doneAThing(env, userId, day) {
+  const r = await env.DB.prepare(
+    `SELECT (SELECT 1 FROM meal_items WHERE user_id = ?1 AND day = ?2 LIMIT 1) AS m,
+            (SELECT 1 FROM puzzle_solves WHERE user_id = ?1 AND day = ?2 LIMIT 1) AS b,
+            (SELECT 1 FROM feed WHERE user_id = ?1 AND kind = 'workout' AND json_extract(data, '$.day') = ?2 LIMIT 1) AS g`,
+  ).bind(userId, day).first();
+  return !!(r.m || r.b || r.g);
+}
+
 // GET /api/game?day=YYYY-MM-DD (the app's local today), POST /api/game/seen,
 // GET|PUT /api/water, POST /api/puzzles
 export async function handleGame(request, env, user, url, { resource, sub, method, body }) {
@@ -267,6 +283,16 @@ export async function handleGame(request, env, user, url, { resource, sub, metho
     return json({ day, glasses: w.results[0]?.glasses || 0, goal: u.results[0]?.water_goal || 8 });
   }
 
+  // The brain breaks of one day, oldest first (the day sheet on Home lists them).
+  if (resource === "puzzles" && method === "GET") {
+    const day = url.searchParams.get("day");
+    if (!validDay(day)) return json({ error: "Enter a valid day." }, 400);
+    const { results } = await env.DB.prepare(
+      "SELECT size, seconds, mistakes FROM puzzle_solves WHERE user_id = ? AND day = ? ORDER BY created_at, id",
+    ).bind(user.id, day).all();
+    return json({ day, solves: results });
+  }
+
   if (resource === "puzzles" && method === "POST") {
     const size = Number(body.size);
     const seconds = Math.round(Number(body.seconds));
@@ -283,6 +309,34 @@ export async function handleGame(request, env, user, url, { resource, sub, metho
     if (!validDay(body.day)) return json({ error: "Enter a valid day." }, 400);
     await env.DB.prepare("INSERT OR IGNORE INTO quest_swaps (user_id, day) VALUES (?, ?)").bind(user.id, body.day).run();
     return json({ ok: true });
+  }
+
+  // Rest days. earn: today and yesterday both had a brain break, a meal or a guided workout (and neither
+  // already paid for one) -> +1, up to REST_MAX. apply: spend one on a day that missed, within the last week.
+  if (resource === "game" && sub === "rest" && method === "POST") {
+    const today = body.today;
+    if (!validDay(today)) return json({ error: "Enter a valid day." }, 400);
+    const u = await env.DB.prepare("SELECT rest_tokens AS t, rest_credit AS c FROM users WHERE id = ?").bind(user.id).first();
+    if (body.action === "earn") {
+      const yesterday = addDays(today, -1);
+      if (u.t >= REST_MAX || (u.c && u.c >= yesterday)) return json({ earned: false, tokens: u.t });
+      const [a, b] = await Promise.all([doneAThing(env, user.id, today), doneAThing(env, user.id, yesterday)]);
+      if (!a || !b) return json({ earned: false, tokens: u.t });
+      await env.DB.prepare("UPDATE users SET rest_tokens = rest_tokens + 1, rest_credit = ? WHERE id = ?").bind(today, user.id).run();
+      return json({ earned: true, tokens: u.t + 1 });
+    }
+    if (body.action === "apply") {
+      const day = body.day;
+      if (!validDay(day) || day > today || day < addDays(today, -REST_BACK)) return json({ error: "Pick a day from the last week." }, 400);
+      const log = await loadLog(env, user.id);
+      const facts = dayFacts(log);
+      if (log.rest.has(day) || dayCounts(day, log, facts)) return json({ error: "That day already counts." }, 409);
+      const spent = await env.DB.prepare("UPDATE users SET rest_tokens = rest_tokens - 1 WHERE id = ? AND rest_tokens > 0").bind(user.id).run();
+      if (!spent.meta.changes) return json({ error: "No rest days to spend." }, 409);
+      await env.DB.prepare("INSERT OR IGNORE INTO rest_days (user_id, day) VALUES (?, ?)").bind(user.id, day).run();
+      return json({ ok: true, tokens: u.t - 1 });
+    }
+    return json({ error: "Unknown rest action." }, 400);
   }
 
   if (resource === "game" && sub === "seen" && method === "POST") {

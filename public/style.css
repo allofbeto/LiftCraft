@@ -3618,11 +3618,11 @@ dialog#sudoku, dialog#arcade { scrollbar-gutter:stable both-edges; } /* a taller
 :root { --fire-1:#ffd23f; --fire-2:#ff9600; --fire-3:#ff4b1f; --fire-4:#c9200d; --char:#2a1d26;
   --w-a:#ffd23f; --w-b:#ff9600; --w-c:#ff4b1f; --w-d:#c9200d; --w-lit:saturate(1.35) brightness(1.06); --w-now:hue-rotate(-14deg) saturate(1.7) brightness(1.08); }
 /* Week themes: a = highlight, b = mid, c = hot, d = deep; lit/now tint the gold coin art. Set on a node, a trail piece or the section. */
-.wk-torch  { --w-a:#ffd23f; --w-b:#ff9600; --w-c:#ff4b1f; --w-d:#c9200d; --w-lit:saturate(1.35) brightness(1.06); --w-now:hue-rotate(-14deg) saturate(1.7) brightness(1.08); }
-.wk-sizzle { --w-a:#d7ff8a; --w-b:#58cc02; --w-c:#2e9e00; --w-d:#1b6b00; --w-lit:hue-rotate(66deg) saturate(.8) brightness(.98); --w-now:hue-rotate(72deg) saturate(1.1) brightness(1.04); }
-.wk-ember  { --w-a:#a8e6ff; --w-b:#1cb0f6; --w-c:#0a8fd6; --w-d:#065a8c; --w-lit:hue-rotate(165deg) saturate(1) brightness(1.05); --w-now:hue-rotate(172deg) saturate(1.3) brightness(1.1); }
-.wk-blaze  { --w-a:#ecc8ff; --w-b:#ce82ff; --w-c:#a45ae8; --w-d:#6a2fa8; --w-lit:hue-rotate(248deg) saturate(.9) brightness(1.1); --w-now:hue-rotate(255deg) saturate(1.2) brightness(1.15); }
-.wk-spark  { --w-a:#fff3a0; --w-b:#ffc800; --w-c:#f0a000; --w-d:#a86a00; --w-lit:hue-rotate(8deg) saturate(1.5) brightness(1.15); --w-now:hue-rotate(10deg) saturate(1.8) brightness(1.2); }
+.wk-torch  { --w-a:#ffd23f; --w-b:#ff9600; --w-c:#ff4b1f; --w-d:#c9200d; --w-lit:brightness(1); --w-now:saturate(1.12) brightness(1.08); }
+.wk-sizzle { --w-a:#d7ff8a; --w-b:#58cc02; --w-c:#2e9e00; --w-d:#1b6b00; --w-lit:brightness(1); --w-now:saturate(1.12) brightness(1.08); }
+.wk-ember  { --w-a:#a8e6ff; --w-b:#1cb0f6; --w-c:#0a8fd6; --w-d:#065a8c; --w-lit:brightness(1); --w-now:saturate(1.12) brightness(1.08); }
+.wk-blaze  { --w-a:#ecc8ff; --w-b:#ce82ff; --w-c:#a45ae8; --w-d:#6a2fa8; --w-lit:brightness(1); --w-now:saturate(1.12) brightness(1.08); }
+.wk-spark  { --w-a:#fff3a0; --w-b:#ffc800; --w-c:#f0a000; --w-d:#a86a00; --w-lit:brightness(1); --w-now:saturate(1.12) brightness(1.08); }
 
 .duo-hero.compact { margin:4px 0 12px; }
 .duo-hero.compact h1 { font-size:30px; margin:0; }
@@ -3649,12 +3649,12 @@ dialog#sudoku, dialog#arcade { scrollbar-gutter:stable both-edges; } /* a taller
 /* Home doesn't scroll: the header and banner stay put and only the trail moves. */
 body:has(.home-shell) { overflow:hidden; }
 #app:has(.home-shell) { padding-bottom:0; }
-.home-shell { display:flex; flex-direction:column; height:calc(100dvh - max(16px, env(safe-area-inset-top)) - 100px - env(safe-area-inset-bottom)); min-height:380px; }
+.home-shell { display:flex; flex-direction:column; height:calc(100dvh - max(16px, env(safe-area-inset-top))); min-height:460px; }
 .home-shell > * { flex:none; }
 .home-shell > #home-journey { flex:1; min-height:0; display:flex; flex-direction:column; }
 .jr-stage { position:relative; flex:1; min-height:0; margin:8px -4px 0; }
-.jr-map { position:absolute; inset:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; -webkit-overflow-scrolling:touch;
-  mask-image:linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 26px), transparent); -webkit-mask-image:linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 26px), transparent); }
+.jr-map { position:absolute; inset:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; -webkit-overflow-scrolling:touch; padding-bottom:112px; /* the nav floats over the trail; this lets the last stone scroll clear of it */
+  mask-image:linear-gradient(to bottom, transparent, #000 18px); -webkit-mask-image:linear-gradient(to bottom, transparent, #000 18px); }
 .jr-map::-webkit-scrollbar { display:none; }
 .jr-skel { display:block; flex:1; margin-top:16px; border-radius:20px; }
 
@@ -3689,12 +3689,13 @@ body:has(.home-shell) { overflow:hidden; }
 .jr-node { position:absolute; transform:translate(-50%, -50%); display:grid; justify-items:center; }
 /* A day's coin is the artwork in /journey: the thick-edged coin at rest, the thin-edged one when pressed.
    Other states tint the same art. */
-.jr-coin { --tint:none; --glow:transparent; position:relative; display:block; width:64px; height:64px; padding:0; border:0; background:none; }
+.jr-coin { --tint:brightness(1); --glow:transparent; position:relative; display:block; width:64px; height:64px; padding:0; border:0; background:none; }
 .jr-coin img { position:absolute; left:50%; top:50%; width:78px; height:78px; max-width:none; translate:-50% -50%; pointer-events:none; user-select:none;
   filter:var(--tint) drop-shadow(0 0 10px var(--glow)); transition:transform 90ms ease; }
 .jr-coin .c-down { visibility:hidden; }
-.jr-node.pressed .c-up, .jr-coin:active .c-up { visibility:hidden; }
-.jr-node.pressed .c-down, .jr-coin:active .c-down { visibility:visible; transform:translateY(3px); }
+.jr-node.pressed .c-up, .jr-coin:not(:disabled):active .c-up { visibility:hidden; }
+.jr-node.pressed .c-down, .jr-coin:not(:disabled):active .c-down { visibility:visible; transform:translateY(3px); }
+.jr-coin:disabled { cursor:default; }
 .c-badge { position:absolute; right:-4px; top:-4px; display:grid; place-items:center; width:24px; height:24px; border-radius:50%; background:var(--card); border:2px solid var(--line); color:var(--muted); }
 .c-badge svg { width:13px; height:13px; }
 .jr-label { position:absolute; top:100%; margin-top:0; white-space:nowrap; font-size:12px; font-weight:800; color:var(--muted); pointer-events:none; text-align:center; }
@@ -3718,14 +3719,28 @@ body:has(.home-shell) { overflow:hidden; }
 
 /* Embers streaming off today's coin: lots of small hot lights that rise, sway and fade. */
 .jr-motes { position:absolute; left:50%; top:50%; width:0; height:0; pointer-events:none; z-index:2; }
-.jr-motes::before { content:""; position:absolute; left:-70px; top:-90px; width:140px; height:150px; border-radius:50%;
-  background:radial-gradient(closest-side, color-mix(in srgb, var(--w-b) 38%, transparent), transparent); filter:blur(6px); }
-.jr-motes i { position:absolute; left:var(--x); top:10px; width:var(--s); height:var(--s); border-radius:50%; background:var(--w-a);
-  box-shadow:0 0 10px 3px color-mix(in srgb, var(--w-b) 95%, transparent), 0 0 3px 1px #fff; opacity:0; animation:jr-mote var(--d) ease-out var(--w) infinite; }
-.jr-motes i:nth-child(3n) { background:var(--w-b); box-shadow:0 0 10px 3px color-mix(in srgb, var(--w-c) 95%, transparent); }
+.jr-motes::before { content:""; position:absolute; left:-52px; top:-62px; width:104px; height:110px; border-radius:50%;
+  background:radial-gradient(closest-side, color-mix(in srgb, var(--w-b) 30%, transparent), transparent); filter:blur(6px); }
+.jr-motes { filter:drop-shadow(0 0 4px color-mix(in srgb, var(--w-b) 90%, transparent)) drop-shadow(0 0 1px #fff); }
+.jr-motes i { --star:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpolygon points='12.00,4.60 14.29,9.64 19.80,10.27 15.71,14.01 16.82,19.43 12.00,16.70 7.18,19.43 8.29,14.01 4.20,10.27 9.71,9.64' fill='%23000' stroke='%23000' stroke-width='3.2' stroke-linejoin='round'/%3E%3C/svg%3E"); position:absolute; left:var(--x); top:10px; width:calc(var(--s) + 4px); height:calc(var(--s) + 4px); background:var(--w-a);
+  -webkit-mask:var(--star) center/contain no-repeat; mask:var(--star) center/contain no-repeat; opacity:0; animation:jr-mote var(--d) ease-out var(--w) infinite; }
+.jr-motes i:nth-child(3n) { background:var(--w-b); }
 .jr-motes i:nth-child(5n) { background:#fff; }
-@keyframes jr-mote { 0% { opacity:0; transform:translate(0,0) scale(1); } 10% { opacity:1; } 55% { opacity:.9; } 100% { opacity:0; transform:translate(var(--dx), calc(var(--r) * -1)) scale(.25); } }
+@keyframes jr-mote { 0% { opacity:0; transform:translate(0,0) scale(1) rotate(0); } 10% { opacity:1; } 55% { opacity:.9; } 100% { opacity:0; transform:translate(var(--dx), calc(var(--r) * -1)) scale(.25) rotate(90deg); } }
 
+/* Days revealed by "Show earlier days": each stone rises in with a little spring, nearest day first,
+   and the trail fades in with them. */
+.jr-node.fresh { animation:jr-arrive 600ms var(--ease-spring) calc(var(--i) * 110ms + 160ms) backwards; }
+@keyframes jr-arrive { from { opacity:0; transform:translate(-50%, calc(-50% + 34px)) scale(.55); } }
+.jr-trail.fresh { animation:jr-fade 520ms ease calc(var(--i) * 110ms + 100ms) backwards; }
+.jr-trail.core.fresh { animation:jr-flow 1.1s linear infinite, jr-fade 520ms ease calc(var(--i) * 110ms + 100ms) backwards; }
+.jr-more.fresh { animation:jr-fade 500ms ease 700ms backwards; }
+@keyframes jr-fade { from { opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .jr-node.fresh, .jr-trail.fresh, .jr-trail.core.fresh, .jr-more.fresh { animation:none; } }
+/* the button under the oldest stone that brings more days into the trail */
+.jr-more { position:absolute; left:50%; bottom:14px; translate:-50% 0; z-index:2; min-height:42px; padding:8px 18px; border:2px solid var(--line); border-radius:999px; background:var(--card); color:var(--text);
+  font-size:14px; font-weight:800; white-space:nowrap; box-shadow:0 4px 0 var(--line); transition:transform 80ms ease, box-shadow 80ms ease; }
+.jr-more:active { transform:translateY(4px); box-shadow:0 0 0 var(--line); }
 /* the menu a pressed coin opens */
 .jr-pop { position:absolute; bottom:calc(100% - 4px); left:50%; z-index:5; display:none; gap:6px; padding:8px; border:2px solid var(--line); border-radius:16px; background:var(--card);
   box-shadow:0 4px 0 var(--line), 0 12px 28px rgba(0,0,0,.35); translate:-50% 0; transform-origin:50% 100%; }
@@ -3766,7 +3781,7 @@ body:has(.home-shell) { overflow:hidden; }
 .ds-head { display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:6px; }
 .ds-head small { font-size:12px; font-weight:800; letter-spacing:.1em; text-transform:uppercase; color:var(--fire-2); }
 .ds-head h3 { margin:0; font-size:24px; font-weight:900; }
-.ds-tabs { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:12px 0 0; padding:4px; border-radius:16px; background:var(--raised); }
+.ds-tabs { display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; margin:12px 0 0; padding:4px; border-radius:16px; background:var(--raised); }
 .ds-tabs button { display:flex; align-items:center; justify-content:center; gap:8px; min-height:42px; border:0; border-radius:12px; background:none; font-size:15px; font-weight:800; color:var(--muted); }
 .ds-tabs button .ico { width:20px; height:20px; }
 .ds-tabs button[aria-selected="true"] { background:var(--card); color:var(--text); box-shadow:0 0 0 2px var(--fire-2); }
@@ -3790,3 +3805,298 @@ body:has(.home-shell) { overflow:hidden; }
 .ds-macros { display:flex; flex-wrap:wrap; gap:6px 14px; margin-bottom:6px; font-size:13px; color:var(--muted); font-weight:700; } .ds-macros b { color:var(--text); }
 .ds-meal h5 { display:flex; justify-content:space-between; margin:12px 0 2px; font-size:12px; font-weight:900; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
 .ds-meal h5 span { font-weight:700; letter-spacing:0; text-transform:none; }
+
+/* Daily feats: guided workout, a meal logged, a brain break. The week sets the hue; 1/2/3 feats set the finish. */
+.jr-pips { position:absolute; left:50%; top:calc(100% - 6px); translate:-50% 0; display:flex; gap:3px; pointer-events:none; z-index:3; }
+.jr-pips { gap:0; }
+.jr-pips i { --star:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpolygon points='12.00,4.60 14.29,9.64 19.80,10.27 15.71,14.01 16.82,19.43 12.00,16.70 7.18,19.43 8.29,14.01 4.20,10.27 9.71,9.64' fill='%23000' stroke='%23000' stroke-width='3.2' stroke-linejoin='round'/%3E%3C/svg%3E"); position:relative; display:grid; place-items:center; width:28px; height:28px; margin:0 -1px; color:var(--muted); opacity:.8;
+  background:var(--line); -webkit-mask:var(--star) center/contain no-repeat; mask:var(--star) center/contain no-repeat; }
+.jr-pips i::before { content:""; position:absolute; inset:0; background:var(--card); -webkit-mask:var(--star) center/74% no-repeat; mask:var(--star) center/74% no-repeat; }
+.jr-pips i.on { opacity:1; background:var(--pip-edge, var(--w-a)); color:#2a1200; filter:none; }
+.jr-pips i.on::before { background:var(--pip, var(--w-b)); }
+.jr-node.t1, .jr-node.t2, .jr-node.t3 { --pip:#e0955a; --pip-edge:#ffc59a; }
+.jr-node.t2 { --pip:#d8dde6; --pip-edge:#ffffff; }
+.jr-node.t3 { --pip:#ffd24a; --pip-edge:#fff3b0; }
+.jr-node.t1 .jr-label, .jr-node.t2 .jr-label, .jr-node.t3 .jr-label { margin-top:20px; }
+.jr-node.t1:not(.ahead) .jr-coin img { filter:var(--tint) brightness(1.04) drop-shadow(0 0 2px #e0955a) drop-shadow(0 0 7px var(--w-b)) drop-shadow(0 0 16px var(--glow)); }
+.jr-node.t2:not(.ahead) .jr-coin img { filter:var(--tint) brightness(1.12) saturate(1.15) drop-shadow(0 0 2px #fff) drop-shadow(0 0 3px #d8dde6) drop-shadow(0 0 10px var(--w-b)) drop-shadow(0 0 22px var(--glow)); }
+.jr-node.t3:not(.ahead) .jr-coin img { filter:var(--tint) brightness(1.22) saturate(1.3) drop-shadow(0 0 2px #fff3b0) drop-shadow(0 0 5px #ffd24a) drop-shadow(0 0 14px #ffb21e) drop-shadow(0 0 28px var(--glow)); }
+
+/* The stars in the tap menu: same star as under the coin, lit when that thing was done that day. */
+.jr-pop .pop-feat, .jr-pop .pop-row { margin-left:auto; }
+.pop-row { display:flex; align-items:center; gap:8px; min-height:42px; padding:6px 12px; border:2px solid var(--line); border-radius:12px; background:var(--raised); font-weight:800; color:var(--muted); }
+.pop-feat { display:grid; place-items:center; width:26px; height:26px; margin-left:auto; }
+.pop-star { width:26px !important; height:26px !important; fill:var(--line); stroke:var(--line); }
+.pop-feat.on .pop-star { fill:var(--pip, #ffd24a); stroke:var(--pip-edge, #fff3b0); filter:drop-shadow(0 0 5px color-mix(in srgb, var(--pip, #ffd24a) 70%, transparent)); }
+.jr-node.t1 .pop-feat.on { --pip:#e0955a; --pip-edge:#ffc59a; }
+.jr-pop .pop-star { position:static; inset:auto; }
+.jr-pop span { white-space:nowrap; }
+.jr-pop { min-width:176px; }
+
+/* Award badges: a small medal slides up when a star is earned. */
+.jr-awards { position:fixed; left:50%; bottom:108px; translate:-50% 0; z-index:40; display:grid; gap:8px; justify-items:center; pointer-events:none; width:max-content; max-width:92vw; }
+.jr-award { --pip:#e0955a; --pip-edge:#ffc59a; display:flex; align-items:center; gap:10px; padding:8px 16px 8px 8px; border-radius:999px; background:var(--card); border:2px solid var(--pip-edge); box-shadow:0 6px 0 rgba(0,0,0,.3), 0 0 22px color-mix(in srgb, var(--pip) 60%, transparent);
+  animation:jr-award 3.2s var(--ease-spring) backwards; }
+.jr-award.t2 { --pip:#d8dde6; --pip-edge:#ffffff; }
+.jr-award.t3 { --pip:#ffd24a; --pip-edge:#fff3b0; }
+.aw-medal { display:grid; place-items:center; width:38px; height:38px; border-radius:50%; background:radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--pip) 50%, #fff), var(--pip)); box-shadow:inset 0 -3px 0 rgba(0,0,0,.18); }
+.aw-medal .pop-star { position:static; inset:auto; width:26px; height:26px; fill:#fff; stroke:#fff; filter:drop-shadow(0 1px 0 rgba(0,0,0,.25)); }
+.aw-txt { display:grid; line-height:1.15; text-align:left; }
+.aw-txt b { font-size:14px; }
+.aw-txt small { font-size:12px; font-weight:800; color:var(--pip-edge); }
+@keyframes jr-award { 0% { opacity:0; transform:translateY(24px) scale(.8); } 9% { opacity:1; transform:none; } 88% { opacity:1; transform:none; } 100% { opacity:0; transform:translateY(-8px); } }
+.jr-pips i.pop { animation:jr-star-pop 700ms var(--ease-spring) 300ms backwards; }
+@keyframes jr-star-pop { 0% { transform:scale(0) rotate(-90deg); } 60% { transform:scale(1.5) rotate(12deg); } 100% { transform:none; } }
+@media (prefers-reduced-motion: reduce) { .jr-award { animation-duration:3.2s; animation-timing-function:linear; } .jr-pips i.pop { animation:none; } }
+/* The squad mascot and its bubble own the space beside Today/Tomorrow, so the labels of the locked days past it step aside. */
+.jr-node.ahead:not(.me) .jr-label { display:none; }
+.jr-me.l { right:calc(100% + 12px); } .jr-me.r { left:calc(100% + 12px); }
+.ds-tabs button { gap:5px; padding:0 4px; font-size:14px; }
+/* A star not earned yet is a faint empty slot, never a dark blob. */
+.jr-pips i:not(.on) { background:color-mix(in srgb, var(--muted) 38%, transparent); opacity:1; }
+.jr-pips i:not(.on)::before { display:none; }
+.pop-feat:not(.on) .pop-star { fill:color-mix(in srgb, var(--muted) 38%, transparent); stroke:color-mix(in srgb, var(--muted) 38%, transparent); }
+
+/* Rest days: the full-screen moment, the ignited coin, the menu row. */
+.rest-cele .lu-stamp { background:linear-gradient(180deg, #b9e2ff, #5aa9ff); -webkit-background-clip:text; background-clip:text; color:transparent; text-shadow:none; filter:drop-shadow(0 3px 0 #1d4b86); }
+.rest-orb { display:grid; place-items:center; width:150px; height:150px; margin:8px 0; border-radius:50%; color:#e8f4ff; background:radial-gradient(circle at 35% 30%, #8cc8ff, #3a7bd5 70%); box-shadow:inset 0 -8px 0 rgba(0,0,0,.18), 0 0 60px rgba(90,169,255,.55); animation:rest-float 3.2s ease-in-out infinite; transition:background .6s, box-shadow .6s; }
+.rest-orb svg { width:78px; height:78px; position:static; }
+.rest-orb.lit { color:#fff; background:radial-gradient(circle at 35% 30%, #ffe28a, #ff8a1f 70%); box-shadow:inset 0 -8px 0 rgba(0,0,0,.18), 0 0 70px rgba(255,150,40,.7); }
+@keyframes rest-float { 50% { transform:translateY(-8px); } }
+.rest-ask { margin:8px 0 2px; font-size:14px; font-weight:800; color:rgba(255,255,255,.8); text-align:center; max-width:300px; }
+.rest-days { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin:4px 0 8px; max-width:340px; }
+.rest-day { display:flex; align-items:center; gap:7px; min-height:46px; padding:0 14px; border-radius:14px; border:2px solid #7cc4f0; background:rgba(124,196,240,.14); color:#fff; font-weight:800; font-size:15px; }
+.rest-day svg { width:16px; height:16px; position:static; }
+.rest-day:active { transform:translateY(2px); }
+.rest-day:disabled { opacity:.6; }
+.pop-rest { color:#7cc4f0; }
+.pop-rest svg { width:20px; height:20px; position:static; flex:none; }
+.pop-rest .pop-feat em { font-style:normal; font-weight:900; font-size:14px; color:#7cc4f0; }
+.jr-node.rested .c-badge { color:#4f93bd; border-color:#7cc4f0; }
+.jr-node.rested .c-badge svg { position:static; }
+.jr-node.ignite .jr-coin { animation:rest-ignite 1100ms var(--ease-spring); }
+@keyframes rest-ignite { 0% { transform:scale(.9); filter:brightness(.6); } 35% { transform:scale(1.35); filter:brightness(2) saturate(1.6); } 100% { transform:none; filter:none; } }
+@media (prefers-reduced-motion: reduce) { .rest-orb, .jr-node.ignite .jr-coin { animation:none; } }
+
+/* Igniting a missed coin: zoom, ask, then hold the coin while it catches fire in its week's colors. */
+.ignite-dlg { position:fixed; inset:0; width:100%; height:100%; max-width:none; max-height:none; margin:0; padding:0; border:0; background:transparent; color:#fff; overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; }
+.ignite-dlg::backdrop { background:rgba(8,4,14,.86); backdrop-filter:blur(3px); }
+.ig-stage { --p:0; --z:3; position:fixed; left:50%; top:40%; width:calc(78px * var(--z)); height:calc(78px * var(--z)); translate:-50% -50%; }
+.ig-stage::before { content:""; position:absolute; inset:-45%; border-radius:50%; pointer-events:none; opacity:calc(var(--p) * .95);
+  background:radial-gradient(circle, color-mix(in srgb, var(--w-b) 70%, transparent), color-mix(in srgb, var(--w-c) 30%, transparent) 45%, transparent 68%); }
+.ig-coin { position:absolute; inset:0; padding:0; border:0; background:none; border-radius:50%; cursor:pointer; touch-action:none; -webkit-touch-callout:none; transition:transform 120ms ease; -webkit-tap-highlight-color:transparent; }
+.ig-coin:disabled { cursor:default; }
+.ig-coin img { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; user-select:none; }
+.ig-gray { filter:grayscale(1) brightness(.42); }
+.ig-lit { opacity:var(--p); filter:var(--w-now) drop-shadow(0 0 calc(10px + var(--p) * 22px) color-mix(in srgb, var(--w-b) 90%, transparent)); }
+.ig-stage.holding .ig-coin { transform:translateY(5px) scale(.975); }
+.ig-ring { position:absolute; inset:-9%; width:118%; height:118%; rotate:-90deg; pointer-events:none; opacity:0; transition:opacity .3s; }
+.ig-stage.hold .ig-ring, .ig-stage.lit .ig-ring { opacity:1; }
+.ig-ring circle { fill:none; stroke:var(--w-a); stroke-width:3.2; stroke-linecap:round; stroke-dasharray:100; stroke-dashoffset:calc(100 - var(--p) * 100); filter:drop-shadow(0 0 4px var(--w-b)); }
+.ig-stage:not(.hold):not(.lit) .ig-ring circle { stroke:rgba(255,255,255,.18); stroke-dashoffset:0; }
+.ig-stage.hold:not(.holding):not(.lit) .ig-ring { animation:ig-beckon 1.6s ease-in-out infinite; }
+@keyframes ig-beckon { 50% { opacity:.45; } }
+.ig-fire { position:absolute; left:0; right:0; bottom:22%; height:0; pointer-events:none; }
+.ig-fire i { position:absolute; bottom:0; left:calc(50% + var(--x) * var(--z) * .5); width:calc(var(--s) * 22px * var(--z) * var(--p)); height:calc(var(--s) * 58px * var(--z) * var(--p)); translate:-50% 0; transform-origin:50% 100%;
+  border-radius:50% 50% 50% 50% / 72% 72% 28% 28%; background:radial-gradient(ellipse at 50% 85%, #fff 0, var(--w-a) 22%, var(--w-b) 48%, var(--w-c) 72%, transparent 76%); filter:blur(1.5px); mix-blend-mode:screen;
+  opacity:min(1, calc(var(--p) * 1.8)); animation:ig-flick var(--d) ease-in-out infinite alternate; }
+.ig-stage.lit .ig-fire i { animation-duration:.35s; }
+@keyframes ig-flick { from { transform:scaleY(.86) skewX(-5deg); } to { transform:scaleY(1.14) skewX(6deg); } }
+.ig-card { position:fixed; left:50%; bottom:max(28px, env(safe-area-inset-bottom)); translate:-50% 0; width:min(380px, calc(100% - 32px)); display:grid; gap:6px; justify-items:center; text-align:center; padding:18px 18px 16px; border-radius:22px; background:rgba(26,16,36,.92); border:2px solid var(--line); box-shadow:0 6px 0 rgba(0,0,0,.35); }
+.ig-kicker { margin:0; font-size:12px; font-weight:900; letter-spacing:.1em; text-transform:uppercase; color:var(--w-a); }
+.ig-title { margin:0; font-size:24px; font-weight:900; }
+.ig-sub { margin:0 0 6px; font-size:14px; font-weight:700; color:rgba(255,255,255,.75); }
+.ig-actions { display:grid; gap:8px; width:100%; }
+.ig-actions .primary { min-height:52px; font-size:17px; }
+.jr-node.ig-hide .jr-coin { visibility:hidden; }
+@media (prefers-reduced-motion: reduce) { .ig-fire i { animation:none; } .ig-stage.hold:not(.holding):not(.lit) .ig-ring { animation:none; } }
+
+/* Motes of light drifting up around the coin as it heats: more of them the closer it is to catching. */
+.ig-motes { position:absolute; inset:-30% -45% -10% -45%; pointer-events:none; overflow:visible; filter:drop-shadow(0 0 7px color-mix(in srgb, var(--w-b) 95%, transparent)) drop-shadow(0 0 2px #fff); }
+.ig-motes b { position:absolute; left:var(--x); bottom:var(--y); width:0; height:0; opacity:calc((var(--p) - var(--th)) * 7); }
+.ig-motes i { --star:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpolygon points='12.00,4.60 14.29,9.64 19.80,10.27 15.71,14.01 16.82,19.43 12.00,16.70 7.18,19.43 8.29,14.01 4.20,10.27 9.71,9.64' fill='%23000' stroke='%23000' stroke-width='3.2' stroke-linejoin='round'/%3E%3C/svg%3E"); position:absolute; left:0; bottom:0; width:var(--s); height:var(--s); translate:-50% 0; background:var(--w-a); -webkit-mask:var(--star) center/contain no-repeat; mask:var(--star) center/contain no-repeat;
+  animation:ig-mote var(--d) ease-out var(--w) infinite; opacity:0; }
+.ig-motes b:nth-child(3n) i { background:var(--w-b); }
+.ig-motes b:nth-child(5n) i { background:#fff; }
+.ig-stage.lit .ig-motes i { animation-duration:calc(var(--d) * .6); }
+@keyframes ig-mote { 0% { opacity:0; transform:translate(0,0) scale(1) rotate(0); } 12% { opacity:1; } 60% { opacity:.9; } 100% { opacity:0; transform:translate(var(--dx), calc(var(--r) * -1)) scale(.25) rotate(120deg); } }
+@media (prefers-reduced-motion: reduce) { .ig-motes i { animation:none; opacity:.8; } }
+.ig-coin:focus, .ig-coin:focus-visible { outline:none; } /* the progress ring is the focus ring */
+
+/* The fourth option on a missed coin: set apart from the three summary rows, in the colors of its week. */
+.jr-pop .pop-ignite { display:grid; grid-template-columns:auto 1fr; align-items:center; column-gap:8px; row-gap:0; margin-top:6px; min-height:50px; padding:6px 14px; border:2px solid var(--w-b); border-radius:14px;
+  background:linear-gradient(180deg, color-mix(in srgb, var(--w-b) 38%, var(--card)), color-mix(in srgb, var(--w-c) 24%, var(--card))); color:var(--text); text-align:left; box-shadow:0 3px 0 var(--w-d), 0 0 18px color-mix(in srgb, var(--w-b) 45%, transparent); }
+.jr-pop .pop-ignite span { font-weight:900; color:var(--w-a); }
+.jr-pop .pop-ignite em { grid-column:2; font-style:normal; font-size:11px; font-weight:800; color:var(--muted); margin-top:-2px; }
+.jr-pop .pop-ignite .ico { grid-row:1 / span 2; width:26px; height:26px; }
+.jr-pop .pop-ignite.dry { background:var(--raised); border-color:var(--line); box-shadow:none; opacity:.8; }
+.jr-pop .pop-ignite.dry span { color:var(--muted); }
+.jr-pop .pop-ignite:active { transform:translateY(3px); box-shadow:none; }
+
+/* ===== Light theme for the journey: paper and sunlight, crisp sticker coins instead of glows ===== */
+:root[data-theme="light"] .jr-stage { background:linear-gradient(180deg, #fff 0%, color-mix(in srgb, var(--w-a) 10%, #fff7ee) 55%, color-mix(in srgb, var(--w-b) 20%, #ffeedd) 100%); border-radius:24px; }
+:root[data-theme="light"] .jr-glow { background:radial-gradient(90% 100% at 50% 100%, color-mix(in srgb, var(--w-b) calc(26% + var(--heat) * 22%), transparent), color-mix(in srgb, var(--w-a) 14%, transparent) 50%, transparent 78%); mix-blend-mode:multiply; }
+:root[data-theme="light"] .jr-embers i { background:var(--w-b); box-shadow:0 0 4px color-mix(in srgb, var(--w-c) 80%, transparent); }
+
+/* the trail: a clear sandy path, with the lit stretches burning in the week's own color */
+:root[data-theme="light"] .jr-trail { stroke:#eadbcc; }
+:root[data-theme="light"] .jr-trail.fire { stroke:var(--w-c); filter:drop-shadow(0 2px 6px color-mix(in srgb, var(--w-c) 55%, transparent)); }
+:root[data-theme="light"] .jr-trail.core { stroke:var(--w-a); opacity:1; }
+:root[data-theme="light"] .jr-trail.core.wk-torch, :root[data-theme="light"] .jr-trail.core.wk-spark { stroke:#fff3b8; }
+
+/* coins sit on the page with a hard shadow, and a tight colored halo for the hot ones */
+:root[data-theme="light"] .jr-node.lit .jr-coin img { filter:var(--tint) drop-shadow(0 4px 0 color-mix(in srgb, var(--w-d) 60%, transparent)) drop-shadow(0 0 9px color-mix(in srgb, var(--w-c) 70%, transparent)); }
+:root[data-theme="light"] .jr-node.now .jr-coin img { filter:var(--tint) drop-shadow(0 5px 0 color-mix(in srgb, var(--w-d) 60%, transparent)) drop-shadow(0 0 14px color-mix(in srgb, var(--w-c) 85%, transparent)) drop-shadow(0 0 28px color-mix(in srgb, var(--w-b) 55%, transparent)); }
+:root[data-theme="light"] .jr-node.missed .jr-coin { --tint:grayscale(1) brightness(1.08) contrast(.85); }
+:root[data-theme="light"] .jr-node.ahead .jr-coin { --tint:grayscale(1) brightness(1.18) contrast(.8) opacity(.8); }
+:root[data-theme="light"] .jr-node.missed .jr-coin img, :root[data-theme="light"] .jr-node.ahead .jr-coin img { filter:var(--tint) drop-shadow(0 4px 0 rgba(60,40,30,.16)); }
+:root[data-theme="light"] .jr-node.rest .jr-coin img, :root[data-theme="light"] .jr-node.restday:not(.ahead):not(.lit) .jr-coin img { filter:var(--tint) drop-shadow(0 4px 0 rgba(20,90,140,.3)); }
+:root[data-theme="light"] .jr-node.t1:not(.ahead) .jr-coin img, :root[data-theme="light"] .jr-node.t2:not(.ahead) .jr-coin img { filter:var(--tint) drop-shadow(0 4px 0 color-mix(in srgb, var(--w-d) 60%, transparent)) drop-shadow(0 0 9px color-mix(in srgb, var(--w-c) 70%, transparent)); }
+:root[data-theme="light"] .jr-node.t3:not(.ahead) .jr-coin img { filter:var(--tint) saturate(1.2) drop-shadow(0 4px 0 #b97a00) drop-shadow(0 0 7px #ffb21e) drop-shadow(0 0 14px rgba(255,170,0,.55)); }
+
+/* labels dark enough to read on white */
+:root[data-theme="light"] .jr-node.lit .jr-label, :root[data-theme="light"] .jr-node.now .jr-label { color:color-mix(in srgb, var(--w-c) 72%, #2a1200); }
+:root[data-theme="light"] .jr-wk { color:color-mix(in srgb, var(--w-c) 72%, #2a1200); opacity:1; }
+
+/* stars: silver gets an edge so it shows on white */
+:root[data-theme="light"] .jr-node.t1 { --pip:#f0a46a; --pip-edge:#b8622c; }
+:root[data-theme="light"] .jr-node.t2 { --pip:#e4e8ef; --pip-edge:#8993a6; }
+:root[data-theme="light"] .jr-node.t3 { --pip:#ffd84d; --pip-edge:#c98d00; }
+:root[data-theme="light"] .jr-pips i:not(.on), :root[data-theme="light"] .pop-feat:not(.on) .pop-star { background:rgba(70,40,20,.14); fill:rgba(70,40,20,.14); stroke:rgba(70,40,20,.14); }
+:root[data-theme="light"] .jr-pips i.on { filter:drop-shadow(0 1px 0 rgba(60,30,0,.25)); }
+:root[data-theme="light"] .pop-feat.on .pop-star { filter:drop-shadow(0 1px 0 rgba(60,30,0,.25)); }
+
+/* today's embers: hot colors, no white, so they read on a light page */
+:root[data-theme="light"] .jr-motes { filter:drop-shadow(0 0 3px color-mix(in srgb, var(--w-c) 85%, transparent)); }
+:root[data-theme="light"] .jr-motes i { background:var(--w-c); }
+:root[data-theme="light"] .jr-motes i:nth-child(3n) { background:var(--w-b); }
+:root[data-theme="light"] .jr-motes i:nth-child(5n) { background:var(--w-a); }
+:root[data-theme="light"] .jr-motes::before { background:radial-gradient(closest-side, color-mix(in srgb, var(--w-b) 45%, transparent), transparent); }
+
+/* menus and badges */
+:root[data-theme="light"] .jr-pop { box-shadow:0 6px 0 rgba(70,40,20,.14), 0 14px 28px rgba(70,40,20,.16); }
+:root[data-theme="light"] .jr-pop .pop-ignite span { color:color-mix(in srgb, var(--w-c) 70%, #2a1200); }
+:root[data-theme="light"] .jr-pop .pop-ignite { background:linear-gradient(180deg, color-mix(in srgb, var(--w-a) 40%, #fff), color-mix(in srgb, var(--w-b) 28%, #fff)); }
+:root[data-theme="light"] .jr-pop .pop-ignite.dry { background:var(--raised); }
+:root[data-theme="light"] .jr-award { box-shadow:0 5px 0 rgba(70,40,20,.15), 0 10px 24px rgba(70,40,20,.18); }
+:root[data-theme="light"] .aw-txt small { color:color-mix(in srgb, var(--pip-edge) 80%, #000); }
+:root[data-theme="light"] .jr-more { box-shadow:0 3px 0 var(--line); }
+/* today is a bigger coin: its stars and label step further down */
+.jr-node.now .jr-pips { top:calc(100% + 10px); }
+.jr-node.now.t1 .jr-label, .jr-node.now.t2 .jr-label, .jr-node.now.t3 .jr-label { margin-top:38px; }
+:root[data-theme="light"] .jr-motes { filter:drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 4px color-mix(in srgb, var(--w-c) 90%, transparent)) saturate(1.4); }
+:root[data-theme="light"] .jr-motes i { width:calc(var(--s) + 3px); height:calc(var(--s) + 3px); }
+/* Light theme, calmer: no boxed stage. The page stays white; only a faint week-colored warmth rises from the bottom edge, full width. */
+:root[data-theme="light"] .jr-stage { background:none; border-radius:0; }
+:root[data-theme="light"] .jr-glow { height:30vh; mix-blend-mode:normal;
+  background:radial-gradient(110% 100% at 50% 100%, color-mix(in srgb, var(--w-b) calc(10% + var(--heat) * 8%), transparent), color-mix(in srgb, var(--w-a) 5%, transparent) 55%, transparent 80%); }
+
+.jr-pop .pop-ignite[aria-disabled="true"] { filter:grayscale(1); opacity:.6; box-shadow:none; }
+.jr-pop .pop-ignite[aria-disabled="true"] .ico { opacity:.6; }
+
+/* How a rest day is earned */
+.how-dlg { width:min(360px, calc(100% - 32px)); padding:0; border:2px solid var(--line); border-radius:24px; background:var(--card); color:var(--text); box-shadow:0 8px 0 rgba(0,0,0,.25); }
+.how-dlg::backdrop { background:rgba(8,4,14,.7); }
+.how-body { display:grid; gap:10px; justify-items:center; padding:22px 20px 18px; text-align:center; }
+.how-orb { display:grid; place-items:center; width:64px; height:64px; border-radius:50%; color:#e8f4ff; background:radial-gradient(circle at 35% 30%, #8cc8ff, #3a7bd5 70%); box-shadow:inset 0 -4px 0 rgba(0,0,0,.18), 0 0 24px rgba(90,169,255,.45); }
+.how-orb svg { width:32px; height:32px; position:static; }
+.how-body h3 { margin:0; font-size:22px; }
+.how-body p { margin:0; font-size:15px; font-weight:700; }
+.how-acts, .how-prog { list-style:none; margin:0; padding:0; display:grid; gap:6px; width:100%; }
+.how-acts li { display:flex; align-items:center; gap:10px; padding:8px 12px; border:2px solid var(--line); border-radius:12px; background:var(--raised); font-weight:800; font-size:14px; text-align:left; }
+.how-acts .ico { width:22px; height:22px; }
+.how-prog { grid-template-columns:1fr 1fr; }
+.how-prog li { display:grid; justify-items:center; gap:2px; padding:8px; border-radius:12px; border:2px dashed var(--line); }
+.how-prog li.yes { border-style:solid; border-color:#58cc02; background:color-mix(in srgb, #58cc02 14%, transparent); }
+.how-dot { display:grid; place-items:center; width:22px; height:22px; border-radius:50%; background:var(--line); color:#fff; font-size:13px; font-weight:900; }
+.how-prog li.yes .how-dot { background:#58cc02; }
+.how-prog small { color:var(--muted); font-weight:800; }
+.how-fine { font-size:13px !important; font-weight:700 !important; color:var(--muted); }
+.how-body .primary { width:100%; min-height:50px; }
+/* the rest-day explainer is a centered card, not the phone bottom sheet */
+dialog.how-dlg { position:fixed; inset:0; margin:auto; bottom:0; width:min(360px, calc(100% - 32px)); max-width:calc(100% - 32px); height:fit-content; max-height:min(86dvh, 640px); border:2px solid var(--line); border-radius:24px; padding:0; overflow:auto; }
+
+/* ===== The silver bicep and gold flame coins ===== */
+.jr-coin img { width:86px; height:86px; }
+.jr-coin .c-down { visibility:hidden; }
+/* lit days burn gold (tinted to the week); every day not lit yet is the silver bicep */
+.jr-node.missed .jr-coin { --tint:brightness(.92); }
+.jr-node.ahead .jr-coin { --tint:brightness(.62) saturate(.8); }
+.jr-node.rest .jr-coin, .jr-node.restday:not(.ahead):not(.lit) .jr-coin { --tint:sepia(1) hue-rotate(168deg) saturate(1.8) brightness(.95); }
+.jr-node.now:not(.lit) .jr-coin { --tint:brightness(1); --glow:color-mix(in srgb, var(--w-c) 90%, transparent); }
+.jr-node.now.lit .jr-coin { --tint:var(--w-now); }
+.ig-gray { filter:none; }
+.ig-lit { filter:var(--w-now) drop-shadow(0 0 calc(10px + var(--p) * 22px) color-mix(in srgb, var(--w-b) 90%, transparent)); }
+:root[data-theme="light"] .jr-node.missed .jr-coin { --tint:brightness(1); }
+:root[data-theme="light"] .jr-node.ahead .jr-coin { --tint:brightness(1.02) saturate(.7) opacity(.55); }
+:root[data-theme="light"] .jr-node.rest .jr-coin, :root[data-theme="light"] .jr-node.restday:not(.ahead):not(.lit) .jr-coin { --tint:sepia(1) hue-rotate(168deg) saturate(1.8) brightness(1.02); }
+
+/* the new coins are a little taller: stars and labels step down to clear them */
+.jr-pips { top:calc(100% + 5px); }
+.jr-node.now .jr-pips { top:calc(100% + 17px); }
+.jr-node.t1 .jr-label, .jr-node.t2 .jr-label, .jr-node.t3 .jr-label { margin-top:31px; }
+.jr-node.now.t1 .jr-label, .jr-node.now.t2 .jr-label, .jr-node.now.t3 .jr-label { margin-top:50px; }
+.jr-label { margin-top:6px; }
+.jr-node.now .jr-label { margin-top:16px; }
+.ig-gray { opacity:calc(1 - var(--p) * 1.15); } /* the silver bicep gives way to the gold flame as it heats */
+
+/* ===== Firekeepers: the shields ===== */
+.fk-img { display:block; width:100%; height:auto; object-fit:contain; pointer-events:none; user-select:none; position:static; }
+.rest-cele .lu-stamp { background:none; -webkit-background-clip:border-box; background-clip:border-box; color:#fff; text-shadow:0 4px 0 #b34a00; filter:none; }
+.rest-orb { width:150px; height:150px; border-radius:0; background:none; box-shadow:none; color:inherit; filter:drop-shadow(0 0 26px rgba(255,150,40,.7)); }
+.rest-orb .fk-img { width:100%; height:100%; }
+.how-orb { width:84px; height:84px; border-radius:0; background:none; box-shadow:none; filter:drop-shadow(0 4px 10px rgba(255,140,30,.5)); }
+.how-orb .fk-img { width:100%; height:100%; }
+.c-badge .fk-img { width:20px; height:20px; }
+.jr-node.rested .c-badge { background:var(--card); border-color:#ffb347; }
+.jr-pop .pop-ignite .fk-img { grid-row:1 / span 2; width:30px; height:30px; }
+.jr-pop .pop-ignite[aria-disabled="true"] .fk-img { opacity:.6; filter:grayscale(1); }
+.pop-ignite span { grid-column:2; }
+
+/* on the ignite screen the shield hovers over the coin and lights as it heats, then settles onto it */
+.ig-fk { position:absolute; left:50%; top:-34%; width:44%; aspect-ratio:1; translate:-50% 0; pointer-events:none; filter:drop-shadow(0 6px 14px rgba(0,0,0,.5)); animation:ig-fk-float 2.6s ease-in-out infinite; }
+.ig-fk .fk-img { position:absolute; inset:0; width:100%; height:100%; }
+.ig-fk .ig-fk-b { opacity:var(--p); }
+.ig-fk { filter:drop-shadow(0 0 calc(var(--p) * 26px) color-mix(in srgb, var(--w-b) 90%, transparent)) drop-shadow(0 6px 14px rgba(0,0,0,.5)); }
+.ig-stage.lit .ig-fk { animation:ig-fk-land 900ms cubic-bezier(.3,1.3,.5,1) forwards; }
+@keyframes ig-fk-float { 50% { transform:translateY(-8px); } }
+@keyframes ig-fk-land { 0% { transform:scale(1.15); } 55% { transform:translateY(95%) scale(.55); opacity:1; } 100% { transform:translateY(105%) scale(.3); opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .ig-fk { animation:none; } }
+
+/* ===== Ignite, take two: hold the Firekeeper; it goes off; the screen flashes; the ignited coin is revealed ===== */
+.ig-coin { position:absolute; inset:0; padding:0; border:0; background:none; pointer-events:none; }
+.ig-lit { opacity:0; filter:var(--w-now) drop-shadow(0 0 22px color-mix(in srgb, var(--w-b) 90%, transparent)); }
+.ig-gray { opacity:1; filter:drop-shadow(0 0 calc(var(--p) * 26px) color-mix(in srgb, var(--w-b) 80%, transparent)) brightness(calc(1 - var(--p) * .18)); transition:opacity .2s; }
+.ig-stage.lit .ig-lit { opacity:1; }
+.ig-stage.lit .ig-gray { opacity:0; }
+.ig-stage.lit .ig-ring, .ig-stage.peak .ig-ring { opacity:0; }
+.ig-fk { position:absolute; left:50%; top:-34%; width:44%; aspect-ratio:1; translate:-50% 0; padding:0; border:0; background:none; border-radius:0; cursor:pointer; touch-action:none; -webkit-touch-callout:none; -webkit-tap-highlight-color:transparent;
+  filter:drop-shadow(0 0 calc(var(--p) * 30px) color-mix(in srgb, var(--w-b) 95%, transparent)) drop-shadow(0 8px 14px rgba(0,0,0,.5));
+  transition:top .6s cubic-bezier(.2,.9,.25,1.05), width .6s cubic-bezier(.2,.9,.25,1.05), opacity .18s; animation:ig-fk-float 2.6s ease-in-out infinite; }
+.ig-fk:disabled { cursor:default; }
+.ig-fk:focus, .ig-fk:focus-visible { outline:none; }
+.ig-fk .fk-img { position:absolute; inset:0; width:100%; height:100%; }
+.ig-stage.hold .ig-fk { top:17%; width:66%; }
+.ig-stage.holding .ig-fk { animation:ig-rumble .09s linear infinite; }
+.ig-stage.peak .ig-fk { animation:ig-peak .38s ease-in forwards; }
+.ig-stage.lit .ig-fk { opacity:0; animation:none; }
+@keyframes ig-rumble { 0% { transform:translate(calc(var(--p) * -3px), 0) scale(calc(1 + var(--p) * .1)); } 50% { transform:translate(calc(var(--p) * 3px), calc(var(--p) * -2px)) scale(calc(1 + var(--p) * .1)); } 100% { transform:translate(calc(var(--p) * -3px), 0) scale(calc(1 + var(--p) * .1)); } }
+@keyframes ig-peak { to { transform:scale(1.5); filter:brightness(2.2) drop-shadow(0 0 60px #fff); } }
+.ig-stage.peak .ig-fire i { animation-duration:.25s; width:calc(var(--s) * 30px * var(--z)); height:calc(var(--s) * 80px * var(--z)); transition:width .3s, height .3s; }
+.ig-stage.lit .ig-fire { opacity:0; transition:opacity 1.3s ease .35s; }
+.ig-flash { position:fixed; inset:0; z-index:20; pointer-events:none; opacity:0; background:radial-gradient(circle at 50% 38%, #fff 0, #fff 25%, var(--w-a) 62%, color-mix(in srgb, var(--w-b) 70%, #fff) 100%); }
+@media (prefers-reduced-motion: reduce) { .ig-stage.holding .ig-fk, .ig-stage.peak .ig-fk { animation:none; } }
+
+/* Ignite: flames live behind the coin and the Firekeeper */
+.ig-fire { z-index:0; bottom:46%; }
+.ig-coin { z-index:1; }
+.ig-fk { z-index:2; }
+.ig-motes { z-index:3; }
+
+/* Ignite: the shield melts away into the light instead of vanishing */
+.ig-stage.lit .ig-fk { opacity:0; animation:ig-fk-melt 1.2s cubic-bezier(.25,.6,.3,1) forwards; }
+@keyframes ig-fk-melt {
+  0%   { opacity:1; transform:scale(1.5); filter:brightness(2.2) drop-shadow(0 0 60px #fff); }
+  100% { opacity:0; transform:scale(1.9); filter:brightness(2.6) blur(10px) drop-shadow(0 0 80px #fff); }
+}
+@media (prefers-reduced-motion: reduce) { .ig-stage.lit .ig-fk { animation:none; transition:opacity .6s; } }

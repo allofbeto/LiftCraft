@@ -159,6 +159,9 @@ function homeTodayHtml() {
 // still to be lit, and only hops to the next stone once that day's workout is done. The trail
 // burns between lit days, and the more days in a row, the hotter everything runs.
 
+const STAR = `<svg class="pop-star" viewBox="0 0 24 24" aria-hidden="true"><polygon points="12,4.6 14.4,9.6 19.9,10.3 15.9,14.1 16.9,19.5 12,16.9 7.1,19.5 8.1,14.1 4.1,10.3 9.6,9.6" stroke-width="3.2" stroke-linejoin="round"/></svg>`; // earned or not, the same star that sits under the coin
+// Firekeepers: the little shields that protect a streak and can ignite a missed coin. Dormant until used, lit once spent.
+const fk = (kind, cls = "") => `<img class="fk-img ${cls}" src="/journey/firekeeper-${kind}.webp" width="320" height="320" alt="" draggable="false">`;
 const LOCK_GLYPH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
 const HEAT = [[0, "Cold start"], [1, "Sparking"], [3, "Heating up"], [7, "On fire"], [14, "Blazing"], [30, "Inferno"]];
 const heatName = (streak) => [...HEAT].reverse().find(([n]) => streak >= n)[1];
@@ -174,7 +177,7 @@ const releaseCoins = () => document.querySelectorAll(".jr-node.pressed").forEach
 });
 document.addEventListener("click", (e) => { if (!e.target.closest(".jr-node")) releaseCoins(); });
 
-new Image().src = "/journey/coin-pressed.webp"; // ready for the first press
+for (const f of ["torch", "sizzle", "ember", "blaze", "spark", "silver"].map((w) => `${w}-pressed`)) new Image().src = `/journey/coin-${f}.webp`; // ready for the first press
 
 // Every calendar week (Sunday to Saturday) has its own flame as leader. They set that week's
 // coin, ember and trail colors (.wk-* in style.css) and do the cheering, then the next one takes over.
@@ -182,13 +185,94 @@ const WEEK_LEADERS = ["torch", "sizzle", "ember", "blaze", "spark"];
 const weekOf = (day) => { const [y, m, d] = day.split("-").map(Number); return Math.floor((Date.UTC(y, m - 1, d) / 864e5 + 4) / 7); }; // Sunday-start weeks
 const leaderOf = (day) => WEEK_LEADERS[weekOf(day) % WEEK_LEADERS.length];
 
+// How much of the month the trail shows: a few days back (a button reaches further) and a couple ahead.
+const JOURNEY_BACK = 3, JOURNEY_AHEAD = 2, JOURNEY_MORE = 7, JOURNEY_MAX = 120;
+let journeyBack = JOURNEY_BACK;
+let journeyFresh = null; // how many days were showing before "earlier days" was tapped: the ones beyond it animate in
+
 let journeyDays = null; // Set of YYYY-MM-DD with a workout logged
+let journeyRest = { tokens: 0, days: new Set() }; // Firekeepers: how many are held, and the days they were spent on
+let journeyFeats = {}; // YYYY-MM-DD -> letters: g guided workout, m meal logged, b brain break
 
 async function loadJourneyDays() {
   try {
-    journeyDays = new Set((await api("progress")).days);
+    const p = await api("progress");
+    journeyDays = new Set(p.days);
+    journeyFeats = p.feats || {};
+    journeyRest = { tokens: p.rest?.tokens || 0, days: new Set(p.rest?.days || []) };
   } catch { /* the path just shows no lit days */ }
   refreshHomeGame();
+  celebrateFeats();
+  checkRestEarned();
+}
+
+// A star earned since the last time Home was open gets an award badge, and its star under today's coin pops.
+const FEAT_AWARD = {
+  g: ["Guided workout done", "You finished a guided session."],
+  m: ["Meal logged", "Fuel tracked. Nice work."],
+  b: ["Brain break cleared", "A sharp mind lifts heavier."],
+};
+const FEAT_TIER = ["", "Bronze star", "Silver star", "Gold star: full burn!"];
+let featWait = null, lastTouch = 0;
+const awardsBusy = new Set(); // `${day}:${letter}` for stars already queued or showing, so a second Home load can't play them again
+for (const ev of ["pointerdown", "keydown", "wheel", "touchmove", "scroll"]) addEventListener(ev, () => { lastTouch = Date.now(); }, { capture: true, passive: true });
+
+// Nothing else is competing for the eye: Home is showing, no dialog or menu is open, no award is up, and nobody has touched anything for a moment.
+// Toasts, the squad's chip and Torch's peek all count as noise too: the award waits for each of them to go.
+const otherNoise = () => !!document.querySelector("#toast.open, #torch-peek.open, .win-pop, .rest-pill:not([hidden])")
+  || (() => { const c = document.querySelector("#squad-chip"); return !!c && getComputedStyle(c).display !== "none"; })();
+const homeQuiet = () => !!document.querySelector(".home-shell") && !document.hidden && !document.querySelector("dialog[open], .jr-node.pressed, .jr-award")
+  && !otherNoise() && Date.now() - lastTouch > 1800;
+
+function celebrateFeats() {
+  const day = localKey(new Date());
+  const have = journeyFeats[day] || "";
+  let seen = "";
+  try { seen = localStorage.getItem(`tr-feats:${day}`) ?? ""; } catch { /* private mode: it just repeats */ }
+  const fresh = [...have].filter((c) => !seen.includes(c) && !awardsBusy.has(`${day}:${c}`));
+  clearInterval(featWait);
+  if (!fresh.length) return;
+  let calm = 0;
+  featWait = setInterval(() => {
+    if (!document.querySelector(".home-shell")) { clearInterval(featWait); return; } // left Home: try again next visit
+    calm = homeQuiet() ? calm + 1 : 0;
+    if (calm < 2) return; // quiet for two checks in a row (about a second more)
+    clearInterval(featWait);
+    for (const c of fresh) awardsBusy.add(`${day}:${c}`);
+    playAwards(fresh, have.length, day, seen);
+  }, 500);
+}
+
+// One badge at a time, each given its moment, and the star under the coin pops with it. Every badge waits for quiet
+// first, and one already up steps aside the moment something else (a toast, a dialog) shows.
+function playAwards(fresh, count, day, seen) {
+  const shell = document.querySelector(".home-shell");
+  if (!shell) return;
+  let box = shell.querySelector(".jr-awards");
+  if (!box) { box = document.createElement("div"); box.className = "jr-awards"; box.setAttribute("role", "status"); shell.append(box); }
+  const queue = fresh.map((c, i) => ({ c, last: i === fresh.length - 1 }));
+  let live = null, calm = 0, shownAt = 0;
+  const tick = setInterval(() => {
+    if (!document.querySelector(".home-shell")) { clearInterval(tick); box.remove(); for (const q of queue) awardsBusy.delete(`${day}:${q.c}`); return; }
+    if (live) {
+      const crowded = otherNoise() || document.querySelector("dialog[open]");
+      if (crowded || Date.now() - shownAt > 3200) { live.remove(); live = null; calm = 0; }
+      return;
+    }
+    if (!queue.length) { clearInterval(tick); return; }
+    calm = homeQuiet() ? calm + 1 : 0;
+    if (calm < 2) return;
+    const { c, last } = queue.shift();
+    seen += c; // counts as celebrated only once its badge is actually on screen
+    try { localStorage.setItem(`tr-feats:${day}`, seen); } catch { /* ignore */ }
+    document.querySelector(`.jr-node.now .jr-pips .p-${c}`)?.classList.add("pop");
+    live = document.createElement("div");
+    live.className = `jr-award t${count}`;
+    live.innerHTML = `<span class="aw-medal">${STAR}</span><span class="aw-txt"><b>${FEAT_AWARD[c][0]}</b><small>${last ? FEAT_TIER[count] : FEAT_AWARD[c][1]}</small></span>`;
+    box.append(live);
+    shownAt = Date.now();
+    calm = 0;
+  }, 500);
 }
 
 const addDay = (key, n) => { const d = keyToDate(key); d.setDate(d.getDate() + n); return localKey(d); };
@@ -223,14 +307,16 @@ function homeJourneyHtml() {
   const restWd = plan ? (wd) => !plan.days.some((d) => d.weekday === wd) : () => false;
   const doneToday = journeyDays.has(today) || (!!plan && restWd(keyToDate(today).getDay())); // a planned rest day counts as done
 
-  // Bottom to top: the last 30 days (scroll down for the older ones), today, three days ahead, then the next streak reward.
+  // Bottom to top: the days back, today, a couple of days ahead, then the next streak reward.
   const nodes = [];
-  for (let o = -29; o <= 3; o++) {
+  for (let o = -journeyBack; o <= JOURNEY_AHEAD; o++) {
     const day = addDay(today, o);
     const wd = keyToDate(day).getDay();
-    const lit = journeyDays.has(day);
+    const rested = journeyRest.days.has(day);
+    const lit = journeyDays.has(day) || rested;
     const type = lit ? "lit" : o > 0 ? "ahead" : restWd(wd) && plan ? "rest" : o === 0 ? "today" : "missed";
-    nodes.push({ day, o, type, lit, rest: !lit && !!plan && restWd(wd), leader: leaderOf(day), wkStart: wd === 0 });
+    const fresh = journeyFresh != null && -o > journeyFresh; // revealed just now
+    nodes.push({ day, o, type, lit, rested, feats: o > 0 ? "" : journeyFeats[day] || "", rest: !lit && !!plan && restWd(wd), leader: leaderOf(day), wkStart: wd === 0, fresh, fi: fresh ? -o - journeyFresh - 1 : 0 });
   }
   const goal = STREAK_GOALS.find((m) => m > streak) ?? Math.ceil((streak + 1) / 100) * 100;
   nodes.push({ type: "chest", goal });
@@ -238,15 +324,19 @@ function homeJourneyHtml() {
   const me = nodes.findIndex((n) => n.o === (doneToday ? 1 : 0));
   nodes.forEach((n, i) => (n.me = i === me));
 
-  const W = 360, GAP = 98, PAD = 60;
-  const H = PAD * 2 + GAP * (nodes.length - 1);
-  const XS = [66, 50, 70, 58, 36, 62, 30, 56]; // from the top down, % of width (the left rail sits above)
-  const pts = nodes.map((_, i) => ({ x: Math.round((XS[(nodes.length - 1 - i) % XS.length] / 100) * W), y: H - PAD - i * GAP }));
+  const W = 360, GAP = 124, PAD = 64, PAD_BOTTOM = 130; // room under the oldest stone for its label and the "earlier days" button
+  const H = PAD + PAD_BOTTOM + GAP * (nodes.length - 1);
+  // An even wave: every stone is the same distance from the last, swinging the same amount left and right
+  // (counted from the top, so the top stones keep to the right, clear of the shortcut tiles).
+  const xPct = (fromTop) => 50 + 17 * Math.cos((fromTop * Math.PI) / 2);
+  const pts = nodes.map((_, i) => ({ x: Math.round((xPct(nodes.length - 1 - i) / 100) * W), y: H - PAD_BOTTOM - i * GAP }));
   const seg = (a, b) => { const m = (a.y + b.y) / 2; return `M${a.x} ${a.y} C${a.x} ${m} ${b.x} ${m} ${b.x} ${b.y}`; };
-  const all = pts.slice(1).map((p, i) => seg(pts[i], p)).join(" ");
+  const segs = pts.slice(1).map((p, i) => ({ d: seg(pts[i], p), fresh: nodes[i].fresh, fi: nodes[i].fi }));
+  const all = segs.filter((s) => !s.fresh).map((s) => s.d).join(" ");
+  const allNew = segs.filter((s) => s.fresh);
   // A segment burns when the stone it leaves is lit (or rest) and the one it reaches is lit or where Torch stands.
   const warm = (n) => n.lit || n.rest;
-  const hot = pts.slice(1).map((p, i) => (warm(nodes[i]) && (warm(nodes[i + 1]) || nodes[i + 1].me) ? { d: seg(pts[i], p), t: nodes[i].leader } : null)).filter(Boolean);
+  const hot = pts.slice(1).map((p, i) => (warm(nodes[i]) && (warm(nodes[i + 1]) || nodes[i + 1].me) ? { d: seg(pts[i], p), t: nodes[i].leader, fresh: nodes[i].fresh, fi: nodes[i].fi } : null)).filter(Boolean);
 
   const dayLabel = (n) => n.o === 0 ? "Today" : n.o === 1 ? "Tomorrow" : keyToDate(n.day).toLocaleDateString("en-US", { weekday: "short", day: "numeric" });
   const who = hostAt || HOST_ORDER[0];
@@ -256,22 +346,27 @@ function homeJourneyHtml() {
     if (n.type === "chest") {
       return `<div class="jr-node chest" style="${pos}"><span class="jr-disc">${ico("trophy", "Streak reward")}</span><span class="jr-label">${n.goal}-day streak</span></div>`;
     }
-    const badge = n.type === "ahead" && !n.rest ? LOCK_GLYPH : n.rest ? PAUSE_GLYPH : "";
-    const cls = `jr-node wk-${n.leader} ${n.type}${n.me ? " me" : ""}${n.o === 0 ? " now" : ""}${n.rest ? " restday" : ""}`;
+    const badge = n.rested ? fk("flame") : n.type === "ahead" && !n.rest ? LOCK_GLYPH : n.rest ? PAUSE_GLYPH : "";
+    const cls = `jr-node wk-${n.leader} ${n.type}${n.fresh ? " fresh" : ""}${n.me ? " me" : ""}${n.o === 0 ? " now" : ""}${n.rest ? " restday" : ""}${n.rested ? " rested" : ""}${n.feats ? ` t${n.feats.length}` : ""}`;
     const side = pts[i].x > W / 2 ? "l" : "r";
-    const state = n.lit ? ", workout done" : n.rest ? ", rest day" : n.type === "missed" ? ", no workout" : "";
-    return `<div class="${cls}" style="${pos}">
-      ${n.o === 0 ? `<span class="jr-motes" aria-hidden="true">${Array.from({ length: 40 }, (_, k) => `<i style="--x:${((k * 31) % 100) - 50}px;--dx:${((k * 17) % 64) - 32}px;--d:${2 + (k * 7) % 6 * 0.45}s;--w:-${(k * 5) % 13 * 0.34}s;--s:${4 + (k * 3) % 6}px;--r:${95 + (k * 13) % 70}px"></i>`).join("")}</span>` : ""}
-      <button type="button" class="jr-coin" data-act="pick-coin" data-day="${n.day}" aria-pressed="false" aria-haspopup="menu" aria-label="${esc(dayLabel(n))}${state}">
-        <img class="c-up" src="/journey/coin-rest.webp" width="500" height="500" alt="" draggable="false">
-        <img class="c-down" src="/journey/coin-pressed.webp" width="500" height="500" alt="" draggable="false">
+    const featNames = { g: "guided workout", m: "meal logged", b: "brain break" };
+    const featTxt = n.feats ? `, ${[...n.feats].map((c) => featNames[c]).join(", ")}` : "";
+    const state = featTxt + (n.rested ? ", ignited by a Firekeeper" : n.lit ? ", workout done" : n.rest ? ", rest day" : n.type === "missed" ? ", no workout" : "");
+    return `<div class="${cls}" style="${pos}${n.fresh ? `;--i:${n.fi}` : ""}">
+      ${n.o === 0 ? `<span class="jr-motes" aria-hidden="true">${Array.from({ length: 30 }, (_, k) => `<i style="--x:${((k * 31) % 60) - 30}px;--dx:${((k * 17) % 30) - 15}px;--d:${2 + (k * 7) % 6 * 0.45}s;--w:-${(k * 5) % 13 * 0.34}s;--s:${4 + (k * 3) % 6}px;--r:${50 + (k * 13) % 40}px"></i>`).join("")}</span>` : ""}
+      <button type="button" class="jr-coin" ${n.o > 0 ? `disabled aria-label="${esc(dayLabel(n))}, not yet"` : `data-act="pick-coin" data-day="${n.day}" aria-pressed="false" aria-haspopup="menu" aria-label="${esc(dayLabel(n))}${state}"`}>
+        <img class="c-up" src="/journey/coin-${n.lit ? n.leader : "silver"}.webp" width="400" height="400" alt="" draggable="false">
+        <img class="c-down" src="/journey/coin-${n.lit ? n.leader : "silver"}-pressed.webp" width="400" height="400" alt="" draggable="false">
         ${badge ? `<span class="c-badge">${badge}</span>` : ""}
       </button>
+      ${n.feats ? `<span class="jr-pips" aria-hidden="true">${["g", "m", "b"].map((c) => `<i class="${n.feats.includes(c) ? "on " : ""}p-${c}"></i>`).join("")}</span>` : ""}
       <span class="jr-label">${dayLabel(n)}${n.wkStart ? `<small class="jr-wk">${IDLE_NAMES[n.leader]}'s week</small>` : ""}</span>
-      <div class="jr-pop ${side === "l" ? "left" : "right"}" role="menu">
-        <button type="button" role="menuitem" data-act="day-open" data-day="${n.day}" data-tab="workout">${ico("dumbbell")}<span>Workout</span></button>
-        <button type="button" role="menuitem" data-act="day-open" data-day="${n.day}" data-tab="food">${ico("salad")}<span>Food log</span></button>
-      </div>
+      ${n.o > 0 ? "" : `<div class="jr-pop ${side === "l" ? "left" : "right"}" role="menu">
+        <button type="button" role="menuitem" data-act="day-open" data-day="${n.day}" data-tab="workout">${ico("dumbbell")}<span>Workout</span><b class="pop-feat${n.feats.includes("g") ? " on" : ""}">${STAR}</b></button>
+        <button type="button" role="menuitem" data-act="day-open" data-day="${n.day}" data-tab="food">${ico("salad")}<span>Food log</span><b class="pop-feat${n.feats.includes("m") ? " on" : ""}">${STAR}</b></button>
+        <button type="button" role="menuitem" data-act="day-open" data-day="${n.day}" data-tab="brain">${ico("sudoku")}<span>Brain break</span><b class="pop-feat${n.feats.includes("b") ? " on" : ""}">${STAR}</b></button>
+        ${n.type === "missed" && n.o >= -7 ? `<button type="button" class="pop-ignite${journeyRest.tokens ? "" : " dry"}" role="menuitem" ${journeyRest.tokens ? `data-act="rest-apply" data-day="${n.day}"` : `data-act="rest-how" aria-disabled="true" aria-haspopup="dialog"`}>${fk(journeyRest.tokens ? "flame" : "strap")}<span>Ignite this coin</span><em>${journeyRest.tokens ? `${journeyRest.tokens} Firekeeper${journeyRest.tokens === 1 ? "" : "s"}` : "earn a Firekeeper to use"}</em></button>` : ""}
+      </div>`}
       ${n.me ? `<span class="jr-me duo-host ${side}" data-act="next-host" data-who="${who}"><span class="duo-host-say" aria-live="polite"><b>${IDLE_NAMES[who]}</b>${esc(say)}</span><span class="duo-host-art">${idleSprite(who, { small: true, cls: "duo-hero-art" })}</span></span>` : ""}
     </div>`;
   }).join("");
@@ -280,7 +375,7 @@ function homeJourneyHtml() {
   const embers = Array.from({ length: 5 + Math.round(heat * 7) }, (_, i) =>
     `<i style="left:${(i * 37 + 11) % 100}%;--d:${5 + (i * 7) % 5}s;--w:-${(i * 13) % 9}s;--s:${2 + (i * 5) % 3}px;--x:${((i * 17) % 40) - 20}px"></i>`).join("");
 
-  return `<section id="home-journey" class="wk-${leaderOf(today)}" style="--heat:${heat}">
+  const html = `<section id="home-journey" class="wk-${leaderOf(today)}" style="--heat:${heat}">
     <button class="jr-banner" data-go="#/quests" aria-label="${esc(heatName(streak))}, ${streak} day streak. Level ${g.level}, ${esc(g.title)}">
       <span class="jr-banner-top">
         <span class="jr-banner-ic">${ico("fire")}</span>
@@ -300,16 +395,24 @@ function homeJourneyHtml() {
         <div class="jr-path" style="aspect-ratio:${W} / ${H}">
           <svg viewBox="0 0 ${W} ${H}" aria-hidden="true">
             <path class="jr-trail" d="${all}"/>
-            ${hot.map((s) => `<path class="jr-trail fire wk-${s.t}" d="${s.d}"/><path class="jr-trail core wk-${s.t}" d="${s.d}"/>`).join("")}
+            ${allNew.map((s) => `<path class="jr-trail fresh" style="--i:${s.fi}" d="${s.d}"/>`).join("")}
+            ${hot.map((s) => { const f = s.fresh ? ` fresh" style="--i:${s.fi}` : ""; return `<path class="jr-trail fire wk-${s.t}${f}" d="${s.d}"/><path class="jr-trail core wk-${s.t}${f}" d="${s.d}"/>`; }).join("")}
           </svg>
           ${stones}
+          ${journeyBack < JOURNEY_MAX ? `<button type="button" class="jr-more${journeyFresh != null ? " fresh" : ""}" data-act="more-days">Show earlier days</button>` : ""}
         </div>
       </div>
     </div>
   </section>`;
+  journeyFresh = null; // played once
+  return html;
 }
 
 /* ---------- tap a day: its workout and what was eaten ---------- */
+
+const BRAIN_NAMES = { 4: "Sudoku 4×4", 6: "Sudoku 6×6", 9: "Sudoku 9×9", 12: "Memory match, 12 cards", 16: "Memory match, 16 cards", 101: "Spark Says", 102: "Hot Spots", 103: "Heat Merge", 104: "Mental Math", 105: "Stroop Test", 106: "Reaction Test", 107: "Word Scramble" };
+const brainName = (size) => BRAIN_NAMES[size] || "Brain break";
+const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
 
 async function openDaySheet(day, tab = "workout") {
   let dlg = $("#day-sheet");
@@ -339,9 +442,10 @@ async function openDaySheet(day, tab = "workout") {
   dlg.showModal();
 
   const future = day > today;
-  const [wres, mres] = await Promise.all([
+  const [wres, mres, pres] = await Promise.all([
     future ? null : api(`workouts?day=${encodeURIComponent(day)}`).catch(() => null),
     future ? null : api(`meals?day=${encodeURIComponent(day)}`).catch(() => null),
+    future ? null : api(`puzzles?day=${encodeURIComponent(day)}`).catch(() => null),
   ]);
   if (!dlg.open) return;
   const w = wres?.workout || null;
@@ -383,11 +487,25 @@ async function openDaySheet(day, tab = "workout") {
     food = `<section class="ds-sec"><h4>${ico("salad")} Food</h4><p class="ds-empty">${future ? "Nothing logged yet." : "No food logged."}</p>
       ${future ? "" : `<button type="button" class="ds-link" data-meal-day="${day}" data-go="#/meals">${day === today ? "Log food" : "Add food for this day"} ›</button>`}</section>`;
   }
+  // Brain breaks
+  const solves = pres?.solves || [];
+  let brain;
+  if (solves.length) {
+    const secs = solves.reduce((n, x) => n + x.seconds, 0);
+    brain = `<section class="ds-sec"><h4>${ico("sudoku")} Brain breaks</h4>
+      <div class="ds-stats"><div><b>${solves.length}</b><small>break${solves.length === 1 ? "" : "s"}</small></div><div><b>${clock(secs)}</b><small>total time</small></div><div><b>${solves.reduce((n, x) => n + (x.mistakes || 0), 0)}</b><small>mistakes</small></div></div>
+      <ul class="ds-list">${solves.map((x) => `<li><b>${esc(brainName(x.size))}</b><span>${clock(x.seconds)}${x.mistakes ? ` · ${x.mistakes} mistake${x.mistakes === 1 ? "" : "s"}` : " · clean"}</span></li>`).join("")}</ul>
+      ${day === today ? `<button type="button" class="ds-link" data-go="#/brain">Play another ›</button>` : ""}</section>`;
+  } else {
+    brain = `<section class="ds-sec"><h4>${ico("sudoku")} Brain breaks</h4><p class="ds-empty">${future ? "Nothing yet." : "No brain break this day."}</p>
+      ${day === today ? `<button type="button" class="ds-link" data-go="#/brain">Take a brain break ›</button>` : ""}</section>`;
+  }
   const tabs = `<div class="ds-tabs" role="tablist">
     <button type="button" role="tab" data-ds-tab="workout" aria-selected="${tab === "workout"}">${ico("dumbbell")} Workout</button>
-    <button type="button" role="tab" data-ds-tab="food" aria-selected="${tab === "food"}">${ico("salad")} Food log</button></div>`;
+    <button type="button" role="tab" data-ds-tab="food" aria-selected="${tab === "food"}">${ico("salad")} Food log</button>
+    <button type="button" role="tab" data-ds-tab="brain" aria-selected="${tab === "brain"}">${ico("sudoku")} Brain</button></div>`;
   const pane = (name, html) => html.replace("<section ", `<section data-ds-pane="${name}"${tab === name ? "" : " hidden"} `);
-  dlg.innerHTML = head + tabs + pane("workout", workout) + pane("food", food);
+  dlg.innerHTML = head + tabs + pane("workout", workout) + pane("food", food) + pane("brain", brain);
 }
 
 /* ---------- the day's first open: today's quests in a modal ---------- */
@@ -702,3 +820,259 @@ document.addEventListener("click", async (ev) => {
     await setWater(waterDay || today, water.glasses + 1, btn.getBoundingClientRect());
   }
 });
+
+
+/* ---------- Firekeepers (rest days) ---------- */
+// Two days in a row with a brain break, a meal or a guided workout earns a Firekeeper. A full-screen moment hands it
+// over, and it can light a coin that missed (keeping the streak) right there or later from that coin's menu.
+
+let restChecked = null;
+async function checkRestEarned() {
+  const today = localKey(new Date());
+  const yesterday = addDay(today, -1);
+  const pending = (() => { try { return localStorage.getItem("tr-rest-pending") === today; } catch { return false; } })();
+  if (!pending && restChecked !== today + (journeyFeats[today] || "") && journeyFeats[today] && journeyFeats[yesterday]) {
+    restChecked = today + journeyFeats[today];
+    try {
+      const r = await api("game/rest", { body: { action: "earn", today } });
+      journeyRest.tokens = r.tokens;
+      if (r.earned) { try { localStorage.setItem("tr-rest-pending", today); } catch { /* shows this visit only */ } waitToCelebrateRest(today); }
+    } catch { /* it is extra: it tries again next time */ }
+  } else if (pending) waitToCelebrateRest(today);
+}
+
+let restWait = null;
+function waitToCelebrateRest(today) {
+  clearInterval(restWait);
+  let calm = 0;
+  restWait = setInterval(() => {
+    if (!document.querySelector(".home-shell")) { clearInterval(restWait); return; } // gone from Home: it waits for the next visit
+    calm = homeQuiet() ? calm + 1 : 0;
+    if (calm < 2) return;
+    clearInterval(restWait);
+    try { localStorage.removeItem("tr-rest-pending"); } catch { /* ignore */ }
+    celebrateRest(today);
+  }, 500);
+}
+
+// Past days (last week) that missed and could take a Firekeeper.
+function restCandidates(today) {
+  const plan = activePlan();
+  const out = [];
+  for (let o = -1; o >= -7; o--) {
+    const day = addDay(today, o);
+    const planned = plan && !plan.days.some((d) => d.weekday === keyToDate(day).getDay());
+    if (journeyDays.has(day) || journeyRest.days.has(day) || journeyFeats[day] || planned) continue;
+    out.push(day);
+  }
+  return out;
+}
+
+function celebrateRest(today) {
+  const motion = motionOK();
+  let dlg = $("#rest-cele");
+  if (!dlg) {
+    dlg = document.createElement("dialog");
+    dlg.id = "rest-cele";
+    dlg.className = "levelup rest-cele";
+    dlg.setAttribute("aria-label", "Firekeeper earned");
+    document.body.append(dlg);
+    dlg.addEventListener("click", (e) => { if (e.target.closest("[data-rest-close]")) dlg.close(); });
+  }
+  const missed = restCandidates(today).length;
+  dlg.innerHTML = `
+    <div class="lu-rays" aria-hidden="true"></div>
+    <div class="lu-glow" aria-hidden="true"></div>
+    <div class="lu-body">
+      <p class="lu-stamp">Firekeeper earned!</p>
+      <div class="rest-orb" aria-hidden="true">${fk("flame")}</div>
+      <p class="lu-title">Two days in a row</p>
+      <p class="lu-line">A Firekeeper guards your streak. Keep it for if you ever need it: miss a day and it can light that coin back up.</p>
+      <p class="rest-ask">${missed ? "Tap a missed coin on the trail any time you want to use it." : "It's saved. Use it from a missed coin's menu whenever you need to."}</p>
+      <div class="lu-actions"><button type="button" class="primary lu-go" data-rest-close>Got it</button></div>
+    </div>`;
+  dlg.showModal();
+  try { navigator.vibrate?.([60, 40, 120]); } catch { /* no vibration */ }
+  if (motion) [[0.5, 0.3], [0.2, 0.2], [0.8, 0.22]].forEach(([x, y], i) => setTimeout(() => dlg.open && flameBurst(innerWidth * x, innerHeight * y), 300 + i * 200));
+}
+
+/* ---------- igniting a missed coin ---------- */
+// Tap a missed coin, choose "Ignite this coin": the view zooms in on that coin and asks. On yes, the Firekeeper comes up and
+// has to be held down: flames and motes go off in the week's colors, the screen flashes, and the ignited coin is revealed.
+
+const IGNITE_HOLD_MS = 2600;
+
+function openIgnite(day, from) {
+  if (!from || $("#ignite")) return;
+  const motion = motionOK();
+  const rect = from.getBoundingClientRect();
+  const label = keyToDate(day).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+  const dlg = document.createElement("dialog");
+  dlg.id = "ignite";
+  dlg.className = `ignite-dlg wk-${leaderOf(day)}`;
+  dlg.setAttribute("aria-label", `Ignite ${label}`);
+  const tongues = Array.from({ length: 11 }, (_, k) => `<i style="--k:${k};--x:${(k - 5) * 17}px;--d:${0.7 + (k * 7 % 5) * 0.13}s;--s:${0.7 + (k * 3 % 4) * 0.18}"></i>`).join("");
+  const motes = Array.from({ length: 56 }, (_, k) => `<b style="--x:${(k * 37) % 100}%;--y:${10 + (k * 23) % 55}%;--th:${((k * 11) % 40) / 50};"><i style="--s:${9 + (k * 3) % 12}px;--dx:${((k * 19) % 70) - 35}px;--r:${110 + (k * 29) % 160}px;--d:${2.2 + (k * 7) % 6 * 0.4}s;--w:-${(k * 5) % 11 * 0.3}s"></i></b>`).join("");
+  dlg.innerHTML = `
+    <div class="ig-stage">
+      <div class="ig-coin" aria-hidden="true">
+        <img class="ig-gray" src="/journey/coin-silver.webp" width="400" height="400" alt="" draggable="false">
+        <img class="ig-lit" src="/journey/coin-${leaderOf(day)}.webp" width="400" height="400" alt="" draggable="false">
+        <svg class="ig-ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" pathLength="100"/></svg>
+      </div>
+      <button type="button" class="ig-fk" aria-label="Hold the Firekeeper to ignite ${esc(label)}" disabled>${fk("flame")}</button>
+      <div class="ig-fire" aria-hidden="true">${tongues}</div>
+      <div class="ig-motes" aria-hidden="true">${motes}</div>
+    </div>
+    <div class="ig-card" role="group">
+      <p class="ig-kicker">${esc(label)}</p>
+      <h3 class="ig-title">Ignite this coin?</h3>
+      <p class="ig-sub">Use a Firekeeper to light it up and keep your streak going. You have ${journeyRest.tokens}.</p>
+      <div class="ig-actions"><button type="button" class="primary" data-ig="yes">Yes, ignite it</button><button type="button" class="ghost" data-ig="no">Not now</button></div>
+    </div>`;
+  document.body.append(dlg);
+  const stage = dlg.querySelector(".ig-stage");
+  const coin = dlg.querySelector(".ig-coin");
+  const keeper = dlg.querySelector(".ig-fk");
+  const card = dlg.querySelector(".ig-card");
+  const node = from.closest(".jr-node");
+  const coinPx = 78;
+  const zoom = Math.min(3.2, (innerWidth * 0.6) / coinPx);
+  stage.style.setProperty("--z", zoom);
+  dlg.showModal();
+  node?.classList.add("ig-hide"); // the real coin is the one on screen now
+
+  // Zoom: the coin starts where it sits on the trail and grows to the middle of the screen.
+  const to = stage.getBoundingClientRect();
+  const dx = rect.left + rect.width / 2 - (to.left + to.width / 2);
+  const dy = rect.top + rect.height / 2 - (to.top + to.height / 2);
+  const from0 = (coinPx * 1) / (coinPx * zoom);
+  if (motion) {
+    stage.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${from0})` }, { transform: "none" }], { duration: 520, easing: "cubic-bezier(.2,.9,.25,1.05)" });
+    card.animate([{ opacity: 0, transform: "translateY(18px)" }, { opacity: 1, transform: "none" }], { duration: 380, delay: 380, easing: "ease-out", fill: "backwards" });
+  }
+
+  let closed = false;
+  const end = (ignited) => {
+    if (closed) return;
+    closed = true;
+    cancelAnimationFrame(raf);
+    node?.classList.remove("ig-hide");
+    dlg.close();
+    dlg.remove();
+    if (ignited) { refreshHomeGame(); loadGame(); igniteCoin(day); }
+  };
+  dlg.addEventListener("cancel", (e) => { e.preventDefault(); if (!busy) end(false); });
+
+  // Stage two: hold the coin.
+  let p = 0, last = 0, holding = false, raf = 0, busy = false, done = false;
+  const paint = () => {
+    stage.style.setProperty("--p", p.toFixed(3));
+  };
+  const frame = (t) => {
+    const dt = Math.min(64, t - (last || t));
+    last = t;
+    p = holding ? Math.min(1, p + dt / IGNITE_HOLD_MS) : Math.max(0, p - dt / (IGNITE_HOLD_MS * 0.45)); // lets go: the fire dies down faster than it grew
+    paint();
+    if (holding && Math.round(p * 100) % 12 === 0) try { navigator.vibrate?.(8); } catch { /* none */ }
+    if (p >= 1 && !done) { finish(); return; }
+    raf = holding || p > 0 ? requestAnimationFrame(frame) : 0;
+  };
+  const press = (e) => {
+    if (done || busy) return;
+    e.preventDefault();
+    holding = true;
+    stage.classList.add("holding");
+    if (!raf) { last = 0; raf = requestAnimationFrame(frame); }
+  };
+  const release = () => { holding = false; stage.classList.remove("holding"); };
+  const finish = async () => {
+    done = true;
+    busy = true;
+    holding = false;
+    stage.classList.remove("holding");
+    stage.classList.add("peak"); // the flames flare as the Firekeeper goes off
+    try {
+      const r = await api("game/rest", { body: { action: "apply", today: localKey(new Date()), day } });
+      journeyRest.tokens = r.tokens;
+      journeyRest.days.add(day);
+    } catch {
+      done = false; busy = false; p = 0; paint(); stage.classList.remove("peak");
+      toast("Couldn't use the Firekeeper. Try again.");
+      return;
+    }
+    keeper.disabled = true;
+    try { navigator.vibrate?.([40, 30, 40, 30, 200]); } catch { /* none */ }
+    if (motion) [[0.5, 0.35], [0.25, 0.3], [0.75, 0.3], [0.5, 0.2], [0.35, 0.5], [0.65, 0.5]].forEach(([x, y], i) => setTimeout(() => dlg.isConnected && flameBurst(innerWidth * x, innerHeight * y), i * 90));
+    const reveal = () => {
+      stage.classList.remove("peak");
+      stage.classList.add("lit"); // the ignited coin, where the Firekeeper was
+      card.innerHTML = `<p class="ig-kicker">${esc(label)}</p><h3 class="ig-title">Coin ignited!</h3><p class="ig-sub">Your streak is safe. That's what Firekeepers are for.</p>
+        <div class="ig-actions"><button type="button" class="primary" data-ig="done">Back to the trail</button></div>`;
+      card.animate?.([{ opacity: 0, transform: "scale(.94)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "ease-out" });
+      busy = false;
+    };
+    if (!motion) { reveal(); return; }
+    // The screen goes white-hot, and the ignited coin is there when it clears.
+    await new Promise((r) => setTimeout(r, 380));
+    const flash = document.createElement("div");
+    flash.className = "ig-flash";
+    dlg.append(flash);
+    const fa = flash.animate([{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.34 }, { opacity: 0 }], { duration: 1100, easing: "ease-out" });
+    setTimeout(reveal, 330);
+    fa.onfinish = () => flash.remove();
+  };
+  keeper.addEventListener("pointerdown", press);
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) keeper.addEventListener(ev, release);
+  keeper.addEventListener("keydown", (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) press(e); });
+  keeper.addEventListener("keyup", (e) => { if (e.key === " " || e.key === "Enter") release(); });
+  keeper.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  dlg.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ig]")?.dataset.ig;
+    if (b === "no" || b === "done") end(b === "done");
+    if (b === "yes") {
+      stage.classList.add("hold");
+      keeper.disabled = false;
+      card.innerHTML = `<p class="ig-kicker">${esc(label)}</p><h3 class="ig-title">Press and hold the Firekeeper</h3><p class="ig-sub">Keep your finger on it until it bursts into flame.</p>
+        <div class="ig-actions"><button type="button" class="ghost" data-ig="no">Cancel</button></div>`;
+      keeper.focus({ preventScroll: true });
+    }
+  });
+}
+
+// A short flare on the coin that just lit.
+function igniteCoin(day) {
+  setTimeout(() => document.querySelector(`.jr-coin[data-day="${day}"]`)?.closest(".jr-node")?.classList.add("ignite"), 120);
+}
+
+
+// "Earn a Firekeeper": what it takes, and where the person stands today.
+function openRestHow() {
+  let dlg = $("#rest-how");
+  if (!dlg) {
+    dlg = document.createElement("dialog");
+    dlg.id = "rest-how";
+    dlg.className = "how-dlg";
+    dlg.setAttribute("aria-label", "How to earn a Firekeeper");
+    document.body.append(dlg);
+    dlg.addEventListener("click", (e) => { if (e.target === dlg || e.target.closest("[data-close]")) dlg.close(); });
+  }
+  const today = localKey(new Date());
+  const yesterday = addDay(today, -1);
+  const done = (d) => !!journeyFeats[d];
+  const row = (label, d) => `<li class="${done(d) ? "yes" : ""}"><span class="how-dot">${done(d) ? "✓" : ""}</span><b>${label}</b><small>${done(d) ? "done" : "not yet"}</small></li>`;
+  dlg.innerHTML = `
+    <div class="how-body">
+      <span class="how-orb" aria-hidden="true">${fk("flame")}</span>
+      <h3>Earn a Firekeeper</h3>
+      <p>Do <b>any one</b> of these on <b>two days in a row</b>:</p>
+      <ul class="how-acts"><li>${ico("dumbbell")}<span>Finish a guided workout</span></li><li>${ico("salad")}<span>Log a meal</span></li><li>${ico("sudoku")}<span>Complete a brain break</span></li></ul>
+      <ul class="how-prog">${row("Yesterday", yesterday)}${row("Today", today)}</ul>
+      ${done(today) && done(yesterday) ? `<p class="how-fine">Those two days already counted. A new pair of days earns the next one.</p>` : ""}
+      <p class="how-fine">A Firekeeper lights up a coin you missed in the last 7 days and keeps your streak alive. You can hold up to ${REST_HOLD}.</p>
+      <button type="button" class="primary" data-close>Got it</button>
+    </div>`;
+  dlg.showModal();
+}
+const REST_HOLD = 3;

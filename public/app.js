@@ -610,6 +610,7 @@ function renderHome() {
   const tile = (act, who, label) =>
     `<button class="duo-tile ${who}" data-act="${act}">${idleSprite(who, { small: true, cls: "duo-tile-art" })}<span>${label}</span></button>`;
   // A random squad member greets each time Home loads, then the rest take turns.
+  journeyBack = JOURNEY_BACK; // each visit starts with the recent days
   const host = leaderOf(localKey(new Date())); // this week's flame cheers all week
   HOST_ORDER = [host];
   app.innerHTML = `
@@ -2614,6 +2615,18 @@ const actions = {
       b.setAttribute("aria-checked", on);
     }
   },
+  "more-days"() {
+    const map = $("#jr-map");
+    const anchor = map?.querySelector("[data-day]")?.dataset.day; // the oldest day showing now
+    journeyFresh = journeyBack;
+    journeyBack = Math.min(JOURNEY_MAX, journeyBack + JOURNEY_MORE);
+    refreshHomeGame();
+    // Ease down the trail to meet the days that are arriving.
+    const next = $("#jr-map");
+    const a = anchor && next?.querySelector(`[data-day="${anchor}"]`)?.closest(".jr-node");
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (a) setTimeout(() => next.scrollTo({ top: a.offsetTop - next.clientHeight * 0.3, behavior: calm ? "auto" : "smooth" }), 180);
+  },
   "pick-coin"(d, el) {
     const node = el.closest(".jr-node");
     const was = node.classList.contains("pressed");
@@ -2624,6 +2637,15 @@ const actions = {
     // Bring the coin to where its menu (above it) has room.
     const map = $("#jr-map");
     if (map) map.scrollTo({ top: node.offsetTop - map.clientHeight * 0.66, behavior: "smooth" });
+  },
+  "rest-how"() {
+    releaseCoins();
+    openRestHow();
+  },
+  "rest-apply"(d, el) {
+    const coin = el.closest(".jr-node")?.querySelector(".jr-coin");
+    releaseCoins();
+    openIgnite(d.day, coin);
   },
   "day-open"(d) {
     releaseCoins();

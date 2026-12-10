@@ -1265,13 +1265,22 @@ async function handleData(request, env, url, user) {
   if (resource === "focus" && method === "GET") return json(await trainingFocus(env, user, url));
 
   if (resource === "progress" && method === "GET") {
-    const [days, ex] = await Promise.all([
+    const [days, ex, meals, brain, guided, restDays, tokens] = await Promise.all([
       env.DB.prepare(
         "SELECT DISTINCT day FROM exercise_days WHERE user_id = ? ORDER BY day DESC",
       ).bind(user.id).all(),
       env.DB.prepare("SELECT COUNT(*) AS c FROM exercises WHERE user_id = ?").bind(user.id).first(),
+      env.DB.prepare("SELECT DISTINCT day FROM meal_items WHERE user_id = ?").bind(user.id).all(),
+      env.DB.prepare("SELECT DISTINCT day FROM puzzle_solves WHERE user_id = ?").bind(user.id).all(),
+      env.DB.prepare("SELECT DISTINCT json_extract(data, '$.day') AS day FROM feed WHERE user_id = ? AND kind = 'workout'").bind(user.id).all(),
+      env.DB.prepare("SELECT day FROM rest_days WHERE user_id = ?").bind(user.id).all(),
+      env.DB.prepare("SELECT rest_tokens AS t FROM users WHERE id = ?").bind(user.id).first(),
     ]);
-    return json({ days: days.results.map((r) => r.day), exerciseCount: ex.c });
+    // feats: per day, which of the three celebrated things happened: g guided workout, m a meal logged, b a brain break.
+    const feats = {};
+    const mark = (rows, ch) => { for (const r of rows.results) if (r.day) feats[r.day] = (feats[r.day] || "") + ch; };
+    mark(guided, "g"); mark(meals, "m"); mark(brain, "b");
+    return json({ days: days.results.map((r) => r.day), exerciseCount: ex.c, feats, rest: { tokens: tokens?.t || 0, days: restDays.results.map((r) => r.day) } });
   }
 
   if (resource === "nutrition" && method === "GET") {
