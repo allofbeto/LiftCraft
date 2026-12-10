@@ -30,7 +30,7 @@ function gameChanged() {
   gameTimer = setTimeout(async () => {
     await loadGame();
     if (current?.view === "quests") drawQuests();
-    else if (!current?.view && $("#home-today")) $("#home-today").outerHTML = homeTodayHtml();
+    else refreshHomeGame();
   }, 500);
 }
 const GAME_PATHS = /^(exercises\/\d+\/sets|sets\/|meals|water|puzzles|coach\/plans|goals)/;
@@ -140,11 +140,6 @@ function homeTodayHtml() {
   const t = g.today;
   const p = t.quests.length ? t.done / t.quests.length : 0;
   return `<section class="today-card" id="home-today">
-    <button class="today-level" data-go="#/quests" aria-label="Level ${g.level}, ${esc(g.title)}. ${g.need - g.into} XP to the next level">
-      <span class="lvl-badge">${g.level}</span>
-      <span class="lvl-text"><b>${esc(g.title)}</b><span class="lvl-bar"><i style="width:${(g.into / g.need) * 100}%"></i></span></span>
-      <span class="lvl-xp">${g.need - g.into} XP to go</span>
-    </button>
     <button class="today-main" data-go="#/quests">
       <span class="today-ring" style="--p:${p}"><span><b>${t.done}/${t.quests.length}</b><small>quests</small></span></span>
       <span class="today-list">
@@ -157,6 +152,242 @@ function homeTodayHtml() {
       </span>
     </button>
   </section>`;
+}
+
+/* ---------- Home's journey: every stone is a day ---------- */
+// A day lights up when a workout is logged on it (guided or not). Torch stands on the first day
+// still to be lit, and only hops to the next stone once that day's workout is done. The trail
+// burns between lit days, and the more days in a row, the hotter everything runs.
+
+const LOCK_GLYPH = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>`;
+const HEAT = [[0, "Cold start"], [1, "Sparking"], [3, "Heating up"], [7, "On fire"], [14, "Blazing"], [30, "Inferno"]];
+const heatName = (streak) => [...HEAT].reverse().find(([n]) => streak >= n)[1];
+const STREAK_GOALS = [3, 7, 14, 30, 50, 100, 200, 365];
+
+// The solid shapes stamped on the coins (they take the coin's mark color).
+const PAUSE_GLYPH = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4.2" height="14" rx="1.6"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.6"/></svg>`;
+
+// A tapped coin presses in and offers its day's workout and food log; tap away to let it back up.
+const releaseCoins = () => document.querySelectorAll(".jr-node.pressed").forEach((n) => {
+  n.classList.remove("pressed");
+  n.querySelector(".jr-coin")?.setAttribute("aria-pressed", "false");
+});
+document.addEventListener("click", (e) => { if (!e.target.closest(".jr-node")) releaseCoins(); });
+
+new Image().src = "/journey/coin-pressed.webp"; // ready for the first press
+
+// Every calendar week (Sunday to Saturday) has its own flame as leader. They set that week's
+// coin, ember and trail colors (.wk-* in style.css) and do the cheering, then the next one takes over.
+const WEEK_LEADERS = ["torch", "sizzle", "ember", "blaze", "spark"];
+const weekOf = (day) => { const [y, m, d] = day.split("-").map(Number); return Math.floor((Date.UTC(y, m - 1, d) / 864e5 + 4) / 7); }; // Sunday-start weeks
+const leaderOf = (day) => WEEK_LEADERS[weekOf(day) % WEEK_LEADERS.length];
+
+let journeyDays = null; // Set of YYYY-MM-DD with a workout logged
+
+async function loadJourneyDays() {
+  try {
+    journeyDays = new Set((await api("progress")).days);
+  } catch { /* the path just shows no lit days */ }
+  refreshHomeGame();
+}
+
+const addDay = (key, n) => { const d = keyToDate(key); d.setDate(d.getDate() + n); return localKey(d); };
+
+function refreshHomeGame() {
+  if (current?.view) return;
+  if ($("#home-today")) $("#home-today").outerHTML = homeTodayHtml();
+  const old = $("#jr-map");
+  const keep = old ? old.scrollTop : null;
+  if ($("#home-journey")) $("#home-journey").outerHTML = homeJourneyHtml();
+  centerJourney(keep);
+}
+
+// The path scrolls on its own. Open with Torch's stone in the middle; a redraw keeps where you were.
+function centerJourney(keep) {
+  const map = $("#jr-map");
+  if (!map) return;
+  if (keep != null) return void (map.scrollTop = keep);
+  const me = map.querySelector(".jr-node.me");
+  if (me) map.scrollTop = me.offsetTop - map.clientHeight / 2;
+}
+
+function homeJourneyHtml() {
+  const g = game;
+  if (!g || !journeyDays) return `<section id="home-journey"><span class="skel jr-skel"></span></section>`;
+  const t = g.today;
+  const due = t.quests.length - t.done;
+  const today = t.day || localKey(new Date());
+  const streak = g.streak;
+  const heat = Math.min(1, streak / 14);
+  const plan = activePlan();
+  const restWd = plan ? (wd) => !plan.days.some((d) => d.weekday === wd) : () => false;
+  const doneToday = journeyDays.has(today) || (!!plan && restWd(keyToDate(today).getDay())); // a planned rest day counts as done
+
+  // Bottom to top: the last 30 days (scroll down for the older ones), today, three days ahead, then the next streak reward.
+  const nodes = [];
+  for (let o = -29; o <= 3; o++) {
+    const day = addDay(today, o);
+    const wd = keyToDate(day).getDay();
+    const lit = journeyDays.has(day);
+    const type = lit ? "lit" : o > 0 ? "ahead" : restWd(wd) && plan ? "rest" : o === 0 ? "today" : "missed";
+    nodes.push({ day, o, type, lit, rest: !lit && !!plan && restWd(wd), leader: leaderOf(day), wkStart: wd === 0 });
+  }
+  const goal = STREAK_GOALS.find((m) => m > streak) ?? Math.ceil((streak + 1) / 100) * 100;
+  nodes.push({ type: "chest", goal });
+  // Torch waits on today until today's workout is done, then moves on to tomorrow.
+  const me = nodes.findIndex((n) => n.o === (doneToday ? 1 : 0));
+  nodes.forEach((n, i) => (n.me = i === me));
+
+  const W = 360, GAP = 98, PAD = 60;
+  const H = PAD * 2 + GAP * (nodes.length - 1);
+  const XS = [66, 50, 70, 58, 36, 62, 30, 56]; // from the top down, % of width (the left rail sits above)
+  const pts = nodes.map((_, i) => ({ x: Math.round((XS[(nodes.length - 1 - i) % XS.length] / 100) * W), y: H - PAD - i * GAP }));
+  const seg = (a, b) => { const m = (a.y + b.y) / 2; return `M${a.x} ${a.y} C${a.x} ${m} ${b.x} ${m} ${b.x} ${b.y}`; };
+  const all = pts.slice(1).map((p, i) => seg(pts[i], p)).join(" ");
+  // A segment burns when the stone it leaves is lit (or rest) and the one it reaches is lit or where Torch stands.
+  const warm = (n) => n.lit || n.rest;
+  const hot = pts.slice(1).map((p, i) => (warm(nodes[i]) && (warm(nodes[i + 1]) || nodes[i + 1].me) ? { d: seg(pts[i], p), t: nodes[i].leader } : null)).filter(Boolean);
+
+  const dayLabel = (n) => n.o === 0 ? "Today" : n.o === 1 ? "Tomorrow" : keyToDate(n.day).toLocaleDateString("en-US", { weekday: "short", day: "numeric" });
+  const who = hostAt || HOST_ORDER[0];
+  const say = HOST_LINES[who][lastHostLine[who]] ?? hostLine(who); // the line they're on, so a redraw doesn't change it
+  const stones = nodes.map((n, i) => {
+    const pos = `left:${(pts[i].x / W) * 100}%;top:${(pts[i].y / H) * 100}%`;
+    if (n.type === "chest") {
+      return `<div class="jr-node chest" style="${pos}"><span class="jr-disc">${ico("trophy", "Streak reward")}</span><span class="jr-label">${n.goal}-day streak</span></div>`;
+    }
+    const badge = n.type === "ahead" && !n.rest ? LOCK_GLYPH : n.rest ? PAUSE_GLYPH : "";
+    const cls = `jr-node wk-${n.leader} ${n.type}${n.me ? " me" : ""}${n.o === 0 ? " now" : ""}${n.rest ? " restday" : ""}`;
+    const side = pts[i].x > W / 2 ? "l" : "r";
+    const state = n.lit ? ", workout done" : n.rest ? ", rest day" : n.type === "missed" ? ", no workout" : "";
+    return `<div class="${cls}" style="${pos}">
+      ${n.o === 0 ? `<span class="jr-motes" aria-hidden="true">${Array.from({ length: 40 }, (_, k) => `<i style="--x:${((k * 31) % 100) - 50}px;--dx:${((k * 17) % 64) - 32}px;--d:${2 + (k * 7) % 6 * 0.45}s;--w:-${(k * 5) % 13 * 0.34}s;--s:${4 + (k * 3) % 6}px;--r:${95 + (k * 13) % 70}px"></i>`).join("")}</span>` : ""}
+      <button type="button" class="jr-coin" data-act="pick-coin" data-day="${n.day}" aria-pressed="false" aria-haspopup="menu" aria-label="${esc(dayLabel(n))}${state}">
+        <img class="c-up" src="/journey/coin-rest.webp" width="500" height="500" alt="" draggable="false">
+        <img class="c-down" src="/journey/coin-pressed.webp" width="500" height="500" alt="" draggable="false">
+        ${badge ? `<span class="c-badge">${badge}</span>` : ""}
+      </button>
+      <span class="jr-label">${dayLabel(n)}${n.wkStart ? `<small class="jr-wk">${IDLE_NAMES[n.leader]}'s week</small>` : ""}</span>
+      <div class="jr-pop ${side === "l" ? "left" : "right"}" role="menu">
+        <button type="button" role="menuitem" data-act="day-open" data-day="${n.day}" data-tab="workout">${ico("dumbbell")}<span>Workout</span></button>
+        <button type="button" role="menuitem" data-act="day-open" data-day="${n.day}" data-tab="food">${ico("salad")}<span>Food log</span></button>
+      </div>
+      ${n.me ? `<span class="jr-me duo-host ${side}" data-act="next-host" data-who="${who}"><span class="duo-host-say" aria-live="polite"><b>${IDLE_NAMES[who]}</b>${esc(say)}</span><span class="duo-host-art">${idleSprite(who, { small: true, cls: "duo-hero-art" })}</span></span>` : ""}
+    </div>`;
+  }).join("");
+
+  // Embers drift up from the path; a longer streak sends up more of them.
+  const embers = Array.from({ length: 5 + Math.round(heat * 7) }, (_, i) =>
+    `<i style="left:${(i * 37 + 11) % 100}%;--d:${5 + (i * 7) % 5}s;--w:-${(i * 13) % 9}s;--s:${2 + (i * 5) % 3}px;--x:${((i * 17) % 40) - 20}px"></i>`).join("");
+
+  return `<section id="home-journey" class="wk-${leaderOf(today)}" style="--heat:${heat}">
+    <button class="jr-banner" data-go="#/quests" aria-label="${esc(heatName(streak))}, ${streak} day streak. Level ${g.level}, ${esc(g.title)}">
+      <span class="jr-banner-top">
+        <span class="jr-banner-ic">${ico("fire")}</span>
+        <span class="jr-banner-text"><small>Your fitness journey</small><b>${esc(g.title)}</b></span>
+        <span class="jr-streak"><b>${streak}</b><small>day${streak === 1 ? "" : "s"}</small></span>
+      </span>
+      <span class="jr-heat"><span class="jr-heat-bar"><i style="width:${Math.max(6, heat * 100)}%"></i></span><span class="jr-heat-name">${heatName(streak)}</span><span class="jr-lvl">Lv ${g.level} · ${g.need - g.into} XP to go</span></span>
+    </button>
+    <div class="jr-stage">
+      <div class="jr-glow" aria-hidden="true"></div>
+      <div class="jr-embers" aria-hidden="true">${embers}</div>
+      <div class="jr-rail">
+        <button class="jr-tile" data-go="#/quests"><span class="jr-tile-ic">${ico("checklist")}</span><span>Daily quests</span>${due ? `<i class="jr-badge">${due}</i>` : ""}</button>
+        <button class="jr-tile" data-go="#/progress"><span class="jr-tile-ic">${ico("chart")}</span><span>Progress</span></button>
+      </div>
+      <div class="jr-map" id="jr-map">
+        <div class="jr-path" style="aspect-ratio:${W} / ${H}">
+          <svg viewBox="0 0 ${W} ${H}" aria-hidden="true">
+            <path class="jr-trail" d="${all}"/>
+            ${hot.map((s) => `<path class="jr-trail fire wk-${s.t}" d="${s.d}"/><path class="jr-trail core wk-${s.t}" d="${s.d}"/>`).join("")}
+          </svg>
+          ${stones}
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+
+/* ---------- tap a day: its workout and what was eaten ---------- */
+
+async function openDaySheet(day, tab = "workout") {
+  let dlg = $("#day-sheet");
+  if (!dlg) {
+    dlg = document.createElement("dialog");
+    dlg.id = "day-sheet";
+    dlg.setAttribute("aria-label", "Day details");
+    document.body.append(dlg);
+    dlg.addEventListener("click", (e) => {
+      const go = e.target.closest("[data-go], [data-meal-day], [data-sess], [data-social]");
+      if (go?.dataset.mealDay) mealDay = go.dataset.mealDay;
+      if (go?.dataset.go) location.hash = go.dataset.go;
+      const t = e.target.closest("[data-ds-tab]");
+      if (t) {
+        for (const b of dlg.querySelectorAll("[data-ds-tab]")) b.setAttribute("aria-selected", String(b === t));
+        for (const p of dlg.querySelectorAll("[data-ds-pane]")) p.hidden = p.dataset.dsPane !== t.dataset.dsTab;
+        return;
+      }
+      if (go || e.target.closest("[data-close]") || e.target === dlg) dlg.close();
+    });
+  }
+  const today = localKey(new Date());
+  const date = keyToDate(day);
+  const head = `<div class="ds-head"><div><small>${day === today ? "Today" : day === addDay(today, 1) ? "Tomorrow" : date.toLocaleDateString("en-US", { weekday: "long" })}</small>
+    <h3>${date.toLocaleDateString("en-US", { month: "long", day: "numeric" })}</h3></div><button type="button" class="icon-btn" data-close aria-label="Close">✕</button></div>`;
+  dlg.innerHTML = `${head}<span class="skel skel-panel"></span>`;
+  dlg.showModal();
+
+  const future = day > today;
+  const [wres, mres] = await Promise.all([
+    future ? null : api(`workouts?day=${encodeURIComponent(day)}`).catch(() => null),
+    future ? null : api(`meals?day=${encodeURIComponent(day)}`).catch(() => null),
+  ]);
+  if (!dlg.open) return;
+  const w = wres?.workout || null;
+  const items = mres?.items || [];
+  const plan = activePlan();
+  const planDay = plan?.days.find((d) => d.weekday === date.getDay());
+
+  // Workout
+  let workout;
+  if (w) {
+    const prs = w.exercises.filter((e) => e.pr).length;
+    workout = `<section class="ds-sec"><h4>${ico("fire")} ${esc(workoutTitle(w))}${prs ? ` <em class="set-win pr">${prs} PR${prs === 1 ? "" : "s"}</em>` : ""}</h4>
+      <div class="ds-stats"><div><b>${w.exercises.length}</b><small>exercises</small></div><div><b>${w.sets}</b><small>sets</small></div><div><b>${w.minutes ?? "–"}</b><small>min</small></div></div>
+      <ul class="ds-list">${w.exercises.map((e) => `<li><b>${esc(e.name)}</b><span>${e.sets} ${e.kind === "cardio" ? "entr" + (e.sets === 1 ? "y" : "ies") : "set" + (e.sets === 1 ? "" : "s")} · ${esc(setText(e.best))}</span>${e.pr ? `<em class="set-win pr">PR</em>` : ""}</li>`).join("")}</ul>
+      <button type="button" class="ds-link" data-go="#/summary/${day}">Full workout summary ›</button></section>`;
+  } else {
+    const planned = planDay ? `Planned: <b>${esc(planDay.name)}</b> · ${planDay.exercises.length} exercise${planDay.exercises.length === 1 ? "" : "s"}` : plan ? "Rest day. Recovery counts too." : future ? "Nothing planned yet." : "No workout logged.";
+    const cta = day === today && !session ? `<div class="ds-cta">${homeFirstButtonHtml(exercises.filter((x) => x.lastDay).sort((a, b) => b.lastDay.localeCompare(a.lastDay))[0])}</div>` : "";
+    workout = `<section class="ds-sec"><h4>${ico("dumbbell")} Workout</h4><p class="ds-empty">${planned}</p>${cta}</section>`;
+  }
+
+  // Food
+  let food;
+  if (items.length) {
+    const sum = (k) => items.reduce((n, it) => n + (Number(it[k]) || 0), 0);
+    const kcal = sum("kcal");
+    const goal = userGoals?.kcal;
+    food = `<section class="ds-sec"><h4>${ico("salad")} Food</h4>
+      <div class="ds-kcal"><b>${fmtNumber(kcal)}</b><span>${goal ? `of ${fmtNumber(goal)} kcal` : "kcal"}</span></div>
+      ${goal ? `<span class="ds-bar"><i style="width:${Math.min(100, (kcal / goal) * 100)}%"></i></span>` : ""}
+      <div class="ds-macros"><span><b>${fmtNumber(sum("protein"))}g</b> protein</span><span><b>${fmtNumber(sum("carbs"))}g</b> carbs</span><span><b>${fmtNumber(sum("fat"))}g</b> fat</span></div>
+      ${Object.entries(MEAL_NAMES).map(([m, label]) => {
+        const its = items.filter((it) => it.meal === m);
+        return its.length ? `<div class="ds-meal"><h5>${label}<span>${fmtNumber(its.reduce((n, it) => n + (Number(it.kcal) || 0), 0))} kcal</span></h5>
+          <ul class="ds-list">${its.map((it) => `<li><b>${esc(it.name)}</b><span>${fmtNumber(it.kcal || 0)} kcal</span></li>`).join("")}</ul></div>` : "";
+      }).join("")}
+      <button type="button" class="ds-link" data-meal-day="${day}" data-go="#/meals">Open in Meals ›</button></section>`;
+  } else {
+    food = `<section class="ds-sec"><h4>${ico("salad")} Food</h4><p class="ds-empty">${future ? "Nothing logged yet." : "No food logged."}</p>
+      ${future ? "" : `<button type="button" class="ds-link" data-meal-day="${day}" data-go="#/meals">${day === today ? "Log food" : "Add food for this day"} ›</button>`}</section>`;
+  }
+  const tabs = `<div class="ds-tabs" role="tablist">
+    <button type="button" role="tab" data-ds-tab="workout" aria-selected="${tab === "workout"}">${ico("dumbbell")} Workout</button>
+    <button type="button" role="tab" data-ds-tab="food" aria-selected="${tab === "food"}">${ico("salad")} Food log</button></div>`;
+  const pane = (name, html) => html.replace("<section ", `<section data-ds-pane="${name}"${tab === name ? "" : " hidden"} `);
+  dlg.innerHTML = head + tabs + pane("workout", workout) + pane("food", food);
 }
 
 /* ---------- the day's first open: today's quests in a modal ---------- */
@@ -248,7 +479,7 @@ document.addEventListener("visibilitychange", async () => {
   if (document.visibilityState !== "visible" || !user || !game || game.today.day === localKey(new Date())) return;
   await loadGame();
   if (current?.view === "quests") drawQuests();
-  else if (!current?.view && $("#home-today")) $("#home-today").outerHTML = homeTodayHtml();
+  else refreshHomeGame();
   showDailyQuests();
 });
 

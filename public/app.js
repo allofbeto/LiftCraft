@@ -164,6 +164,7 @@ function signedOut() {
   cardioWeek = null;
   diy = null;
   game = null;
+  journeyDays = null;
   session = null;
   squadData = trophyData = null;
   waterDay = null;
@@ -571,7 +572,7 @@ function showHost(who) {
   btn.classList.add("swap");
   setTimeout(() => {
     if (!btn.isConnected) return;
-    btn.querySelector(".duo-host-art").innerHTML = idleSprite(who, { cls: "duo-hero-art" });
+    btn.querySelector(".duo-host-art").innerHTML = idleSprite(who, { small: true, cls: "duo-hero-art" });
     btn.querySelector(".duo-host-say").innerHTML = `<b>${IDLE_NAMES[who]}</b>${esc(hostLine(who))}`;
     btn.dataset.who = who;
   }, 180);
@@ -609,8 +610,10 @@ function renderHome() {
   const tile = (act, who, label) =>
     `<button class="duo-tile ${who}" data-act="${act}">${idleSprite(who, { small: true, cls: "duo-tile-art" })}<span>${label}</span></button>`;
   // A random squad member greets each time Home loads, then the rest take turns.
-  const host = shuffleHosts();
+  const host = leaderOf(localKey(new Date())); // this week's flame cheers all week
+  HOST_ORDER = [host];
   app.innerHTML = `
+    <div class="home-shell">
     <header class="duo-top">
       <span class="brand-bar"><img class="on-light" src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep"><img class="on-dark" src="/brand/logo-on-dark.webp" width="960" height="287" alt="TorchRep"></span>
       <span class="duo-top-right">
@@ -620,59 +623,24 @@ function renderHome() {
         <button class="duo-avatar" data-go="#/profile" aria-label="Profile">${avatarHtml({ id: user.id, firstName: user.firstName, lastName: user.lastName, avatarAt: user.avatarAt })}</button>
       </span>
     </header>
-    <section class="duo-hero">
+    <section class="duo-hero compact">
       <div class="duo-hero-text">
         <span class="duo-kicker">${greeting}</span>
         <h1>${esc(user.firstName)}!</h1>
-        <p>${esc(line)}</p>
       </div>
-      <button type="button" class="duo-host" data-act="next-host" aria-label="Next squad member">
-        <span class="duo-host-art">${idleSprite(host, { cls: "duo-hero-art" })}</span>
-        <span class="duo-host-say" aria-live="polite"><b>${IDLE_NAMES[host]}</b>${esc(hostLine(host))}</span>
-      </button>
     </section>
     ${installHomeHtml()}
-    ${homeFirstButtonHtml(last)}
-    ${homeSummaryHtml()}
-    ${homeTodayHtml()}
-    ${cardioWeekHtml()}
-    <div class="duo-tiles">
-      ${tile("new-exercise", "torch", "Add exercise")}
-      ${tile("home-food", "sizzle", "Log food")}
-      ${tile("open-sudoku", "ember", "Brain break")}
-    </div>
-    ${coachPromoVisible() ? "" : `<div class="duo-tiles">
-      ${tile("open-coach", "blaze", activePlan() ? "My plan" : "Get a plan")}
-      ${tile("home-cardio", "spark", "Log cardio")}
-      <button class="duo-tile share" data-go="#/share"><span class="duo-tile-art duo-tile-icon">${CAMERA_ICON}</span><span>Share</span></button>
-    </div>`}
-    ${coachHomeHtml()}
-    <h2 class="duo-h2">This week</h2>
-    <div class="duo-stats" id="home-kpis">${`<span class="skel duo-stat-skel"></span>`.repeat(3)}</div>
-    <h2 class="duo-h2">Recently trained${recent.length ? `<button class="duo-link" data-go="#/workouts">See all</button>` : ""}</h2>
-    ${recent.length
-      ? `<div class="duo-list">${recent.slice(0, 4).map(duoRow).join("")}</div>`
-      : `<div class="duo-empty"><img src="/squad/torch-confused.webp" width="120" height="120" alt=""><p>No workouts yet. Add an exercise and log a set, and it shows up here.</p></div>`}`;
+    ${homeJourneyHtml()}
+    </div>`;
   startHostCycle(host);
-  loadCardioWeek(); // Spark's weekly cardio card
+  centerJourney();
+  loadJourneyDays(); // which days have a workout, for the path
   loadProgress().then((p) => {
-    if (current?.view || !$("#home-kpis")) return; // left Home meanwhile
-    const stat = (cls, n, label) => `<div class="duo-stat ${cls}"><span class="n">${n}</span><span class="l">${label}</span></div>`;
-    $("#home-kpis").innerHTML =
-      stat("streak", `${p.streak}<span aria-hidden="true">${ico("fire")}</span>`, "Day streak") +
-      stat("week", p.thisWeek, "Days this week") +
-      stat("month", p.thisMonth, "This month");
+    if (current?.view || !$("#duo-streak")) return; // left Home meanwhile
     $("#duo-streak b").textContent = p.streak;
     $("#duo-streak").classList.toggle("lit", p.streak > 0);
   });
 }
-
-const duoRow = (x) => `
-  <button class="duo-row" data-go="#/exercise/${x.id}">
-    <span class="duo-row-icon" aria-hidden="true">${DUMBBELL_ICON}</span>
-    <span class="duo-row-main"><span class="name">${esc(x.name)}</span><span class="meta">${[x.bodyGroup, `${x.dayCount} day${x.dayCount === 1 ? "" : "s"} logged`].filter(Boolean).join(" \u00b7 ")}</span></span>
-    <span class="duo-row-when">${esc(daysAgo(x.lastDay))}</span>
-  </button>`;
 
 function renderFolder(id) {
   const f = folders.find((x) => x.id === id);
@@ -2645,6 +2613,21 @@ const actions = {
       b.classList.toggle("active", on);
       b.setAttribute("aria-checked", on);
     }
+  },
+  "pick-coin"(d, el) {
+    const node = el.closest(".jr-node");
+    const was = node.classList.contains("pressed");
+    releaseCoins();
+    if (was) return;
+    node.classList.add("pressed");
+    el.setAttribute("aria-pressed", "true");
+    // Bring the coin to where its menu (above it) has room.
+    const map = $("#jr-map");
+    if (map) map.scrollTo({ top: node.offsetTop - map.clientHeight * 0.66, behavior: "smooth" });
+  },
+  "day-open"(d) {
+    releaseCoins();
+    openDaySheet(d.day, d.tab);
   },
   "next-host"() {
     // Tap: the next one hops in now, and the timer starts over from them.
