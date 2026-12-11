@@ -9,6 +9,7 @@
 // daily quest keeps it.
 
 import { json } from "./util.js";
+import CATALOG from "./exercise-catalog.json";
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const LB_PER_KG = 2.20462;
@@ -52,11 +53,68 @@ const addDays = (day, n) => {
 const weekday = (day) => toDate(day).getUTCDay();
 const dayNumber = (day) => Math.floor(toDate(day) / 864e5);
 
+/* ---------- injuries ---------- */
+
+// Where it can hurt, and which muscles that keeps out of a workout. Training around an injury:
+// a hurt wrist still lets someone run or do legs, a hurt hamstring still lets them press. "cardio"
+// says whether it also rules out running, rowing and the rest. "limit" is the matching AI Coach limit.
+const AREAS = {
+  neck: { label: "neck", muscles: ["Neck", "Traps"] },
+  shoulder: { label: "shoulder", muscles: ["Shoulders", "Chest", "Triceps", "Lats", "Traps"], limit: "shoulders" },
+  elbow: { label: "elbow", muscles: ["Biceps", "Triceps", "Forearms"], limit: "wrists" },
+  wrist: { label: "wrist", muscles: ["Forearms", "Biceps", "Triceps", "Chest", "Shoulders", "Lats", "Middle Back", "Traps"], limit: "wrists" },
+  chest: { label: "chest", muscles: ["Chest", "Triceps"] },
+  upperback: { label: "upper back", muscles: ["Middle Back", "Lats", "Traps"] },
+  lowerback: { label: "lower back", muscles: ["Lower Back", "Middle Back", "Glutes", "Hamstrings"], limit: "back" },
+  core: { label: "core", muscles: ["Abdominals", "Lower Back"] },
+  hip: { label: "hip", muscles: ["Glutes", "Abductors", "Adductors", "Hamstrings", "Quadriceps"], limit: "hips", cardio: true },
+  thigh: { label: "thigh", muscles: ["Quadriceps", "Adductors"], cardio: true },
+  hamstring: { label: "hamstring", muscles: ["Hamstrings", "Glutes", "Lower Back"], cardio: true },
+  knee: { label: "knee", muscles: ["Quadriceps", "Hamstrings", "Calves"], limit: "knees", cardio: true },
+  calf: { label: "calf", muscles: ["Calves"], cardio: true },
+  other: { label: "body", muscles: [...new Set(CATALOG.map((x) => x.muscle))], cardio: true },
+};
+const CATALOG_BY_ID = new Map(CATALOG.map((x) => [x.id, x]));
+const ALL_MUSCLES = new Map([...new Set(CATALOG.flatMap((x) => [x.muscle, ...(x.also || [])]))].map((m) => [m.toLowerCase(), m]));
+const parseAreas = (s) => String(s || "").split(",").filter((a) => a in AREAS);
+
+// The injuries open on a day: from the day they started until the day they healed.
+const injuriesOn = (log, day) => log.injuries.filter((i) => i.start <= day && (!i.healed || i.healed > day));
+
+// Which of someone's exercises these areas rule out: anything working a muscle on the list (the main
+// one or a helper), and cardio when a leg or hip is hurt.
+function avoidFor(log, areas) {
+  const bad = new Set(areas.flatMap((a) => AREAS[a].muscles));
+  const noCardio = areas.some((a) => AREAS[a].cardio);
+  const ids = new Set();
+  for (const x of log.exercises) {
+    if (x.kind === "cardio") { if (noCardio) ids.add(x.id); continue; }
+    const c = CATALOG_BY_ID.get(x.catalog_id);
+    const muscles = c ? [c.muscle, ...(c.also || [])] : String(x.muscle || "").split(/[,/]/).map((m) => ALL_MUSCLES.get(m.trim().toLowerCase())).filter(Boolean);
+    if (muscles.some((m) => bad.has(m))) ids.add(x.id);
+  }
+  return ids;
+}
+
+// What's hurting on a day, or null.
+function injuryAt(log, day) {
+  const open = injuriesOn(log, day);
+  if (!open.length) return null;
+  const areas = [...new Set(open.flatMap((i) => i.areas))];
+  return { areas, avoid: avoidFor(log, areas), cardio: areas.some((a) => AREAS[a].cardio), checked: open.every((i) => i.checked === day), labels: areas.map((a) => AREAS[a].label) };
+}
+
+// The AI Coach limits that go with what hurts now, so a new plan works around it too.
+export async function injuryLimits(env, userId) {
+  const { results } = await env.DB.prepare("SELECT areas FROM injuries WHERE user_id = ? AND healed_day IS NULL").bind(userId).all();
+  return [...new Set(results.flatMap((r) => parseAreas(r.areas).map((a) => AREAS[a].limit).filter(Boolean)))];
+}
+
 /* ---------- loading what was logged ---------- */
 
 async function loadLog(env, userId) {
   const q = (sql) => env.DB.prepare(sql).bind(userId);
-  const [sets, meals, water, puzzles, goals, plans, user, swaps, rests] = await env.DB.batch([
+  const [sets, meals, water, puzzles, goals, plans, user, swaps, rests, hurts] = await env.DB.batch([
     q(`SELECT s.day, s.exercise_id AS ex, s.weight, s.unit, COALESCE(s.reps, MIN(s.reps_left, s.reps_right)) AS reps,
               s.duration_sec AS sec, s.style, x.kind FROM sets s JOIN exercises x ON x.id = s.exercise_id
        WHERE s.user_id = ? ORDER BY s.day, s.id`),
@@ -66,15 +124,21 @@ async function loadLog(env, userId) {
     q("SELECT protein FROM user_goals WHERE user_id = ?"),
     q("SELECT status, answers, plan, started_at, ended_at FROM coach_plans WHERE user_id = ? AND status IN ('active', 'ended') AND started_at IS NOT NULL ORDER BY started_at"),
     q("SELECT game_start, water_goal, level_seen FROM users WHERE id = ?"),
-    q("SELECT day FROM quest_swaps WHERE user_id = ?"),
+    q("SELECT day, reason, mode, plan_weekday AS wd, seed FROM quest_swaps WHERE user_id = ?"),
     q("SELECT day FROM rest_days WHERE user_id = ?"),
+    q("SELECT areas, started_day, healed_day, checked_day FROM injuries WHERE user_id = ?"),
   ]);
+  const injuries = hurts.results.map((r) => ({ areas: parseAreas(r.areas), start: r.started_day, healed: r.healed_day, checked: r.checked_day }));
+  const exercises = injuries.length
+    ? (await env.DB.prepare("SELECT id, kind, muscle, catalog_id FROM exercises WHERE user_id = ?").bind(userId).all()).results
+    : [];
   return {
     sets: sets.results,
     meals: new Map(meals.results.map((r) => [r.day, r])),
     water: new Map(water.results.map((r) => [r.day, r.glasses])),
     puzzles: new Map(puzzles.results.map((r) => [r.day, r.n])),
-    swaps: new Set(swaps.results.map((r) => r.day)), // days the workout quest was swapped out
+    injuries, exercises,
+    swaps: new Map(swaps.results.map((r) => [r.day, r])), // days the workout quest was shuffled, and how
     rest: new Set(rests.results.map((r) => r.day)), // days a rest day was spent on: they count
     protein: goals.results[0]?.protein || 0,
     plans: plans.results.map((r) => ({
@@ -135,36 +199,67 @@ function questsFor(day, log, facts) {
   const goal = log.user?.water_goal || 8;
 
   const q = (id, who, title, progress, target, extra = {}) => ({ id, who, title, progress: Math.min(progress, target), goal: target, done: progress >= target, ...extra });
-  const swapped = log.swaps.has(day);
-  let training = null;
-  if (swapped) {
-    training = null; // swapped out: another quest takes its place
-  } else if (planDay) {
-    const ids = planDay.exercises.map((e) => e.exerciseId);
+  const swap = log.swaps.get(day) || null;
+  const swapped = !!swap;
+  const hurt = injuryAt(log, day);
+  // A planned workout with what's hurting taken out. Nothing left: no workout quest that day.
+  const planQuest = (d) => {
+    const all = d.exercises.map((e) => e.exerciseId);
+    const ids = hurt ? all.filter((id) => !hurt.avoid.has(id)) : all;
+    if (!ids.length) return null;
     const done = ids.filter((id) => f?.exercises.has(id)).length;
-    training = q("plan", "torch", `Finish ${planDay.name}`, done, ids.length, { unit: "exercises", next: ids.find((id) => !f?.exercises.has(id)) ?? null });
-  } else if (!plan) {
+    return q("plan", "torch", `Finish ${d.name}${ids.length < all.length ? " (adjusted)" : ""}`, done, ids.length, { unit: "exercises", next: ids.find((id) => !f?.exercises.has(id)) ?? null });
+  };
+  let training = null;
+  let shownDay = planDay;
+  if (swap) {
+    // Shuffled. Hurt: nothing fitness-related. Another day of the plan: that day's workout instead.
+    // A surprise: handled below, with the other quests.
+    const other = swap.mode === "day" ? plan?.days.find((d) => d.weekday === swap.wd) : null;
+    training = other ? planQuest(other) : null;
+    shownDay = training ? other : null;
+  } else if (planDay) {
+    training = planQuest(planDay);
+  } else if (!plan && !hurt) {
     training = q("workout", "torch", "Log a workout", f?.sets || 0, 3, { unit: "sets" });
   }
+  const injured = swap?.reason === "injury" || !!hurt?.cardio;
   const pool = [
     log.protein > 0 && !eatingCare
       ? q("protein", "sizzle", "Hit your protein", Math.round(meals?.protein || 0), Math.round(log.protein), { unit: "g" })
       : q("meals", "sizzle", "Log 3 meals", meals?.slots || 0, 3, { unit: "meals" }),
     q("water", "sizzle", "Drink your water", log.water.get(day) || 0, goal, { unit: "glasses" }),
     q("mind", "ember", "Solve a brain break", log.puzzles.get(day) || 0, 1, { unit: "puzzle" }),
-    ...(doesCardio ? [q("move", "spark", "10 minutes of cardio", Math.floor((f?.cardioSec || 0) / 60), 10, { unit: "min" })] : []),
+    ...(doesCardio && !injured ? [q("move", "spark", "10 minutes of cardio", Math.floor((f?.cardioSec || 0) / 60), 10, { unit: "min" })] : []),
   ];
-  const take = training ? 2 : 3;
-  const start = dayNumber(day) % pool.length;
-  const picked = Array.from({ length: Math.min(take, pool.length) }, (_, i) => pool[(start + i) % pool.length]);
-  const quests = training ? [training, ...picked] : picked;
-  return { quests, plan: !!plan, restDay: !!plan && !planDay, planDay: planDay?.name || null, swapped, canSwap: !!training && !training.done };
+  let first = null;
+  if (swap?.mode === "random") {
+    // A surprise: one quest picked at random stands in for the workout.
+    const extras = [
+      q("water", "sizzle", `Drink ${goal + 2} glasses`, log.water.get(day) || 0, goal + 2, { unit: "glasses" }),
+      q("mind", "ember", "Solve 2 brain breaks", log.puzzles.get(day) || 0, 2, { unit: "puzzles" }),
+      ...(doesCardio ? [] : [q("move", "spark", "10 minutes of cardio", Math.floor((f?.cardioSec || 0) / 60), 10, { unit: "min" })]),
+    ];
+    const bag = [...pool, ...extras];
+    first = bag[swap.seed % bag.length];
+  }
+  const rest = first ? pool.filter((x) => x.id !== first.id) : pool;
+  const take = first || training ? 2 : 3;
+  const start = dayNumber(day) % rest.length;
+  const picked = Array.from({ length: Math.min(take, rest.length) }, (_, i) => rest[(start + i) % rest.length]);
+  const quests = [...(training ? [training] : []), ...(first ? [first] : []), ...picked];
+  return {
+    quests, plan: !!plan, restDay: !!plan && !planDay && !swap, planDay: shownDay?.name || null, swapped, hurt: !!hurt,
+    swap: swap ? { reason: swap.reason, mode: swap.mode } : null,
+    canSwap: !swap && !!training && !training.done,
+  };
 }
 
 /* ---------- streak ---------- */
 
 function dayCounts(day, log, facts) {
   if (log.rest.has(day)) return true; // a rest day keeps the streak
+  if (injuriesOn(log, day).length) return true; // so does healing: nobody is punished for an injury
   const plan = planOn(log, day);
   const trained = (facts.get(day)?.any || 0) > 0;
   if (plan && !log.swaps.has(day)) return trained || !plan.days.some((d) => d.weekday === weekday(day)); // planned rest days count
@@ -245,6 +340,56 @@ export async function gameStats(env, userId, today) {
   };
 }
 
+/* ---------- one month's stats, for the monthly badges ---------- */
+
+// The same measures as gameStats, but only for days inside one calendar month ("2026-12"), so the
+// badges start from nothing every month. A month still under way counts up to today. Streaks are
+// the best run inside the month, and "levels" are the levels gained during it.
+export async function monthStats(env, userId, today, month) {
+  const log = await loadLog(env, userId);
+  const facts = dayFacts(log);
+  const first = `${month}-01`;
+  const end = toDay(new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0))); // last day of the month
+  const last = end < today ? end : today;
+  const start = log.user.game_start || today;
+  let xpBefore = 0;
+  let xp = 0;
+  let questDays = 0;
+  for (let d = start; d <= last; d = addDays(d, 1)) {
+    const x = dayXp(d, log, facts, streakAt(d, log, facts, today)).xp;
+    xp += x;
+    if (d < first) xpBefore += x;
+    else {
+      const { quests } = questsFor(d, log, facts);
+      if (quests.length && quests.every((q) => q.done)) questDays++;
+    }
+  }
+  let best = 0;
+  let run = 0;
+  for (let d = first; d <= last; d = addDays(d, 1)) {
+    run = dayCounts(d, log, facts) ? run + 1 : 0;
+    best = Math.max(best, run);
+  }
+  let workoutDays = 0;
+  let prs = 0;
+  let cardioSec = 0;
+  for (const [day, f] of facts) {
+    if (day < first || day > last) continue;
+    if (f.any) workoutDays++;
+    prs += f.prs.size;
+    cardioSec += f.cardioSec;
+  }
+  const inMonth = (day) => day >= first && day <= last;
+  const goal = log.user.water_goal || 8;
+  return {
+    workoutDays, prs, bestStreak: best, levelUps: levelFromXp(xp).level - levelFromXp(xpBefore).level,
+    cardioMin: Math.round(cardioSec / 60), questDays,
+    puzzles: [...log.puzzles].reduce((n, [day, c]) => n + (inMonth(day) ? c : 0), 0),
+    waterDays: [...log.water].filter(([day, g]) => inMonth(day) && g >= goal).length,
+    range: [first, last],
+  };
+}
+
 /* ---------- routes ---------- */
 
 const validDay = (d) => DAY_RE.test(d || "");
@@ -304,10 +449,56 @@ export async function handleGame(request, env, user, url, { resource, sub, metho
     return json({ ok: true }, 201);
   }
 
-  // Swap today's workout quest for another one (an injury, say). One way: it stays swapped for the day.
+  // Shuffle today's workout quest. reason "injury": quests with nothing fitness-related. reason "switch":
+  // mode "day" (weekday: another day of their plan) or "random" (a surprise). One way: it stays for the day.
   if (resource === "game" && sub === "swap" && method === "POST") {
     if (!validDay(body.day)) return json({ error: "Enter a valid day." }, 400);
-    await env.DB.prepare("INSERT OR IGNORE INTO quest_swaps (user_id, day) VALUES (?, ?)").bind(user.id, body.day).run();
+    const reason = body.reason === "switch" ? "switch" : "injury";
+    let mode = null, wd = null;
+    if (reason === "switch") {
+      mode = body.mode === "day" ? "day" : "random";
+      if (mode === "day") {
+        wd = Number(body.weekday);
+        const plan = planOn(await loadLog(env, user.id), body.day);
+        if (!Number.isInteger(wd) || !plan?.days.some((d) => d.weekday === wd && d.exercises.length)) return json({ error: "Pick a day from your plan." }, 400);
+      }
+    }
+    await env.DB.prepare("INSERT OR IGNORE INTO quest_swaps (user_id, day, reason, mode, plan_weekday, seed) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(user.id, body.day, reason, mode, wd, Math.floor(Math.random() * 1e6)).run();
+    return json({ ok: true });
+  }
+
+  // Telling the flames what hurts: adds to the open injury, or opens one. Today is checked on, so nobody
+  // gets asked again the same day.
+  if (resource === "game" && sub === "injury" && method === "POST") {
+    if (!validDay(body.day)) return json({ error: "Enter a valid day." }, 400);
+    const areas = [...new Set((Array.isArray(body.areas) ? body.areas : []).filter((a) => a in AREAS))];
+    if (!areas.length) return json({ error: "Pick where it hurts." }, 400);
+    const open = await env.DB.prepare("SELECT id, areas FROM injuries WHERE user_id = ? AND healed_day IS NULL ORDER BY id DESC LIMIT 1").bind(user.id).first();
+    if (open) {
+      const merged = [...new Set([...parseAreas(open.areas), ...areas])].join(",");
+      await env.DB.prepare("UPDATE injuries SET areas = ?, checked_day = ? WHERE id = ?").bind(merged, body.day, open.id).run();
+    } else {
+      await env.DB.prepare("INSERT INTO injuries (user_id, areas, started_day, checked_day, created_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(user.id, areas.join(","), body.day, body.day, Date.now()).run();
+    }
+    return json({ ok: true });
+  }
+
+  // The daily "how is it?": still healing (asked again tomorrow), or back to speed (it's over today).
+  if (resource === "game" && sub === "injury-check" && method === "POST") {
+    if (!validDay(body.day)) return json({ error: "Enter a valid day." }, 400);
+    if (body.status === "better") {
+      // Some parts are up to speed: they come off the list, and the injury ends when none are left.
+      const gone = new Set(Array.isArray(body.areas) ? body.areas : []);
+      const open = await env.DB.prepare("SELECT id, areas FROM injuries WHERE user_id = ? AND healed_day IS NULL").bind(user.id).all();
+      for (const r of open.results) {
+        const left = parseAreas(r.areas).filter((a) => !gone.has(a));
+        if (left.length) await env.DB.prepare("UPDATE injuries SET areas = ?, checked_day = ? WHERE id = ?").bind(left.join(","), body.day, r.id).run();
+        else await env.DB.prepare("UPDATE injuries SET healed_day = ? WHERE id = ?").bind(body.day, r.id).run();
+      }
+    } else if (body.status === "healed") await env.DB.prepare("UPDATE injuries SET healed_day = ? WHERE user_id = ? AND healed_day IS NULL").bind(body.day, user.id).run();
+    else await env.DB.prepare("UPDATE injuries SET checked_day = ? WHERE user_id = ? AND healed_day IS NULL").bind(body.day, user.id).run();
     return json({ ok: true });
   }
 
@@ -382,6 +573,10 @@ export async function handleGame(request, env, user, url, { resource, sub, metho
       streak: streakAt(today, log, facts, today),
       todayCounts: dayCounts(today, log, facts),
       today: { day: today, ...q, done: q.quests.filter((x) => x.done).length, xp: todayXp.xp, lines: todayXp.lines },
+      injury: (() => {
+        const h = injuryAt(log, today);
+        return h && { areas: h.areas, labels: h.labels, checked: h.checked, avoid: [...h.avoid], cardio: h.cardio };
+      })(),
       water: { glasses: log.water.get(today) || 0, goal: log.user.water_goal || 8 },
       week,
     });

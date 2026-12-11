@@ -187,11 +187,14 @@ const leaderOf = (day) => WEEK_LEADERS[weekOf(day) % WEEK_LEADERS.length];
 
 // How much of the month the trail shows: a few days back (a button reaches further) and a couple ahead.
 const JOURNEY_BACK = 3, JOURNEY_AHEAD = 2, JOURNEY_MORE = 7, JOURNEY_MAX = 120;
+const SHOW_STREAK_TROPHY = false;
+const CHEER_LINES = ["Keep it burning!", "You're on a roll", "One more day", "Look how far you've come", "Stay hungry"];
 let journeyBack = JOURNEY_BACK;
 let journeyFresh = null; // how many days were showing before "earlier days" was tapped: the ones beyond it animate in
 
 let journeyDays = null; // Set of YYYY-MM-DD with a workout logged
 let journeyRest = { tokens: 0, days: new Set() }; // Firekeepers: how many are held, and the days they were spent on
+let journeyHeal = []; // [{from, to}]: injuries, each day of which earns an honorary workout star
 let journeyFeats = {}; // YYYY-MM-DD -> letters: g guided workout, m meal logged, b brain break
 
 async function loadJourneyDays() {
@@ -199,9 +202,12 @@ async function loadJourneyDays() {
     const p = await api("progress");
     journeyDays = new Set(p.days);
     journeyFeats = p.feats || {};
+    journeyHeal = p.healing || [];
     journeyRest = { tokens: p.rest?.tokens || 0, days: new Set(p.rest?.days || []) };
   } catch { /* the path just shows no lit days */ }
+  await loadNews();
   refreshHomeGame();
+  autoOpenNews();
   celebrateFeats();
   checkRestEarned();
 }
@@ -305,7 +311,8 @@ function homeJourneyHtml() {
   const heat = Math.min(1, streak / 14);
   const plan = activePlan();
   const restWd = plan ? (wd) => !plan.days.some((d) => d.weekday === wd) : () => false;
-  const doneToday = journeyDays.has(today) || (!!plan && restWd(keyToDate(today).getDay())); // a planned rest day counts as done
+  const healing = (day) => day <= today && journeyHeal.some((r) => r.from <= day && (!r.to || r.to > day)); // hurt that day: no one is punished
+  const doneToday = journeyDays.has(today) || healing(today) || (!!plan && restWd(keyToDate(today).getDay())); // a planned rest day counts as done
 
   // Bottom to top: the days back, today, a couple of days ahead, then the next streak reward.
   const nodes = [];
@@ -313,13 +320,15 @@ function homeJourneyHtml() {
     const day = addDay(today, o);
     const wd = keyToDate(day).getDay();
     const rested = journeyRest.days.has(day);
-    const lit = journeyDays.has(day) || rested;
+    const heal = healing(day);
+    const lit = journeyDays.has(day) || rested || heal;
     const type = lit ? "lit" : o > 0 ? "ahead" : restWd(wd) && plan ? "rest" : o === 0 ? "today" : "missed";
     const fresh = journeyFresh != null && -o > journeyFresh; // revealed just now
-    nodes.push({ day, o, type, lit, rested, feats: o > 0 ? "" : journeyFeats[day] || "", rest: !lit && !!plan && restWd(wd), leader: leaderOf(day), wkStart: wd === 0, fresh, fi: fresh ? -o - journeyFresh - 1 : 0 });
+    nodes.push({ day, o, type, lit, rested, heal: heal && !journeyDays.has(day), feats: o > 0 ? "" : ((journeyFeats[day] || "") + (heal && !(journeyFeats[day] || "").includes("g") ? "g" : "")), rest: !lit && !!plan && restWd(wd), leader: leaderOf(day), wkStart: wd === 0, fresh, fi: fresh ? -o - journeyFresh - 1 : 0 });
   }
   const goal = STREAK_GOALS.find((m) => m > streak) ?? Math.ceil((streak + 1) / 100) * 100;
-  nodes.push({ type: "chest", goal });
+  // The streak-reward trophy at the top of the trail is switched off for now (flip SHOW_STREAK_TROPHY to bring it back).
+  if (SHOW_STREAK_TROPHY) nodes.push({ type: "chest", goal });
   // Torch waits on today until today's workout is done, then moves on to tomorrow.
   const me = nodes.findIndex((n) => n.o === (doneToday ? 1 : 0));
   nodes.forEach((n, i) => (n.me = i === me));
@@ -346,9 +355,17 @@ function homeJourneyHtml() {
     if (n.type === "chest") {
       return `<div class="jr-node chest" style="${pos}"><span class="jr-disc">${ico("trophy", "Streak reward")}</span><span class="jr-label">${n.goal}-day streak</span></div>`;
     }
-    const badge = n.rested ? fk("flame") : n.type === "ahead" && !n.rest ? LOCK_GLYPH : n.rest ? PAUSE_GLYPH : "";
+    const badge = n.rested ? fk("flame") : n.type === "ahead" ? LOCK_GLYPH : n.rest ? PAUSE_GLYPH : "";
     const cls = `jr-node wk-${n.leader} ${n.type}${n.fresh ? " fresh" : ""}${n.me ? " me" : ""}${n.o === 0 ? " now" : ""}${n.rest ? " restday" : ""}${n.rested ? " rested" : ""}${n.feats ? ` t${n.feats.length}` : ""}`;
     const side = pts[i].x > W / 2 ? "l" : "r";
+    // The trail swings right and left every two stones. Each stone at the deepest point of a dent (the ones that pull the path
+    // to the left) has that week's flame standing in the open space beside it, cheering the climb on.
+    const fromTop = nodes.length - 1 - i;
+    // The deepest point of each left-hand dent gets that week's flame, cheering from the open space beside the coin. Torch stands
+    // in that same spot when he is the one on a dent, and a dent right next to him goes without, so two flames never share a corner.
+    const dent = pts[i].x < W / 2 - 1 && Math.abs(pts[i].x - (W * (50 - 17)) / 100) < 2;
+    const cheer = dent && n.day && Math.abs(i - me) > 1
+      ? `<span class="jr-cheer ${side}" aria-hidden="true"><span class="jr-cheer-art">${idleSprite(n.leader, { small: true, cls: "duo-hero-art" })}</span><span class="jr-cheer-say">${CHEER_LINES[Math.floor(fromTop / 4) % CHEER_LINES.length]}</span></span>` : "";
     const featNames = { g: "guided workout", m: "meal logged", b: "brain break" };
     const featTxt = n.feats ? `, ${[...n.feats].map((c) => featNames[c]).join(", ")}` : "";
     const state = featTxt + (n.rested ? ", ignited by a Firekeeper" : n.lit ? ", workout done" : n.rest ? ", rest day" : n.type === "missed" ? ", no workout" : "");
@@ -362,12 +379,13 @@ function homeJourneyHtml() {
       ${n.feats ? `<span class="jr-pips" aria-hidden="true">${["g", "m", "b"].map((c) => `<i class="${n.feats.includes(c) ? "on " : ""}p-${c}"></i>`).join("")}</span>` : ""}
       <span class="jr-label">${dayLabel(n)}${n.wkStart ? `<small class="jr-wk">${IDLE_NAMES[n.leader]}'s week</small>` : ""}</span>
       ${n.o > 0 ? "" : `<div class="jr-pop ${side === "l" ? "left" : "right"}" role="menu">
-        <button type="button" role="menuitem" data-act="day-open" data-day="${n.day}" data-tab="workout">${ico("dumbbell")}<span>Workout</span><b class="pop-feat${n.feats.includes("g") ? " on" : ""}">${STAR}</b></button>
+        <button type="button" role="menuitem" data-act="day-open" data-day="${n.day}" data-tab="workout">${ico("dumbbell")}<span>${n.heal ? "Honorary star" : "Workout"}</span><b class="pop-feat${n.feats.includes("g") ? " on" : ""}">${STAR}</b></button>
         <button type="button" role="menuitem" data-act="day-open" data-day="${n.day}" data-tab="food">${ico("salad")}<span>Food log</span><b class="pop-feat${n.feats.includes("m") ? " on" : ""}">${STAR}</b></button>
         <button type="button" role="menuitem" data-act="day-open" data-day="${n.day}" data-tab="brain">${ico("sudoku")}<span>Brain break</span><b class="pop-feat${n.feats.includes("b") ? " on" : ""}">${STAR}</b></button>
         ${n.type === "missed" && n.o >= -7 ? `<button type="button" class="pop-ignite${journeyRest.tokens ? "" : " dry"}" role="menuitem" ${journeyRest.tokens ? `data-act="rest-apply" data-day="${n.day}"` : `data-act="rest-how" aria-disabled="true" aria-haspopup="dialog"`}>${fk(journeyRest.tokens ? "flame" : "strap")}<span>Ignite this coin</span><em>${journeyRest.tokens ? `${journeyRest.tokens} Firekeeper${journeyRest.tokens === 1 ? "" : "s"}` : "earn a Firekeeper to use"}</em></button>` : ""}
       </div>`}
-      ${n.me ? `<span class="jr-me duo-host ${side}" data-act="next-host" data-who="${who}"><span class="duo-host-say" aria-live="polite"><b>${IDLE_NAMES[who]}</b>${esc(say)}</span><span class="duo-host-art">${idleSprite(who, { small: true, cls: "duo-hero-art" })}</span></span>` : ""}
+      ${cheer}
+      ${n.me ? `<span class="jr-me duo-host ${side}${dent ? " dent" : ""}" data-act="next-host" data-who="${who}"><span class="duo-host-say" aria-live="polite"><b>${IDLE_NAMES[who]}</b>${esc(say)}</span><span class="duo-host-art">${idleSprite(who, { small: true, cls: "duo-hero-art" })}</span></span>` : ""}
     </div>`;
   }).join("");
 
@@ -379,10 +397,10 @@ function homeJourneyHtml() {
     <button class="jr-banner" data-go="#/quests" aria-label="${esc(heatName(streak))}, ${streak} day streak. Level ${g.level}, ${esc(g.title)}">
       <span class="jr-banner-top">
         <span class="jr-banner-ic">${ico("fire")}</span>
-        <span class="jr-banner-text"><small>Your fitness journey</small><b>${esc(g.title)}</b></span>
+        <span class="jr-banner-text"><b>${esc(g.title)}</b></span>
         <span class="jr-streak"><b>${streak}</b><small>day${streak === 1 ? "" : "s"}</small></span>
       </span>
-      <span class="jr-heat"><span class="jr-heat-bar"><i style="width:${Math.max(6, heat * 100)}%"></i></span><span class="jr-heat-name">${heatName(streak)}</span><span class="jr-lvl">Lv ${g.level} · ${g.need - g.into} XP to go</span></span>
+      <span class="jr-heat"><span class="jr-heat-bar"><i style="width:${Math.max(6, heat * 100)}%"></i></span><span class="jr-lvl">Lv ${g.level} · ${g.need - g.into} XP to go</span></span>
     </button>
     <div class="jr-stage">
       <div class="jr-glow" aria-hidden="true"></div>
@@ -390,6 +408,7 @@ function homeJourneyHtml() {
       <div class="jr-rail">
         <button class="jr-tile" data-go="#/quests"><span class="jr-tile-ic">${ico("checklist")}</span><span>Daily quests</span>${due ? `<i class="jr-badge">${due}</i>` : ""}</button>
         <button class="jr-tile" data-go="#/progress"><span class="jr-tile-ic">${ico("chart")}</span><span>Progress</span></button>
+        ${newsTileHtml()}
       </div>
       <div class="jr-map" id="jr-map">
         <div class="jr-path" style="aspect-ratio:${W} / ${H}">
@@ -512,6 +531,7 @@ async function openDaySheet(day, tab = "workout") {
 // Once a day for each person on this device: when the app opens, or comes back to the front on a
 // new day. It stays out of the way mid-workout, during setup and on links to somewhere specific.
 
+let healingAsked = false; // once a visit, so closing the check-in without answering doesn't loop
 const DAILY_SEEN_KEY = "torchrep-daily-quests";
 // The reveal: the first quest lands after the title, then one every step. style.css reads both.
 const DAILY_FIRST_MS = 650;
@@ -522,6 +542,12 @@ function showDailyQuests(onClose) {
   const t = game?.today;
   const today = localKey(new Date());
   if (!user || user.viewAs || t?.day !== today || !t.quests.length) return false;
+  // Something still healing: the flame asks how it's going first, so the quests never land on someone who's hurting.
+  if (needsHealingCheck() && !healingAsked && session?.day !== today && !["coach", "share", "squad"].includes(current?.view) && !document.querySelector("dialog[open]")) {
+    healingAsked = true;
+    openShuffle("check", () => showDailyQuests(onClose) || onClose?.());
+    return true;
+  }
   const key = `${DAILY_SEEN_KEY}:${user.id}`;
   try { if (localStorage.getItem(key) === today) return false; } catch { return false; } // storage blocked: rather never than every time
   if (session?.day === today || ["coach", "share", "squad"].includes(current?.view)) return false; // next time
@@ -664,8 +690,8 @@ function drawQuests() {
         <span class="duo-kicker">${t.restDay ? "Rest day" : t.planDay ? esc(t.planDay) : "Today"}</span>
         <h1>Daily Quest</h1>
         <p>${all ? "All done. See you tomorrow!" : "Finish all 3 for a <b>+50 XP</b> bonus"}</p>
+        ${g.injury ? `<p class="quest-heal">${ico("fire")}<span><b>Recovery mode</b>Your workouts avoid your ${esc(listOf(g.injury.labels))}, and you're earning an honorary star each day.</span></p>` : ""}
         <div class="quest-list">${t.quests.map(questRow).join("")}</div>
-        ${t.canSwap ? `<button type="button" class="quest-swap" data-game="swap-quest">Injured or can't train? Swap the workout</button>` : ""}
       </div>
     </section>
     <section class="quest-stats">
@@ -706,7 +732,8 @@ function questRow(q, { go: withGo = true } = {}) {
     <img src="${QUEST_FACE[q.who]}" width="34" height="34" alt="">
     <div class="quest-main"><b>${esc(q.title)}</b>
       <span class="quest-bar"><i style="width:${pct(q) * 100}%"></i></span>
-      <small>${esc(questLeft(q))}</small></div>
+      <small>${esc(questLeft(q))}</small>
+      ${withGo && !q.done && (q.id === "plan" || q.id === "workout") && game?.today?.canSwap ? `<button type="button" class="quest-shuffle" data-game="swap-quest"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg> Can't train? Shuffle</button>` : ""}</div>
     ${q.done ? `<span class="q-check big">✓</span>` : (withGo && go) || ""}
   </div>`;
 }
@@ -798,16 +825,7 @@ document.addEventListener("click", async (ev) => {
     const day = waterDay || today;
     setWater(day, n === water.glasses ? n - 1 : n);
   } else if (btn.dataset.game === "swap-quest") {
-    if (!(await askConfirm({ title: "Swap today's workout?", message: "Another quest takes its place today. Your streak still counts if you finish a quest.", confirmLabel: "Swap" }))) return;
-    btn.disabled = true;
-    try {
-      await api("game/swap", { body: { day: today } });
-      await loadGame();
-      if (current?.view === "quests") drawQuests();
-    } catch (e) {
-      btn.disabled = false;
-      toast(e.message || "Couldn't swap it.", { error: true });
-    }
+    openShuffle();
   } else if (btn.dataset.game === "water-add") {
     if (current?.view === "quests") {
       // From the quest screen it's always today.
@@ -1076,3 +1094,267 @@ function openRestHow() {
   dlg.showModal();
 }
 const REST_HOLD = 3;
+
+
+/* ---------- platform news ---------- */
+// Posts an admin broadcasts to introduce new features and fixes. The tile on Home's left appears only while
+// one is live. An unseen post opens by itself once (when Home is quiet); after that it waits to be tapped.
+let journeyNews = [];
+
+async function loadNews() {
+  try { journeyNews = (await api("news")).news || []; } catch { /* no news is fine */ }
+}
+
+function newsTileHtml() {
+  if (!journeyNews.length) return "";
+  const fresh = journeyNews.filter((n) => !n.seen).length;
+  return `<button class="jr-tile jr-news" data-act="news-open" aria-label="What's new${fresh ? `, ${fresh} unread` : ""}"><span class="jr-tile-ic">${ico("party")}</span><span>What's new</span>${fresh ? `<i class="jr-badge jr-dot" aria-hidden="true"></i>` : ""}</button>`;
+}
+
+let newsWait = null;
+function autoOpenNews() {
+  clearInterval(newsWait);
+  if (!journeyNews.some((n) => !n.seen)) return;
+  let calm = 0;
+  newsWait = setInterval(() => {
+    if (!document.querySelector(".home-shell")) { clearInterval(newsWait); return; } // left Home: try again next visit
+    calm = homeQuiet() ? calm + 1 : 0;
+    if (calm < 4) return; // quiet for about two seconds
+    clearInterval(newsWait);
+    openNews();
+  }, 500);
+}
+
+// Opening it, by itself or by hand, counts it as seen: it won't open on its own again.
+function openNews() {
+  if (!journeyNews.length) return;
+  let dlg = $("#news-dlg");
+  if (!dlg) {
+    dlg = document.createElement("dialog");
+    dlg.id = "news-dlg";
+    dlg.className = "how-dlg news-dlg";
+    dlg.setAttribute("aria-label", "What's new in TorchRep");
+    document.body.append(dlg);
+    dlg.addEventListener("click", (e) => { if (e.target === dlg || e.target.closest("[data-close]")) dlg.close(); });
+  }
+  const unseen = journeyNews.filter((n) => !n.seen).map((n) => n.id);
+  dlg.innerHTML = `
+    <div class="how-body">
+      <span class="how-orb" aria-hidden="true">${ico("party")}</span>
+      <h3>What's new</h3>
+      <div class="news-list">${journeyNews.map((n) => `
+        <article class="news-post${n.seen ? "" : " fresh"}">
+          <h4>${esc(n.title)}</h4>
+          <p>${esc(n.body).replace(/\n/g, "<br>")}</p>
+          <small>${new Date(n.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</small>
+        </article>`).join("")}</div>
+      <button type="button" class="primary" data-close>Got it</button>
+    </div>`;
+  dlg.showModal();
+  if (unseen.length) {
+    for (const n of journeyNews) n.seen = true;
+    api("news/seen", { body: { ids: unseen } }).catch(() => {});
+    const tile = $(".jr-news");
+    if (tile) tile.outerHTML = newsTileHtml();
+  }
+}
+
+
+/* ---------- the flames check in: shuffling a workout, and asking after an injury ---------- */
+
+// Where it can hurt (the keys match AREAS in src/game.js).
+const HURT_AREAS = [["neck", "Neck", "neck"], ["shoulder", "Shoulder", "shoulder"], ["elbow", "Elbow", "elbow"], ["wrist", "Wrist or hand", "wrist"], ["chest", "Chest", "chest"], ["upperback", "Upper back", "upper back"],
+  ["lowerback", "Lower back", "lower back"], ["core", "Core", "core"], ["hip", "Hip", "hip"], ["thigh", "Quad or groin", "thigh"], ["hamstring", "Hamstring", "hamstring"], ["knee", "Knee", "knee"], ["calf", "Calf, ankle or foot", "calf"], ["other", "Somewhere else", "body"]];
+const listOf = (words) => words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0] || "";
+
+// A full-screen chat with one of the flames: they talk in bubbles, and what the person can say back
+// is a row of quick replies. start "ask": they tapped Shuffle on a workout quest. start "check": a new day
+// with something still healing. onDone runs when it closes, answered or not.
+function openShuffle(start = "ask", onDone) {
+  $("#shuffle-dlg")?.remove();
+  const who = start === "check" ? "sizzle" : "torch";
+  const dlg = document.createElement("dialog");
+  dlg.id = "shuffle-dlg";
+  dlg.className = "rest-dlg chat-dlg";
+  dlg.setAttribute("aria-label", `Chat with ${IDLE_NAMES[who]}`);
+  dlg.innerHTML = `
+    <header class="chat-head"><span class="chat-face">${idleSprite(who, { small: true, cls: "chat-art" })}</span>
+      <b>${IDLE_NAMES[who]}</b><button type="button" class="chat-x" data-chat="x" aria-label="Close">✕</button></header>
+    <div class="chat-thread" aria-live="polite"></div>
+    <div class="chat-replies"></div>`;
+  document.body.append(dlg);
+  const thread = dlg.querySelector(".chat-thread"), replies = dlg.querySelector(".chat-replies");
+  const today = localKey(new Date());
+  const wd = new Date().getDay();
+  let open = true;
+  dlg.addEventListener("close", () => { open = false; dlg.remove(); onDone?.(); }, { once: true });
+
+  const wait = (ms) => new Promise((r) => setTimeout(r, motionOK() ? ms : 0));
+  const scroll = () => thread.scrollTo({ top: thread.scrollHeight, behavior: motionOK() ? "smooth" : "auto" });
+  const bubble = (cls, text) => {
+    const row = document.createElement("div");
+    const theirs = cls.startsWith("them");
+    row.className = `chat-row ${theirs ? "them" : "me"}`;
+    row.innerHTML = theirs ? `<img class="chat-av" src="${QUEST_FACE[who]}" width="32" height="32" alt="">` : "";
+    const el = document.createElement("p");
+    el.className = `chat-b ${cls}`;
+    el.textContent = text;
+    row.append(el);
+    thread.append(row);
+    scroll();
+    return el;
+  };
+  // The flame talks: three dots, then each line.
+  const say = async (...lines) => {
+    for (const line of lines) {
+      if (!open) return;
+      const dots = bubble("them typing", "");
+      dots.innerHTML = "<i></i><i></i><i></i>";
+      await wait(Math.min(1100, 380 + line.length * 14));
+      dots.className = "chat-b them";
+      dots.textContent = line;
+      scroll();
+      await wait(180);
+    }
+  };
+  const you = (text) => bubble("me", text);
+  // Quick replies; resolves with the one tapped (and it lands in the thread as theirs).
+  const ask = (options) => new Promise((resolve) => {
+    replies.innerHTML = options.map(([id, label, kind]) => `<button type="button" class="chat-reply ${kind || ""}" data-reply="${id}">${esc(label)}</button>`).join("");
+    replies.className = "chat-replies in";
+    replies.onclick = (e) => {
+      const b = e.target.closest("[data-reply]");
+      if (!b) return;
+      replies.onclick = null;
+      replies.className = "chat-replies";
+      replies.innerHTML = "";
+      you(b.textContent);
+      resolve(b.dataset.reply);
+    };
+  });
+  // Where it hurts: tap as many as needed, then say so.
+  const pickAreas = (from = HURT_AREAS, sendLabel = "That's it", phrase = (n) => `My ${listOf(n)}`) => new Promise((resolve) => {
+    const picked = new Set();
+    replies.innerHTML = `<div class="hurt-chips">${from.map(([k, label]) => `<button type="button" class="hurt-chip" data-area="${k}" aria-pressed="false">${label}</button>`).join("")}</div>
+      <button type="button" class="chat-reply go" data-send disabled>${sendLabel}</button>`;
+    replies.className = "chat-replies in tall";
+    replies.onclick = (e) => {
+      const chip = e.target.closest("[data-area]");
+      if (chip) {
+        const k = chip.dataset.area;
+        picked.has(k) ? picked.delete(k) : picked.add(k);
+        chip.classList.toggle("on", picked.has(k));
+        chip.setAttribute("aria-pressed", picked.has(k));
+        replies.querySelector("[data-send]").disabled = !picked.size;
+        return;
+      }
+      if (!e.target.closest("[data-send]")) return;
+      replies.onclick = null;
+      replies.className = "chat-replies";
+      replies.innerHTML = "";
+      const names = from.filter(([k]) => picked.has(k)).map((a) => a[2]);
+      you(phrase(names));
+      resolve([...picked]);
+    };
+  });
+  const bye = async () => { await ask([["x", "Thanks!", "go"]]); dlg.close(); };
+  const refresh = async () => {
+    await loadGame();
+    if (current?.view === "quests") drawQuests();
+    if (current?.view === "home") refreshHomeGame?.();
+  };
+  // Talks to the server; if it fails, the flame says so and the chat ends.
+  const call = async (path, body) => {
+    try { await api(path, { body: { day: today, ...body } }); await refresh(); return true; }
+    catch (err) { await say(err.message || "Hmm, that didn't work. Try again in a bit."); await bye(); return false; }
+  };
+  const days = () => (activePlan()?.days || []).filter((d) => d.weekday !== wd && d.exercises?.length);
+
+  const tellWhatHurts = async () => {
+    const areas = await pickAreas();
+    return (await call("game/injury", { areas })) ? areas : null;
+  };
+  // After an injury is on record: what's still possible today.
+  const whatNow = async () => {
+    const h = game?.injury, t = game?.today, mine = t?.quests.find((q) => q.id === "plan");
+    const words = listOf(h?.labels || []);
+    const avoid = new Set(h?.avoid || []);
+    const safe = days().map((d) => ({ d, n: d.exercises.filter((e) => !avoid.has(e.exerciseId)).length })).filter((x) => x.n)
+      .sort((x, y) => y.n / y.d.exercises.length - x.n / x.d.exercises.length).slice(0, 3);
+    await say(`Got it. I'll keep anything that works your ${words} out of your workouts.`,
+      "You're not in trouble. Your streak is safe, and you'll earn an honorary star every day while you heal.");
+    const options = [];
+    if (mine && !t.swapped) {
+      await say(`Today's ${t.planDay} is already adjusted for it. Want to do that, switch days, or rest?`);
+      options.push(["around", "I'll train around it", "go"]);
+    } else {
+      await say(safe.length ? "Nothing in today's plan is easy on that. Want to try a different day, or rest?" : "Nothing in your plan is easy on that right now. Want to just rest today?");
+    }
+    for (const { d, n } of safe) options.push([`day-${d.weekday}`, `${d.name}${n < d.exercises.length ? ` (${n} of ${d.exercises.length} exercises)` : ""}`, ""]);
+    options.push(["off", "I'll rest today", options.length ? "" : "go"]);
+    const a = await ask(options);
+    if (a === "around") await say("Good plan. Go easy out there.");
+    else if (a === "off") { if (!(await call("game/swap", { reason: "injury" }))) return; await say("Rest up. I'll be right here tomorrow."); }
+    else {
+      const wdN = Number(a.slice(4));
+      if (!(await call("game/swap", { reason: "switch", mode: "day", weekday: wdN }))) return;
+      await say("Done. I took out anything that could make it worse.");
+    }
+    await bye();
+  };
+
+  const run = async () => {
+    if (start === "check") {
+      const words = listOf(game?.injury?.labels || ["body"]);
+      await say("Hey, it's me again.", `How's your ${words} today?`);
+      const a = await ask([["still", "Still healing", "go"], ...(game?.injury?.areas.length > 1 ? [["better", "Some parts are better", ""]] : []), ["healed", "All of it's up to speed!", ""], ["more", "Something else hurts too", ""]]);
+      if (a === "better") {
+        await say("That's great! Tap whatever feels up to speed.");
+        const now = HURT_AREAS.filter(([k]) => game.injury.areas.includes(k));
+        const gone = await pickAreas(now, "Update", (n) => `My ${listOf(n)} ${n.length > 1 ? "are" : "is"} up to speed`);
+        if (!(await call("game/injury-check", { status: "better", areas: gone }))) return;
+        const left = game?.injury?.labels;
+        await say(left?.length ? `Nice progress! I'll keep your ${listOf(left)} out of your workouts a little longer.` : "You're all the way back! Ease in, okay? Your body will thank you.");
+      } else if (a === "healed") {
+        if (!(await call("game/injury-check", { status: "healed" }))) return;
+        toast("Welcome back!");
+        await say("That's great news! Ease back in, okay? Your body will thank you.");
+      } else if (a === "more") {
+        await say("Oh no. What else is bothering you?");
+        if (!(await tellWhatHurts())) return;
+        await say("Thanks for telling me. I'll leave that out too. Hang in there.");
+      } else {
+        if (!(await call("game/injury-check", { status: "healing" }))) return;
+        await say("Thanks for telling me. Take it easy. Your honorary star is on.");
+      }
+      return bye();
+    }
+    await say("Hey, I noticed you're skipping today's workout.", "Is everything okay?");
+    const a = await ask([["hurt", "I'm hurt", "go"], ["switch", "All good, just mixing it up", ""], ["x", "Never mind", ""]]);
+    if (a === "x") return dlg.close();
+    if (a === "hurt") {
+      await say("Oh no, I'm sorry. Thank you for telling me.", "Where does it hurt?");
+      if (!(await tellWhatHurts())) return;
+      return whatNow();
+    }
+    const dd = days();
+    await say(dd.length ? "Love it. Want to swap in another workout day, or should I surprise you?" : "Love it. Want me to surprise you with something different?");
+    let b = await ask([...(dd.length ? [["pick", "Pick another day", "go"]] : []), ["random", "Surprise me", dd.length ? "" : "go"]]);
+    let body = { reason: "switch", mode: "random" };
+    if (b === "pick") {
+      await say("Which workout?");
+      const c = await ask([...dd.map((d) => [`day-${d.weekday}`, `${DAY_LONG[d.weekday]}: ${d.name}`, ""]), ["random", "Surprise me instead", ""]]);
+      if (c !== "random") body = { reason: "switch", mode: "day", weekday: Number(c.slice(4)) };
+    }
+    if (!(await call("game/swap", body))) return;
+    await say(body.mode === "day" ? "Done. Have a great workout!" : "Done. I picked something different for you.");
+    return bye();
+  };
+
+  dlg.addEventListener("click", (e) => { if (e.target.closest("[data-chat='x']")) dlg.close(); });
+  dlg.showModal();
+  run().catch(() => dlg.open && dlg.close());
+}
+
+// Before the day's quests: if something is still healing, the flame asks how it's going.
+const needsHealingCheck = () => !!game?.injury && !game.injury.checked;

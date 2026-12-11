@@ -18,7 +18,7 @@ import { json } from "./util.js";
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 import { tooMany, hit } from "./security.js";
-import { gameStats } from "./game.js";
+import { gameStats, monthStats } from "./game.js";
 
 // Friend codes: no vowels (A E I O U Y) and no digits that read as vowels (0 1 3 4), so they can't
 // spell words, and no look-alikes (O/0, I/1/L). Anything that still reads as a swear, slur or hate
@@ -160,17 +160,17 @@ async function squadNews(env, user) {
 /* ---------- trophies ---------- */
 
 const TROPHIES = [
-  { id: "workouts", stat: "workoutDays", tiers: [1, 10, 50, 100, 250], name: "Workouts", label: (n) => (n === 1 ? "First workout" : `${n} workouts`) },
-  { id: "streak", stat: "bestStreak", tiers: [3, 7, 30, 100], name: "Streaks", label: (n) => `${n}-day streak` },
-  { id: "prs", stat: "prs", tiers: [1, 10, 50, 100], name: "Personal records", label: (n) => (n === 1 ? "First PR" : `${n} PRs`) },
-  { id: "level", stat: "level", tiers: [5, 10, 25, 50], name: "Levels", label: (n) => `Level ${n}` },
-  { id: "cardio", stat: "cardioMin", tiers: [60, 600, 3000, 6000], name: "Cardio", label: (n) => (n < 120 ? `${n} cardio minutes` : `${n / 60} hours of cardio`) },
-  { id: "quests", stat: "questDays", tiers: [1, 7, 30, 100], name: "Daily quests", label: (n) => (n === 1 ? "Every quest in a day" : `Every quest on ${n} days`) },
-  { id: "guided", stat: "guided", tiers: [1, 10, 50], name: "Guided workouts", label: (n) => (n === 1 ? "First guided workout" : `${n} guided workouts`) },
-  { id: "challenge", stat: "challenges", tiers: [1, 5, 25], name: "Challenges", label: (n) => (n === 1 ? "First challenge" : `${n} challenges`) },
-  { id: "brain", stat: "puzzles", tiers: [1, 10, 50], name: "Brain breaks", label: (n) => (n === 1 ? "First brain break" : `${n} brain breaks`) },
-  { id: "water", stat: "waterDays", tiers: [1, 7, 30], name: "Hydration", label: (n) => (n === 1 ? "Water goal hit" : `Water goal on ${n} days`) },
-  { id: "squad", stat: "friends", tiers: [1, 3, 10], name: "Squad", label: (n) => (n === 1 ? "First friend" : `${n} friends`) },
+  { id: "workouts", stat: "workoutDays", tiers: [1, 10, 50, 100, 250], name: "Workouts", label: (n) => (n === 1 ? "First workout" : `${n} workouts`), how: (n) => n === 1 ? "Log your first workout" : `Log workouts on ${n} different days` },
+  { id: "streak", stat: "bestStreak", tiers: [3, 7, 30, 100], name: "Streaks", label: (n) => `${n}-day streak`, how: (n) => `Train ${n} days in a row` },
+  { id: "prs", stat: "prs", tiers: [1, 10, 50, 100], name: "Personal records", label: (n) => (n === 1 ? "First PR" : `${n} PRs`), how: (n) => n === 1 ? "Set your first personal record" : `Set ${n} personal records` },
+  { id: "level", stat: "level", tiers: [5, 10, 25, 50], name: "Levels", label: (n) => `Level ${n}`, how: (n) => `Reach level ${n}` },
+  { id: "cardio", stat: "cardioMin", tiers: [60, 600, 3000, 6000], name: "Cardio", label: (n) => (n < 120 ? `${n} cardio minutes` : `${n / 60} hours of cardio`), how: (n) => n < 120 ? `Do ${n} minutes of cardio` : `Do ${n / 60} hours of cardio in total` },
+  { id: "quests", stat: "questDays", tiers: [1, 7, 30, 100], name: "Daily quests", label: (n) => (n === 1 ? "Every quest in a day" : `Every quest on ${n} days`), how: (n) => n === 1 ? "Finish every daily quest in one day" : `Finish every daily quest on ${n} days` },
+  { id: "guided", stat: "guided", tiers: [1, 10, 50], name: "Guided workouts", label: (n) => (n === 1 ? "First guided workout" : `${n} guided workouts`), how: (n) => n === 1 ? "Finish a guided workout" : `Finish ${n} guided workouts` },
+  { id: "challenge", stat: "challenges", tiers: [1, 5, 25], name: "Challenges", label: (n) => (n === 1 ? "First challenge" : `${n} challenges`), how: (n) => n === 1 ? "Finish a home or gym challenge" : `Finish ${n} challenges` },
+  { id: "brain", stat: "puzzles", tiers: [1, 10, 50], name: "Brain breaks", label: (n) => (n === 1 ? "First brain break" : `${n} brain breaks`), how: (n) => n === 1 ? "Finish a brain break" : `Finish ${n} brain breaks` },
+  { id: "water", stat: "waterDays", tiers: [1, 7, 30], name: "Hydration", label: (n) => (n === 1 ? "Water goal hit" : `Water goal on ${n} days`), how: (n) => n === 1 ? "Hit your water goal for a day" : `Hit your water goal on ${n} days` },
+  { id: "squad", stat: "friends", tiers: [1, 3, 10], name: "Squad", label: (n) => (n === 1 ? "First friend" : `${n} friends`), how: (n) => n === 1 ? "Add your first friend" : `Add ${n} friends` },
 ];
 
 async function trophies(env, user, today) {
@@ -199,6 +199,7 @@ async function trophies(env, user, today) {
     }
     return {
       id: t.id, name: t.name, tier, value, tiers: t.tiers,
+      tierLabels: t.tiers.map((n) => t.label(n)), tierHows: t.tiers.map((n) => t.how(n)),
       label: tier ? t.label(t.tiers[tier - 1]) : t.label(t.tiers[0]),
       next: t.tiers[tier] ?? null, nextLabel: t.tiers[tier] != null ? t.label(t.tiers[tier]) : null,
       earnedAt: tier ? have.get(`${t.id}:${tier}`) : null,
@@ -210,6 +211,38 @@ async function trophies(env, user, today) {
   }
   if (writes.length) await env.DB.batch(writes);
   return { trophies: list, fresh, stats: { streak: all.streak, level: all.level } };
+}
+
+// The monthly badges: one per row of the trophy case, each with four tiers (the art has four looks), scaled to a
+// month and starting from nothing on the 1st. Nothing is stored: a month is worked out from what was logged in it.
+const MONTHLY_TROPHIES = [
+  { id: "strength", stat: "workoutDays", tiers: [4, 8, 12, 16], name: "Workouts", label: (n) => `${n} workout days`, how: (n) => `Work out on ${n} different days this month` },
+  { id: "cardio", stat: "cardioMin", tiers: [60, 150, 300, 450], name: "Cardio", label: (n) => (n < 120 ? `${n} cardio minutes` : `${n / 60} hours of cardio`), how: (n) => `Do ${n < 120 ? `${n} minutes` : `${n / 60} hours`} of cardio this month` },
+  { id: "nutrition", stat: "waterDays", tiers: [4, 10, 18, 26], name: "Hydration", label: (n) => `Water goal on ${n} days`, how: (n) => `Hit your water goal on ${n} days this month` },
+  { id: "brain", stat: "puzzles", tiers: [3, 8, 15, 25], name: "Brain breaks", label: (n) => `${n} brain breaks`, how: (n) => `Finish ${n} brain breaks this month` },
+  { id: "habits", stat: "bestStreak", tiers: [3, 7, 14, 21], name: "Streaks", label: (n) => `${n}-day streak`, how: (n) => `Keep a ${n}-day streak going this month` },
+];
+const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+async function monthlyTrophies(env, user, today, month) {
+  const joinedRow = await env.DB.prepare("SELECT created_at, game_start FROM users WHERE id = ?").bind(user.id).first();
+  const current = today.slice(0, 7);
+  const joined = String(joinedRow?.created_at || joinedRow?.game_start || today).slice(0, 7);
+  const from = joined > current ? current : joined;
+  if (month < from || month > current) return null; // before they joined, or a month that has not happened
+  const stats = await monthStats(env, user.id, today, month);
+  const all = stats;
+  const list = MONTHLY_TROPHIES.map((t) => {
+    const value = all[t.stat] || 0;
+    const tier = t.tiers.filter((n) => value >= n).length;
+    return {
+      id: t.id, name: t.name, tier, value, tiers: t.tiers,
+      tierLabels: t.tiers.map((n) => t.label(n)), tierHows: t.tiers.map((n) => t.how(n)),
+      label: tier ? t.label(t.tiers[tier - 1]) : t.label(t.tiers[0]),
+      next: t.tiers[tier] ?? null, nextLabel: t.tiers[tier] != null ? t.label(t.tiers[tier]) : null,
+    };
+  });
+  return { month, joined: from, current, trophies: list };
 }
 
 // What a friend can see of you: how much you've trained and the medals you've earned. Nothing about
@@ -413,6 +446,12 @@ export async function handleSocial(request, env, user, url, { resource, id, sub,
   if (resource === "trophies" && method === "GET") {
     const day = url.searchParams.get("day");
     if (!DAY_RE.test(day || "")) return json({ error: "Enter a valid day." }, 400);
+    const month = url.searchParams.get("month");
+    if (month) {
+      if (!MONTH_RE.test(month)) return json({ error: "Enter a valid month." }, 400);
+      const r = await monthlyTrophies(env, user, day, month);
+      return r ? json(r) : json({ error: "No badges for that month." }, 404);
+    }
     return json(await trophies(env, user, day));
   }
 

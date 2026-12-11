@@ -15,6 +15,7 @@ import { MEASURES, guessMeasure } from "./measure.js";
 import { handleGame } from "./game.js";
 import { handleSocial } from "./social.js";
 import { handleFeedback } from "./feedback.js";
+import { handleNews } from "./news.js";
 
 const cleanName = (v) => String(v ?? "").trim().slice(0, 80);
 const UNITS = ["lb", "kg"];
@@ -1265,7 +1266,7 @@ async function handleData(request, env, url, user) {
   if (resource === "focus" && method === "GET") return json(await trainingFocus(env, user, url));
 
   if (resource === "progress" && method === "GET") {
-    const [days, ex, meals, brain, guided, restDays, tokens] = await Promise.all([
+    const [days, ex, meals, brain, guided, restDays, tokens, hurt] = await Promise.all([
       env.DB.prepare(
         "SELECT DISTINCT day FROM exercise_days WHERE user_id = ? ORDER BY day DESC",
       ).bind(user.id).all(),
@@ -1275,12 +1276,13 @@ async function handleData(request, env, url, user) {
       env.DB.prepare("SELECT DISTINCT json_extract(data, '$.day') AS day FROM feed WHERE user_id = ? AND kind = 'workout'").bind(user.id).all(),
       env.DB.prepare("SELECT day FROM rest_days WHERE user_id = ?").bind(user.id).all(),
       env.DB.prepare("SELECT rest_tokens AS t FROM users WHERE id = ?").bind(user.id).first(),
+      env.DB.prepare("SELECT started_day AS \"from\", healed_day AS \"to\" FROM injuries WHERE user_id = ?").bind(user.id).all(),
     ]);
     // feats: per day, which of the three celebrated things happened: g guided workout, m a meal logged, b a brain break.
     const feats = {};
     const mark = (rows, ch) => { for (const r of rows.results) if (r.day) feats[r.day] = (feats[r.day] || "") + ch; };
     mark(guided, "g"); mark(meals, "m"); mark(brain, "b");
-    return json({ days: days.results.map((r) => r.day), exerciseCount: ex.c, feats, rest: { tokens: tokens?.t || 0, days: restDays.results.map((r) => r.day) } });
+    return json({ days: days.results.map((r) => r.day), exerciseCount: ex.c, feats, rest: { tokens: tokens?.t || 0, days: restDays.results.map((r) => r.day) }, healing: hurt.results });
   }
 
   if (resource === "nutrition" && method === "GET") {
@@ -1657,7 +1659,7 @@ async function handleData(request, env, url, user) {
   return json({ error: "Not found." }, 404);
 }
 
-const DATA_ROUTES = /^\/api\/(feedback|workouts|squad|feed|avatar|trophies|challenge|game|water|puzzles|coach|library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|sets)(\/|$)/;
+const DATA_ROUTES = /^\/api\/(feedback|news|workouts|squad|feed|avatar|trophies|challenge|game|water|puzzles|coach|library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|sets)(\/|$)/;
 const READ_ONLY = "You're viewing this account as an admin, so it's read-only.";
 
 async function handleApi(request, env, url, ctx) {
@@ -1687,6 +1689,7 @@ async function handleApi(request, env, url, ctx) {
       return handleFood(request, url, env, user);
     default:
       if (url.pathname === "/api/feedback") return handleFeedback(request, env, ctx, user);
+      if (url.pathname === "/api/news" || url.pathname === "/api/news/seen") return handleNews(request, env, url, user);
       return handleData(request, env, url, user);
   }
 }

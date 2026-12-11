@@ -114,6 +114,7 @@ export async function deleteUserData(env, userId) {
     d("DELETE FROM avatars WHERE user_id = ?"),
     d("DELETE FROM water_logs WHERE user_id = ?"),
     d("DELETE FROM quest_swaps WHERE user_id = ?"),
+    d("DELETE FROM injuries WHERE user_id = ?"),
     d("DELETE FROM puzzle_solves WHERE user_id = ?"),
     d("DELETE FROM user_goals WHERE user_id = ?"),
     d("DELETE FROM label_scans WHERE user_id = ?"),

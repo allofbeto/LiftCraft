@@ -203,3 +203,5 @@ dialog#drawer a:not(.adm-btn) { color:var(--accent); }
 .adm-shot p { margin:0; font-size:14px; }
 @media (prefers-reduced-motion: reduce) { dialog#drawer { transition:none; } }
 .adm-list { grid-template-columns:minmax(0, 1fr); }
+
+#news-form input, #news-form textarea { font:inherit; font-size:16px; padding:8px 10px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:inherit; width:100%; box-sizing:border-box; display:block; margin-top:4px; }

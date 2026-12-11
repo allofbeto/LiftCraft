@@ -176,14 +176,14 @@ function signedOut() {
 
 // Bottom tab bar: Home / Workouts / Meals / Progress / Profile. Tapping the open tab again goes to its top.
 // The flame in the middle opens the day's quests; Profile is the avatar at the top of Home.
-const TAB_HASH = { home: "#/", workouts: "#/workouts", studio: "#/studio", meals: "#/meals", brain: "#/brain" };
+const TAB_HASH = { home: "#/", workouts: "#/workouts", studio: "#/studio", meals: "#/meals", brain: "#/brain", share: "#/share" };
 $("#tabbar").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-tab]");
   if (btn) location.hash = TAB_HASH[btn.dataset.tab];
 });
 
 function setActiveTab(view) {
-  const map = { workouts: "workouts", folder: "workouts", exercise: "workouts", studio: "studio", coach: "studio", meals: "meals", brain: "brain",
+  const map = { workouts: "workouts", folder: "workouts", exercise: "workouts", studio: "studio", coach: "studio", share: "share", meals: "meals", brain: "brain",
     }; // progress, plan, squad and summaries are reached from Home // today's opens from Home
   const active = map[view] || "home";
   for (const b of document.querySelectorAll("#tabbar [data-tab]")) {
@@ -598,8 +598,6 @@ function stopHostCycle() {
 
 // Home (styles under "Duo look" in style.css).
 function renderHome() {
-  const hour = new Date().getHours();
-  const greeting = hour < 5 ? "Late session" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const recent = exercises.filter((x) => x.lastDay).sort((a, b) => b.lastDay.localeCompare(a.lastDay));
   const last = recent[0];
   const today = localKey(new Date());
@@ -620,16 +618,10 @@ function renderHome() {
       <span class="duo-top-right">
         <button class="duo-streak" id="duo-streak" data-go="#/quests" data-drop aria-label="Day streak"><span aria-hidden="true">${ico("fire")}</span><b>\u2013</b></button>
         <button class="duo-squad" data-go="#/squad" data-drop aria-label="Your squad${squadNewsCount ? `, ${squadNewsCount} new` : ""}">${SQUAD_ICON}</button>
-        <button class="duo-squad" data-go="#/progress" data-drop aria-label="Progress and trophies">${TROPHY_ICON}</button>
+        <button type="button" class="duo-squad" data-trophy-room aria-label="Trophy room">${TROPHY_ICON}</button>
         <button class="duo-avatar" data-go="#/profile" aria-label="Profile">${avatarHtml({ id: user.id, firstName: user.firstName, lastName: user.lastName, avatarAt: user.avatarAt })}</button>
       </span>
     </header>
-    <section class="duo-hero compact">
-      <div class="duo-hero-text">
-        <span class="duo-kicker">${greeting}</span>
-        <h1>${esc(user.firstName)}!</h1>
-      </div>
-    </section>
     ${installHomeHtml()}
     ${homeJourneyHtml()}
     </div>`;
@@ -1878,7 +1870,7 @@ function animateIn(el) {
 
 /* ---------- routing ---------- */
 
-const TAB_ORDER = { home: 0, workouts: 1, studio: 2, meals: 3, brain: 4, profile: 5 };
+const TAB_ORDER = { home: 0, workouts: 1, studio: 2, meals: 3, brain: 4, share: 5, profile: 6 };
 
 // The streak, squad and trophy buttons at the top of Home drop their page down from the top, and
 // going Home from one lifts it back up. (Profile slides in from the right like any page.)
@@ -2637,6 +2629,9 @@ const actions = {
     // Bring the coin to where its menu (above it) has room.
     const map = $("#jr-map");
     if (map) map.scrollTo({ top: node.offsetTop - map.clientHeight * 0.66, behavior: "smooth" });
+  },
+  "news-open"() {
+    openNews();
   },
   "rest-how"() {
     releaseCoins();
@@ -4881,13 +4876,14 @@ function likelyWorkout() {
   const now = new Date();
   const today = localKey(now);
   const wd = now.getDay();
-  const lifts = exercises.filter((x) => x.kind !== "cardio");
+  const hurtIds = new Set(game?.injury?.avoid || []); // what an injury rules out
+  const lifts = exercises.filter((x) => x.kind !== "cardio" && !hurtIds.has(x.id));
   const inFolder = (id) => lifts.filter((x) => x.folderId === id).map((x) => x.id);
 
   const planDay = activePlan()?.days.find((d) => d.weekday === wd);
   if (planDay) {
-    const mine = planDay.exercises.map((e) => exercises.find((x) => x.id === e.exerciseId)).filter(Boolean);
-    return { folderId: mostCommon(mine.filter(filedIn).map((x) => x.folderId)) ?? null, why: `Today's plan: ${planDay.name}`,
+    const mine = planDay.exercises.map((e) => exercises.find((x) => x.id === e.exerciseId)).filter((x) => x && !hurtIds.has(x.id));
+    if (mine.length) return { folderId: mostCommon(mine.filter(filedIn).map((x) => x.folderId)) ?? null, why: `Today's plan: ${planDay.name}`,
       title: planDay.name, ids: mine.map((x) => x.id), plan: planDay };
   }
 

@@ -11,6 +11,7 @@ import { queueEmail } from "./jobs.js";
 import { handleBetaAdmin, setAccountBeta } from "./beta.js";
 import { handleFeedbackAdmin } from "./feedback.js";
 import { enrichUsers, userUsage } from "./admin-usage.js";
+import { handleNewsAdmin } from "./news.js";
 import { insights, addCost, removeCost } from "./admin-insights.js";
 
 const summary = (u, sessions) => ({
@@ -212,6 +213,7 @@ export async function handleAdmin(request, env, url, ctx, admin) {
   if (resource === "costs" && pid && method === "DELETE") return removeCost(env, request, admin, pid);
   if (resource === "waitlist" && !pid && method === "GET") return waitlist(env, url);
   if (resource === "feedback" && !action) return handleFeedbackAdmin(request, env, url, admin, pid);
+  if (resource === "news") return handleNewsAdmin(request, env, admin, pid);
   if (resource === "beta") return handleBetaAdmin(request, env, url, ctx, admin, pid, action);
   if (resource !== "users" || !pid || !UUID_RE.test(pid)) return json({ error: "Not found." }, 404);
 

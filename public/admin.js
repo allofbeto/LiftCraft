@@ -55,6 +55,10 @@ const EVENT_LABELS = {
   "admin.feedback_reopen": "Reopened feedback",
   "admin.feedback_tags": "Tagged feedback",
   "admin.feedback_delete": "Deleted feedback",
+  "admin.news_publish": "Published platform news",
+  "admin.news_stop": "Stopped broadcasting news",
+  "admin.news_resume": "Resumed broadcasting news",
+  "admin.news_delete": "Deleted platform news",
   "admin.cost_add": "Added a running cost",
   "admin.cost_remove": "Removed a running cost",
   "account.export": "User downloaded their data",
@@ -862,6 +866,80 @@ $("#drawer").onclick = async (e) => {
   if (dlg.open) drawDrawer(error); // closes itself when that one is gone
 };
 
+/* ---------- platform news ---------- */
+// Posts that introduce new features and fixes. A post shows on everyone's Home only while it's live:
+// until it is stopped here, or reaches the end time it was given.
+
+async function renderNews() {
+  main.innerHTML = `
+    <h1 class="adm-h1">Platform news</h1>
+    <p class="muted">Introduce new features and fixes. A post shows on Home for as long as it's live, and opens by itself once for each person.</p>
+    <form class="adm-card" id="news-form" style="display:grid;gap:12px;max-width:640px;margin-bottom:18px">
+      <label>Title <input name="title" maxlength="80" required placeholder="Firekeepers are here"></label>
+      <label>Message <textarea name="body" rows="5" maxlength="1500" required placeholder="What's new, and how to use it."></textarea></label>
+      <label>Stop broadcasting on <small class="muted">(optional, otherwise until you stop it)</small> <input name="endsAt" type="datetime-local"></label>
+      <p class="error" role="alert"></p>
+      <div class="adm-actions"><button class="go" type="submit">Publish and broadcast</button></div>
+    </form>
+    <div id="news-list"><p class="muted">Loading…</p></div>`;
+  const form = $("#news-form");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector("button"), err = form.querySelector(".error");
+    err.textContent = "";
+    btn.disabled = true;
+    try {
+      const f = Object.fromEntries(new FormData(form));
+      await api("admin/news", { body: { title: f.title, body: f.body, endsAt: f.endsAt ? new Date(f.endsAt).toISOString() : null } });
+      form.reset();
+      notice("Published. It's live now.");
+      await loadNews();
+    } catch (ex) {
+      err.textContent = ex.message;
+    }
+    btn.disabled = false;
+  };
+  $("#news-list").onclick = async (e) => {
+    const b = e.target.closest("[data-news]");
+    if (!b) return;
+    const id = Number(b.dataset.id);
+    try {
+      if (b.dataset.news === "delete") {
+        const gone = await ask({ title: "Delete this post?", message: "It disappears for everyone and can't be brought back.", confirmLabel: "Delete", danger: true,
+          submit: () => api(`admin/news/${id}`, { method: "DELETE" }) });
+        if (!gone) return;
+      } else {
+        await api(`admin/news/${id}`, { body: { live: b.dataset.news === "resume" } });
+      }
+    } catch (ex) {
+      notice(ex.message, true);
+    }
+    await loadNews();
+  };
+  await loadNews();
+}
+
+async function loadNews() {
+  const box = $("#news-list");
+  if (!box) return;
+  try {
+    const { news } = await api("admin/news");
+    box.innerHTML = news.length ? dataTable(["Post", "Status", "Opened by", "Published", ""], news.map((n) => `
+      <tr>
+        <td><b>${esc(n.title)}</b><br><span class="muted">${esc(n.body.length > 140 ? n.body.slice(0, 140) + "…" : n.body)}</span></td>
+        <td>${n.live ? badge("Live", "ok") : badge(n.stoppedAt ? "Stopped" : "Ended", "warnb")}${n.live && n.endsAt ? `<br><span class="muted">until ${esc(when(n.endsAt))}</span>` : ""}</td>
+        <td>${n.seen}</td>
+        <td>${esc(when(n.createdAt))}</td>
+        <td><div class="adm-actions">
+          ${n.live ? `<button data-news="stop" data-id="${n.id}">Stop</button>` : `<button data-news="resume" data-id="${n.id}">Broadcast again</button>`}
+          <button class="danger" data-news="delete" data-id="${n.id}">Delete</button>
+        </div></td>
+      </tr>`)) : `<p class="muted">No posts yet. Nothing shows on Home until you publish one.</p>`;
+  } catch (ex) {
+    box.innerHTML = `<p class="error">${esc(ex.message)}</p>`;
+  }
+}
+
 /* ---------- audit log ---------- */
 
 function eventsTable(events, withTarget) {
@@ -891,7 +969,7 @@ async function renderAudit() {
 function route() {
   $("#drawer").close();
   const [, view, id] = location.hash.split("/");
-  const section = view === "usage" ? (INSIGHT_VIEWS[id] ? id : "overview") : ["audit", "beta", "feedback", "waitlist"].includes(view) ? view : "accounts";
+  const section = view === "usage" ? (INSIGHT_VIEWS[id] ? id : "overview") : ["audit", "beta", "feedback", "waitlist", "news"].includes(view) ? view : "accounts";
   for (const a of document.querySelectorAll(".adm-nav a")) {
     const on = a.dataset.nav === section;
     a.classList.toggle("active", on);
@@ -904,6 +982,7 @@ function route() {
   if (view === "waitlist") return renderWaitlist();
   if (view === "beta") return renderBeta();
   if (view === "feedback") return renderFeedback();
+  if (view === "news") return renderNews();
   if (view === "user" && id) return renderUser(id);
   if (view === "audit") return renderAudit();
   return renderSearch();

@@ -18,6 +18,7 @@ import { recordAi } from "./usage.js";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { json } from "./util.js";
+import { injuryLimits } from "./game.js";
 
 const COACH_MODEL = "claude-opus-5-5";
 const PLAN_MODEL = "claude-haiku-5-5"; // building a plan is mostly picking from a list, so the small model is enough
@@ -517,6 +518,7 @@ export async function handleCoach(request, env, user, { method, id, sub, section
   if (method === "POST" && !id) {
     const { answers, error } = parseAnswers(body);
     if (error) return json({ error }, 400);
+    answers.limits = [...new Set([...answers.limits, ...(await injuryLimits(env, user.id))])]; // what hurts now, too
     const { used } = await env.DB.prepare("SELECT COUNT(*) AS used FROM coach_plans WHERE user_id = ? AND created_at > ?")
       .bind(user.id, Date.now() - 864e5).first();
     if (used >= DAILY_BUILDS) return json({ error: "That's a lot of plans for one day. Try again tomorrow." }, 429);

@@ -89,7 +89,7 @@ async function renderShare() {
   const food = (nutrition?.meals || []).reduce((t, m) => ({ kcal: t.kcal + (m.kcal || 0), protein: t.protein + (m.protein || 0), carbs: t.carbs + (m.carbs || 0), fat: t.fat + (m.fat || 0), meals: t.meals + 1 }),
     { kcal: 0, protein: 0, carbs: 0, fat: 0, meals: 0 });
   const same = keep.route === route;
-  shareState = { ...data, route, platform, format, live: false, caption: same ? keep.caption : null, bg: same ? keep.bg : "night",
+  shareState = { ...data, route, platform, format, live: false, caption: same ? keep.caption : null, title: same ? keep.title : null, bg: same ? keep.bg : "night",
     setsFailed: !!data.failed, streakFailed: !progress, foodFailed: !nutrition, waterFailed: !water,
     streak: progress?.streak || 0, game: g, code: squad?.code || "", food: food.meals ? food : null, water: water?.glasses ? water : null,
     stickers: same ? keep.stickers : [], sel: null, pack: keep.pack || "flames", flame: keep.flame || "torch",
@@ -135,7 +135,7 @@ function shareSummary(s) {
   const planDay = plan?.days.find((d) => d.weekday === weekday && d.exercises.some((e) => byExercise.has(e.exerciseId)));
   const allCardio = rows.length && [...byExercise.values()].every((e) => e.kind === "cardio");
   return {
-    title: planDay ? `${planDay.name} day` : allCardio ? "Cardio day" : "Workout done",
+    title: planDay ? (/\bday$/i.test(planDay.name.trim()) ? planDay.name.trim() : `${planDay.name.trim()} day`) : allCardio ? "Cardio day" : "Workout done",
     rows,
     sets: s.sets.length,
     prs: rows.filter((r) => r.pr).length,
@@ -294,7 +294,8 @@ function shareFilters(s) {
       shade(ctx, a, "bottom", s.format === "story" ? 0.68 : 0.82, "12,6,18", 0.94);
       brandMark(ctx, a, shDate(s.day));
       let y = a.bottom - rows.length * rowH - (more ? 54 * a.u : 0) - 96 * a.u;
-      words(ctx, sum.title, 60, y, { size: 94 * a.u, max: a.W - 120 });
+      if (!shareState?.editingTitle) words(ctx, shareState?.title || sum.title, 60, y, { size: 94 * a.u, max: a.W - 120 });
+      if (shareState) shareState.titleBox = { x: 60, y: y - 94 * a.u * 0.85, w: a.W - 120, h: 94 * a.u * 1.15, size: 94 * a.u };
       words(ctx, [`${sum.rows.length} exercise${sum.rows.length === 1 ? "" : "s"}`, `${sum.sets} set${sum.sets === 1 ? "" : "s"}`, ...(sum.minutes ? [fmtLength(sum.minutes)] : [])].join("  ·  "),
         60, y + 62 * a.u, { size: 36 * a.u, color: "#ffb02e", max: a.W - 120 });
       y += 96 * a.u;
@@ -479,6 +480,7 @@ const TK_ICONS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   upload: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
   back: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/>',
+  save: '<path d="M12 4v11M7.500 10.500 12 15l4.500-4.500M5 20h14"/>',
   flip: '<path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2M20 4v4h-4M4 20v-4h4"/>',
 };
 const tkIcon = (name) => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${TK_ICONS[name]}</svg>`;
@@ -505,6 +507,7 @@ function drawShare() {
           <label>${tkIcon("upload")}<span>Upload</span><input type="file" accept="image/*" class="share-photo-input" hidden></label>
           ${tkRail("color", "back", "Color")}
           ${tkRail("adjust", "adjust", "Edit", 'class="tk-shot-only"')}
+          ${tkRail("save", "save", "Save", 'class="tk-shot-only"')}
         </nav>
       </div>
       <footer class="tk-bottom">
@@ -1016,6 +1019,37 @@ const freshView = () => ({ zoom: 1, dx: 0, dy: 0 });
 let fitFrame = 0;
 const repaintSoon = () => { cancelAnimationFrame(fitFrame); fitFrame = requestAnimationFrame(() => paintShareCard()); };
 
+// Tap the workout title on the card and type over it, right where it sits.
+function editTitle(canvas) {
+  const s = shareState, tb = s.titleBox, stage = canvas.parentElement;
+  if (!tb || stage.querySelector(".tk-title-edit")) return;
+  const r = canvas.getBoundingClientRect(), sr = stage.getBoundingClientRect(), k = r.width / canvas.width;
+  const input = document.createElement("input");
+  input.className = "tk-title-edit";
+  input.type = "text";
+  input.maxLength = 40;
+  input.autocomplete = "off";
+  input.setAttribute("aria-label", "Workout title");
+  input.value = s.title || shareSummary(s).title;
+  Object.assign(input.style, { left: `${r.left - sr.left + tb.x * k}px`, top: `${r.top - sr.top + tb.y * k}px`, width: `${tb.w * k}px`, height: `${tb.h * k}px`, fontSize: `${tb.size * k}px`, fontFamily: CARD_FONT });
+  s.editingTitle = true;
+  let done = false;
+  const finish = (keep) => {
+    if (done) return;
+    done = true;
+    if (keep) s.title = input.value.trim().slice(0, 40) || null;
+    s.editingTitle = false;
+    input.remove();
+    repaintSoon();
+  };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); });
+  input.addEventListener("blur", () => finish(true));
+  stage.append(input);
+  repaintSoon();
+  input.focus();
+  input.select();
+}
+
 function attachStage(canvas) {
   const pts = new Map();
   let mode = null; // "sticker", "handle", "swipe" or "pinch"
@@ -1106,6 +1140,8 @@ function attachStage(canvas) {
     if (pts.size) { last = state(); return; }
     const dx = (p.x - start.x) / scaleOf(), dy = (p.y - start.y) / scaleOf();
     if (e.type === "pointerup" && mode === "swipe" && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.4) stepFilter(dx < 0 ? 1 : -1);
+    const tb = shareState.titleBox;
+    if (e.type === "pointerup" && mode === "swipe" && Math.hypot(dx, dy) < 8 && tb && !shareState.adjusting && p.x >= tb.x && p.x <= tb.x + tb.w && p.y >= tb.y && p.y <= tb.y + tb.h) editTitle(canvas);
     mode = null;
   };
   canvas.addEventListener("pointerup", up);
@@ -1320,6 +1356,23 @@ async function shareCard(btn) {
   btn.disabled = false;
 }
 
+// One tap. On a phone this opens the share sheet already holding the picture, where "Save Image"
+// puts it in the camera roll (browsers can't write there directly); on a computer it downloads.
+async function saveToPhotos(btn) {
+  const label = btn.querySelector("span") || btn;
+  const was = label.textContent;
+  try {
+    const blob = await shareBlob();
+    const file = new File([blob], shareFileName(), { type: "image/jpeg" });
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    else saveCard(blob);
+    label.textContent = "Saved ✓";
+    setTimeout(() => { label.textContent = was; }, 2200);
+  } catch (e) {
+    if (e.name !== "AbortError") { label.textContent = "Try again"; setTimeout(() => { label.textContent = was; }, 2200); }
+  }
+}
+
 function saveCard(blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -1440,10 +1493,7 @@ document.addEventListener("click", async (ev) => {
     return showCamera();
   }
   if (act === "share") shareCard(btn);
-  else if (act === "save") {
-    saveCard(await shareBlob());
-    btn.textContent = SAVED_LABEL;
-  }
+  else if (act === "save") saveToPhotos(btn);
   else if (act === "copy") {
     // Said on the button, like Share and Save image.
     const text = captionNow();
