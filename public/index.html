@@ -2,22 +2,37 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#000000">
-  <title>LiftCraft</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#17111d">
+  <meta name="apple-mobile-web-app-title" content="TorchRep">
+  <script src="/theme.js"></script>
+  <script src="/mfa-ui.js"></script>
+  <title>TorchRep</title>
+  <link rel="icon" type="image/png" href="/brand/favicon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/brand/icon-192.png">
+  <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <main class="card">
-    <h1 class="logo">Lift<span>Craft</span></h1>
+    <h1 class="logo">
+      <img class="logo-full on-light" src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep">
+      <img class="logo-full on-dark" src="/brand/logo-on-dark.webp" width="960" height="287" alt="TorchRep">
+    </h1>
 
     <section id="auth">
       <div class="tabs" role="tablist">
-        <button id="tab-signup" class="active" role="tab">Sign up</button>
-        <button id="tab-login" role="tab">Log in</button>
+        <button id="tab-login" class="active" role="tab">Log in</button>
+        <button id="tab-signup" role="tab">Sign up</button>
       </div>
 
-      <form id="signup-form" novalidate>
+      <form id="signup-form" novalidate hidden>
+        <label>Beta code <input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX">
+          <small>From your beta invite email. No code yet? <a href="https://torchrep.com" target="_blank" rel="noopener">Join the waitlist</a></small></label>
         <div class="row">
           <label>First name <input name="firstName" autocomplete="given-name" required></label>
           <label>Last name <input name="lastName" autocomplete="family-name" required></label>
@@ -25,15 +40,40 @@
         <label>Email <input name="email" type="email" autocomplete="email" required></label>
         <label>Password <input name="password" type="password" minlength="8" autocomplete="new-password" required>
           <small>At least 8 characters</small></label>
+        <label class="terms-check"><input type="checkbox" name="terms" required>
+          <span>I'm at least 13 and I agree to the <a href="/terms" target="_blank" rel="noopener">Terms and Conditions</a>.</span></label>
         <p class="error" role="alert"></p>
         <button class="primary" type="submit">Create account</button>
       </form>
 
-      <form id="login-form" novalidate hidden>
+      <form id="login-form" novalidate>
         <label>Email <input name="email" type="email" autocomplete="email" required></label>
         <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
         <p class="error" role="alert"></p>
         <button class="primary" type="submit">Log in</button>
+        <button class="link center" type="button" data-show="forgot">Forgot password?</button>
+      </form>
+
+      <div id="mfa-mount" hidden></div>
+
+      <form id="forgot-form" novalidate hidden>
+        <h2 class="auth-title">Reset your password</h2>
+        <p class="auth-intro">Enter the email you signed up with, and we'll send you a link to choose a new password.</p>
+        <label>Email <input name="email" type="email" autocomplete="email" required></label>
+        <p class="error" role="alert"></p>
+        <p class="auth-notice" role="status" hidden></p>
+        <button class="primary" type="submit">Send reset link</button>
+        <button class="link center" type="button" data-show="login">Back to log in</button>
+      </form>
+
+      <form id="reset-form" novalidate hidden>
+        <h2 class="auth-title">Choose a new password</h2>
+        <p class="auth-intro">You'll be signed out on every other device.</p>
+        <label>New password <input name="password" type="password" minlength="8" autocomplete="new-password" required>
+          <small>At least 8 characters</small></label>
+        <p class="error" role="alert"></p>
+        <button class="primary" type="submit">Save new password</button>
+        <button class="link center" type="button" data-show="forgot">Need a new link?</button>
       </form>
     </section>
 
@@ -42,37 +82,48 @@
 
   <nav id="tabbar" hidden aria-label="Main">
     <button data-tab="home" aria-label="Home">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-      <span>Home</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5 12 3.5l8.5 7V19a1.5 1.5 0 0 1-1.5 1.5h-4V15a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v5.5H5A1.5 1.5 0 0 1 3.5 19z"/></svg>
     </button>
-    <button data-tab="progress" aria-label="Progress">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="20" x2="6" y2="14"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="18" y1="20" x2="18" y2="10"/></svg>
-      <span>Progress</span>
+    <button data-tab="workouts" aria-label="Workouts">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>
     </button>
-    <button data-tab="add" class="add" aria-label="Add exercise">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-      <span>Add</span>
+    <button data-tab="studio" class="tab-flame" aria-label="Blaze's Studio">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21.5c-4 0-7-2.7-7-6.6 0-3.2 2-5.4 3.6-7 .4 1.6 1.3 2.7 2.4 3.2C11 7.6 12.3 4.6 15 2.5c-.2 3 1 4.8 2.4 6.6 1 1.3 1.6 2.9 1.6 4.9 0 4.4-3 7.5-7 7.5z"/><path d="M12 21.5c-1.7 0-3-1.2-3-3 0-1.7 1.3-2.7 2.2-3.7.3 1 .9 1.5 1.6 1.7.4-1 .9-1.7 1.5-2.2.6 1.2 1.7 2.1 1.7 4 0 1.9-1.6 3.2-4 3.2z"/></svg>
     </button>
-    <button data-tab="profile" aria-label="Profile">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-      <span>Profile</span>
+    <button data-tab="meals" aria-label="Meals">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 2v20"/><path d="M4 2v6a3 3 0 0 0 6 0V2"/><path d="M18 22V2c-2.5 1-4 3.5-4 7v4h4"/></svg>
     </button>
-    <button data-tab="logout" aria-label="Log out">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-      <span>Logout</span>
+    <button data-tab="brain" aria-label="Brain Academy">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5a2.5 2.5 0 0 0-5 0 2.5 2.5 0 0 0-2 4 2.5 2.5 0 0 0 .5 4.5A2.5 2.5 0 0 0 7 18a2.5 2.5 0 0 0 5 0z"/><path d="M12 5a2.5 2.5 0 0 1 5 0 2.5 2.5 0 0 1 2 4 2.5 2.5 0 0 1-.5 4.5A2.5 2.5 0 0 1 17 18a2.5 2.5 0 0 1-5 0z"/></svg>
+    </button>
+    <button data-tab="share" aria-label="Share center">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2.4l1.2-2h7.8l1.2 2h2.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.6"/></svg>
     </button>
   </nav>
 
+  <button type="button" id="fb-open" aria-label="Send feedback" title="Send feedback" hidden>
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-12.2 7.5L3 21l2-5.8A8.4 8.4 0 1 1 21 11.5z"/></svg>
+  </button>
+  <dialog id="feedback" aria-labelledby="fb-title">
+    <form id="fb-form" novalidate>
+      <h3 id="fb-title">Send feedback</h3>
+      <div class="fb-kinds" role="radiogroup" aria-label="What kind?">
+        <label><input type="radio" name="kind" value="bug" checked><span>Bug</span></label>
+        <label><input type="radio" name="kind" value="idea"><span>Idea</span></label>
+        <label><input type="radio" name="kind" value="other"><span>Other</span></label>
+      </div>
+      <textarea name="message" rows="5" maxlength="2000" aria-label="Your feedback" placeholder="What happened, or what would you like?"></textarea>
+      <p class="muted fb-note">A picture of the screen you were on is sent with it.</p>
+      <p class="error" role="alert"></p>
+      <div class="dlg-actions">
+        <button type="button" id="fb-cancel">Cancel</button>
+        <button type="submit" class="primary">Send</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg"><form method="dialog" id="dlg-form"><h3 id="dlg-title"></h3><input id="dlg-input" maxlength="80" autocomplete="off"><div class="dlg-actions"><button value="cancel" type="button" id="dlg-cancel">Cancel</button><button class="primary" value="ok">Save</button></div></form></dialog>
 
-  <dialog id="choose"><form method="dialog">
-    <h3>Add to <span id="choose-ctx">LiftCraft</span></h3>
-    <div class="choose-grid">
-      <button value="folder" class="choose-opt"><span class="ci">📁</span>Folder</button>
-      <button value="exercise" class="choose-opt"><span class="ci">🏋️</span>Exercise</button>
-    </div>
-    <button value="cancel" type="button" id="choose-cancel" class="ghost">Cancel</button>
-  </form></dialog>
 
   <dialog id="colors"><form method="dialog">
     <h3>Choose a color</h3>
@@ -80,15 +131,182 @@
     <button value="cancel" type="button" id="colors-cancel" class="ghost">Cancel</button>
   </form></dialog>
 
+  <dialog id="arcade" aria-labelledby="arcade-title">
+    <div class="sudoku-head">
+      <h3 id="arcade-title"></h3>
+      <button type="button" id="arcade-close" class="icon-btn" aria-label="Close">✕</button>
+    </div>
+    <div class="bb-tabs" role="tablist" aria-label="Game">
+      <button type="button" role="tab" data-bb="sudoku" aria-selected="false"><img class="ico" src="/icons/sudoku.webp" width="128" height="128" alt="">Sudoku</button>
+      <button type="button" role="tab" data-bb="memory" aria-selected="false"><img class="ico" src="/icons/cards.webp" width="128" height="128" alt="">Memory</button>
+      <button type="button" role="tab" data-bb="merge" aria-selected="false"><img class="ico" src="/icons/bolt.webp" width="128" height="128" alt="">Merge</button>
+      <button type="button" role="tab" data-bb="scramble" aria-selected="false"><img class="ico" src="/icons/pencil.webp" width="128" height="128" alt="">Words</button>
+    </div>
+    <div id="arcade-play"></div>
+  </dialog>
   <dialog id="sudoku">
     <div class="sudoku-head">
       <h3>Brain Break</h3>
       <button type="button" id="sudoku-close" class="icon-btn" aria-label="Close">✕</button>
     </div>
-    <p id="sudoku-status" class="sudoku-status muted"></p>
-    <div id="sudoku-grid" class="sudoku-grid"></div>
-    <div class="sudoku-actions"><button type="button" id="sudoku-new" class="ghost">New puzzle</button></div>
+    <div class="bb-tabs" role="tablist" aria-label="Game">
+      <button type="button" role="tab" data-bb="sudoku" aria-selected="true" class="active"><img class="ico" src="/icons/sudoku.webp" width="128" height="128" alt="">Sudoku</button>
+      <button type="button" role="tab" data-bb="memory" aria-selected="false"><img class="ico" src="/icons/cards.webp" width="128" height="128" alt="">Memory</button>
+      <button type="button" role="tab" data-bb="merge" aria-selected="false"><img class="ico" src="/icons/bolt.webp" width="128" height="128" alt="">Merge</button>
+      <button type="button" role="tab" data-bb="scramble" aria-selected="false"><img class="ico" src="/icons/pencil.webp" width="128" height="128" alt="">Words</button>
+    </div>
+    <div class="sudoku-play">
+      <div id="sudoku-timer" class="sudoku-timer" role="timer" aria-label="This brain break">0:00</div>
+      <p id="sudoku-timer-k" class="sudoku-timer-k">This brain break</p>
+      <div class="sudoku-scores">
+        <div><strong id="sudoku-score">0</strong><span>Score</span></div>
+        <div><strong id="sudoku-solved">0</strong><span>Solved</span></div>
+        <div><strong id="sudoku-best">0</strong><span>Top score</span></div>
+      </div>
+      <div id="sudoku-flames"></div>
+      <p id="sudoku-status" class="sudoku-status muted"></p>
+      <div id="sudoku-grid" class="sudoku-grid"></div>
+      <div id="sudoku-pad" class="sudoku-pad" aria-label="Numbers"></div>
+      <p id="sudoku-total" class="sudoku-total muted"></p>
+      <div class="sudoku-actions"><button type="button" id="sudoku-new" class="ghost">New puzzle</button></div>
+      <div id="sudoku-size" class="tabs sudoku-size" role="radiogroup" aria-label="Grid size">
+        <button type="button" role="radio" data-n="4">4 × 4</button><button type="button" role="radio" data-n="9">9 × 9</button>
+      </div>
+    </div>
+    <div class="memory-play" id="memory-play" hidden></div>
   </dialog>
+
+  <dialog id="food">
+    <div class="sudoku-head">
+      <h3 id="food-title">Add food</h3>
+      <button type="button" id="food-close" class="icon-btn" aria-label="Close">✕</button>
+    </div>
+    <div id="food-body"></div>
+  </dialog>
+  <dialog id="exlookup">
+    <div class="sudoku-head">
+      <h3 id="exl-title">Add exercise</h3>
+      <button type="button" id="exl-close" class="icon-btn" aria-label="Close">✕</button>
+    </div>
+    <form id="exl-form" class="food-form">
+      <input id="exl-q" type="search" enterkeyhint="go" autocomplete="off" maxlength="80" placeholder="Search exercises, like bench press" aria-label="Search exercises">
+    </form>
+    <div class="exl-pick" id="exl-pick"></div>
+    <div id="exl-results" class="food-results"></div>
+    <button type="button" id="exl-create" class="primary exl-create">Create a new exercise</button>
+    <form id="exl-new" class="exn" novalidate hidden>
+      <div class="exn-fields">
+        <button type="button" class="link exn-back" id="exn-back">← Back to search</button>
+        <label>Name <input id="exn-name" maxlength="80" autocomplete="off" enterkeyhint="done" placeholder="Like cable woodchop"></label>
+        <p class="exn-hint" id="exn-hint" aria-live="polite"></p>
+        <fieldset class="exn-set">
+          <legend>What it tracks</legend>
+          <div class="tabs exn-kind exn-measure" id="exn-track" role="radiogroup" aria-label="What it tracks"></div>
+        </fieldset>
+        <fieldset class="exn-set" id="exn-time-set" hidden>
+          <legend>What kind of time?</legend>
+          <div class="tabs exn-kind" role="radiogroup" aria-label="What kind of time?">
+            <label><input type="radio" name="timeAs" value="hold" checked><span>Hold</span><small>Planks, wall sits</small></label>
+            <label><input type="radio" name="timeAs" value="cardio"><span>Cardio</span><small>Classes, jump rope</small></label>
+          </div>
+        </fieldset>
+        <div class="exn-cardio" id="exn-cardio" hidden>
+          <fieldset class="exn-set">
+            <legend>Icon</legend>
+            <div class="exn-icons" id="exn-icons"></div>
+          </fieldset>
+          <fieldset class="exn-set" id="exn-unit-set">
+            <legend>Distance in</legend>
+            <div class="exn-units">
+              <label class="exn-chip"><input type="radio" name="distUnit" value="mi" checked><span>Miles</span></label>
+              <label class="exn-chip"><input type="radio" name="distUnit" value="km"><span>Kilometers</span></label>
+              <label class="exn-chip"><input type="radio" name="distUnit" value="m"><span>Meters</span></label>
+            </div>
+          </fieldset>
+          <fieldset class="exn-set">
+            <legend>Target <span class="exn-optional">optional, like 30 min or 3 mi</span></legend>
+            <div class="exn-targets">
+              <label class="exn-target"><span>Time</span>
+                <span class="exn-tin"><input id="exn-target-min" data-ghost type="number" inputmode="numeric" min="1" max="1440" step="1" placeholder="30" aria-label="Target time in minutes"><em>min</em></span></label>
+              <label class="exn-target" id="exn-target-dist-wrap"><span>Distance</span>
+                <span class="exn-tin"><input id="exn-target-dist" type="number" inputmode="decimal" min="0" step="any" placeholder="3" aria-label="Target distance"><em id="exn-target-unit">mi</em></span></label>
+            </div>
+          </fieldset>
+        </div>
+        <fieldset class="exn-set">
+          <legend>Body group</legend>
+          <div class="exn-groups" id="exn-groups"></div>
+        </fieldset>
+        <fieldset class="exn-set">
+          <legend>Intensity</legend>
+          <div class="exn-levels" id="exn-levels"></div>
+        </fieldset>
+        <fieldset class="exn-set" id="exn-muscle-set" hidden>
+          <legend>Muscles it hits <span class="exn-optional">pick all that apply</span></legend>
+          <div id="exn-muscles"></div>
+        </fieldset>
+      </div>
+      <button class="primary exl-create" id="exn-save">Add exercise</button>
+    </form>
+  </dialog>
+  <dialog id="exguide" aria-label="How to do it">
+    <div id="exg-body"></div>
+    <div id="exg-foot"></div>
+  </dialog>
+  <dialog id="confirm">
+    <h3 id="confirm-title"></h3>
+    <p id="confirm-msg" class="muted"></p>
+    <div class="dlg-actions">
+      <button type="button" id="confirm-no">Cancel</button>
+      <button type="button" id="confirm-yes" class="primary"></button>
+    </div>
+  </dialog>
+  <dialog id="delete-account">
+    <form id="delete-account-form" novalidate>
+      <h3>Delete your account?</h3>
+      <p class="muted">This permanently deletes your account and everything in it: workouts, meals, recipes, body logs and goals. It can't be undone. You can download your data first from Profile.</p>
+      <label>Enter your password to confirm
+        <input name="password" type="password" autocomplete="current-password" required></label>
+      <p class="error" role="alert"></p>
+      <div class="dlg-actions">
+        <button type="button" id="delete-account-cancel">Cancel</button>
+        <button type="submit" class="primary danger-btn">Delete my account</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="viewas-banner" role="status" hidden><span></span><button type="button" id="viewas-exit">Exit</button></div>
+  <div id="squad-chip" popover="manual" role="status" aria-live="polite">
+    <img width="96" height="96" alt="">
+    <div class="squad-chip-text"><strong></strong><b class="squad-chip-headline" hidden></b><p></p><div class="squad-chip-actions" hidden></div></div>
+  </div>
+  <div id="torch-peek" popover="manual" role="status" aria-live="polite">
+    <div class="tp-bubble"><strong>Torch</strong><p></p><div class="tp-actions"></div></div>
+    <img width="96" height="96" alt="">
+  </div>
+  <div id="toast" popover="manual" role="status" aria-live="polite"></div>
+  <script src="/icons.js"></script>
+  <script src="/motion.js"></script>
+  <script src="/charts.js"></script>
+  <script src="/measure.js"></script>
+  <script src="/stats.js"></script>
+  <script src="/recipes.js"></script>
+  <script src="/body.js"></script>
+  <script src="/plan-math.js"></script>
+  <script src="/planner.js"></script>
+  <script src="/squad.js"></script>
+  <script src="/coach.js"></script>
+  <script src="/share.js"></script>
+  <script src="/game.js"></script>
+  <script src="/session.js"></script>
+  <script src="/history.js"></script>
+  <script src="/social.js"></script>
+  <script src="/trophyroom.js"></script>
+  <script src="/install.js"></script>
+  <script src="/onboarding.js"></script>
   <script src="/app.js"></script>
+  <script src="/feedback.js"></script>
+  <script src="/memory.js"></script>
+  <script src="/scramble-words.js"></script>
+  <script src="/academy.js"></script>
 </body>
 </html>
