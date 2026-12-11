@@ -572,7 +572,8 @@ function showHost(who) {
   btn.classList.add("swap");
   setTimeout(() => {
     if (!btn.isConnected) return;
-    btn.querySelector(".duo-host-art").innerHTML = idleSprite(who, { small: true, cls: "duo-hero-art" });
+    const art = btn.querySelector(".duo-host-art");
+    if (art && !btn.classList.contains("jr-front")) art.innerHTML = idleSprite(who, { small: true, cls: "duo-hero-art" });
     btn.querySelector(".duo-host-say").innerHTML = `<b>${IDLE_NAMES[who]}</b>${esc(hostLine(who))}`;
     btn.dataset.who = who;
   }, 180);
@@ -596,6 +597,27 @@ function stopHostCycle() {
   hostTimer = null;
 }
 
+// The top menu: logo, streak, squad, trophy room and profile. Home and the Brain Academy both open with it.
+function topBarHtml() {
+  return `<header class="duo-top">
+      <span class="brand-bar"><img class="on-light" src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep"><img class="on-dark" src="/brand/logo-on-dark.webp" width="960" height="287" alt="TorchRep"></span>
+      <span class="duo-top-right">
+        <button class="duo-streak" id="duo-streak" data-go="#/quests" data-drop aria-label="Day streak"><span aria-hidden="true">${ico("fire")}</span><b>\u2013</b></button>
+        <button class="duo-squad" data-go="#/squad" data-drop aria-label="Your squad${squadNewsCount ? `, ${squadNewsCount} new` : ""}">${SQUAD_ICON}</button>
+        <button type="button" class="duo-squad" data-trophy-room aria-label="Trophy room">${TROPHY_ICON}</button>
+        <button class="duo-avatar" data-go="#/profile" aria-label="Profile">${avatarHtml({ id: user.id, firstName: user.firstName, lastName: user.lastName, avatarAt: user.avatarAt })}</button>
+      </span>
+    </header>`;
+}
+// The streak number comes in after the page is up.
+function fillTopStreak() {
+  loadProgress().then((p) => {
+    if (!$("#duo-streak")) return; // left the page meanwhile
+    $("#duo-streak b").textContent = p.streak;
+    $("#duo-streak").classList.toggle("lit", p.streak > 0);
+  });
+}
+
 // Home (styles under "Duo look" in style.css).
 function renderHome() {
   const recent = exercises.filter((x) => x.lastDay).sort((a, b) => b.lastDay.localeCompare(a.lastDay));
@@ -608,25 +630,17 @@ function renderHome() {
   const tile = (act, who, label) =>
     `<button class="duo-tile ${who}" data-act="${act}">${idleSprite(who, { small: true, cls: "duo-tile-art" })}<span>${label}</span></button>`;
   // A random squad member greets each time Home loads, then the rest take turns.
-  journeyBack = JOURNEY_BACK; // each visit starts with the recent days
+  journeyBack = JOURNEY_BACK; // each visit starts with the last week
   const host = leaderOf(localKey(new Date())); // this week's flame cheers all week
   HOST_ORDER = [host];
   app.innerHTML = `
     <div class="home-shell">
-    <header class="duo-top">
-      <span class="brand-bar"><img class="on-light" src="/brand/logo-on-light.webp" width="960" height="287" alt="TorchRep"><img class="on-dark" src="/brand/logo-on-dark.webp" width="960" height="287" alt="TorchRep"></span>
-      <span class="duo-top-right">
-        <button class="duo-streak" id="duo-streak" data-go="#/quests" data-drop aria-label="Day streak"><span aria-hidden="true">${ico("fire")}</span><b>\u2013</b></button>
-        <button class="duo-squad" data-go="#/squad" data-drop aria-label="Your squad${squadNewsCount ? `, ${squadNewsCount} new` : ""}">${SQUAD_ICON}</button>
-        <button type="button" class="duo-squad" data-trophy-room aria-label="Trophy room">${TROPHY_ICON}</button>
-        <button class="duo-avatar" data-go="#/profile" aria-label="Profile">${avatarHtml({ id: user.id, firstName: user.firstName, lastName: user.lastName, avatarAt: user.avatarAt })}</button>
-      </span>
-    </header>
+    ${topBarHtml()}
     ${installHomeHtml()}
     ${homeJourneyHtml()}
     </div>`;
   startHostCycle(host);
-  centerJourney();
+  centerWeek();
   loadJourneyDays(); // which days have a workout, for the path
   loadProgress().then((p) => {
     if (current?.view || !$("#duo-streak")) return; // left Home meanwhile
@@ -1953,6 +1967,7 @@ function route() {
   keepExercise = from?.view === "exercise" && view === "exercise" && from.id === id;
   current.dropped = dropNext;
   dropNext = false;
+  current.intro = (view === "meals" ? !recipes && !current.stats : view === "studio") && from?.view !== view; // the lab's entrance plays only on the way in
   const to = current;
   setActiveTab(view);
   $("#tabbar").hidden = view === "plan" || (view === "coach" && !["plan", "diy"].includes(rawId)); // the planner and the chat have the whole screen
@@ -2608,16 +2623,7 @@ const actions = {
     }
   },
   "more-days"() {
-    const map = $("#jr-map");
-    const anchor = map?.querySelector("[data-day]")?.dataset.day; // the oldest day showing now
-    journeyFresh = journeyBack;
-    journeyBack = Math.min(JOURNEY_MAX, journeyBack + JOURNEY_MORE);
-    refreshHomeGame();
-    // Ease down the trail to meet the days that are arriving.
-    const next = $("#jr-map");
-    const a = anchor && next?.querySelector(`[data-day="${anchor}"]`)?.closest(".jr-node");
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (a) setTimeout(() => next.scrollTo({ top: a.offsetTop - next.clientHeight * 0.3, behavior: calm ? "auto" : "smooth" }), 180);
+    loadEarlierDays();
   },
   "pick-coin"(d, el) {
     const node = el.closest(".jr-node");
@@ -2626,9 +2632,7 @@ const actions = {
     if (was) return;
     node.classList.add("pressed");
     el.setAttribute("aria-pressed", "true");
-    // Bring the coin to where its menu (above it) has room.
-    const map = $("#jr-map");
-    if (map) map.scrollTo({ top: node.offsetTop - map.clientHeight * 0.66, behavior: "smooth" });
+    openDayMenu(el);
   },
   "news-open"() {
     openNews();
@@ -2638,7 +2642,7 @@ const actions = {
     openRestHow();
   },
   "rest-apply"(d, el) {
-    const coin = el.closest(".jr-node")?.querySelector(".jr-coin");
+    const coin = document.querySelector(`.jr-coin[data-day="${d.day}"]`);
     releaseCoins();
     openIgnite(d.day, coin);
   },
@@ -3510,7 +3514,7 @@ $("#sudoku").addEventListener("close", () => {
   sudokuOpenedAt = 0;
   clearInterval(sudokuTick);
   memClose();
-  if (current?.view === "brain") renderBrain(); // fresh numbers after a game
+  if (current?.view === "brain") renderBrain(false); // fresh numbers after a game
   $("#sudoku").classList.remove("rest-up-flash");
   // Back from a brain break mid-workout: the rest screen, with the clock where it is.
   const lift = sudokuLift; // "Back to it": straight to the set, no rest screen in between
@@ -3630,8 +3634,16 @@ function macroShares({ protein, carbs, fat }) {
 }
 
 // The header and totals stay on screen while only the list below them changes.
+// The nutrition lab: a green glow blooms, the lab (night or day to match the theme) comes up through it, motes of light drift
+// up, and the page's pieces settle in one after another. Only when arriving from another tab, never on day changes.
+const LAB_MOTES = Array.from({ length: 22 }, (_, i) =>
+  `<i style="--x:${((i * 53) % 80) - 40}vw;--y:${-(14 + ((i * 37) % 50))}vh;--s:${2 + (i * 5) % 4}px;--d:${1.3 + ((i * 7) % 10) / 9}s;--w:${((i * 11) % 9) / 22}s;--l:${60 + ((i * 29) % 18)}%"></i>`).join("");
+new Image().src = `/meals/lab-${document.documentElement.dataset.theme === "light" ? "light" : "dark"}.webp`;
+
 function ensureMealShell() {
   if ($("#meal-sections")) return;
+  const intro = !!current?.intro;
+  if (current) current.intro = false;
   mealTotalsShown = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
   const macro = (k, label) => `<div class="mh-macro" data-k="${k}">
       <div class="mh-macro-head"><span class="mh-macro-name"><i class="key"></i>${label}</span><span class="mh-macro-val"><b id="total-${k}">0g</b><small id="goal-${k}"></small></span></div>
@@ -3639,6 +3651,9 @@ function ensureMealShell() {
     </div>`;
   const arrow = (d, path, label) => `<button class="icon-btn" data-act="meal-day" data-d="${d}" aria-label="${label}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg></button>`;
   app.innerHTML = `
+    <div class="nl-room" aria-hidden="true"></div>
+    ${intro ? `<div class="nl-flash" aria-hidden="true"></div><div class="nl-motes" aria-hidden="true">${LAB_MOTES}</div>` : ""}
+    <div class="nl-page${intro ? " nl-intro" : ""}">
     ${mealTabs("log")}
     <div class="meal-day">
       ${arrow(-1, "m15 6-6 6 6 6", "Previous day")}
@@ -3653,7 +3668,9 @@ function ensureMealShell() {
       <div class="mh-status" id="meal-goals"></div>
     </section>
     <section class="water-row" id="water-row"></section>
-    <div id="meal-sections"></div>`;
+    <div id="meal-sections"></div>
+    </div>`;
+  if (intro) setTimeout(() => app.querySelectorAll(".nl-flash, .nl-motes").forEach((el) => el.remove()), 2800);
 }
 
 const showMealDay = () => ($("#meal-day-label").textContent = mealDayLabel(mealDay, localKey(new Date())));

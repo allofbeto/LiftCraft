@@ -639,11 +639,11 @@ dialog[open]::backdrop { opacity:1; }
 .exl-badges-head { display:flex; align-items:baseline; gap:8px; font-size:12px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:var(--muted); }
 .exl-badges-head em { font-style:normal; text-transform:none; letter-spacing:0; font-size:13px; color:var(--torch); font-weight:700; }
 .exl-badges-head em::before { content:"\2728 "; }
-.exl-badges { display:flex; gap:8px; overflow-x:auto; padding:2px 2px 6px; margin:0 -2px; scrollbar-width:none; scroll-snap-type:x proximity; }
+.exl-badges { display:flex; gap:8px; overflow-x:auto; padding:2px 2px 6px; margin:0 -2px; scrollbar-width:none; }
 .exl-badges::-webkit-scrollbar { display:none; }
 .exl-badge { --fc:var(--torch); flex:none; display:inline-flex; align-items:center; gap:7px; min-height:38px; padding:6px 12px; border-radius:999px;
   border:2px solid var(--line); background:var(--card); box-shadow:0 3px 0 var(--line); color:var(--text); font-size:14px; font-weight:800;
-  scroll-snap-align:center; cursor:pointer; transition:transform 80ms ease, box-shadow 80ms ease, background 150ms, border-color 150ms; }
+  cursor:pointer; transition:transform 80ms ease, box-shadow 80ms ease, background 150ms, border-color 150ms; }
 .exl-badge:active { transform:translateY(3px); box-shadow:0 0 0 var(--line); }
 .exl-badge .dot { width:10px; height:10px; border-radius:50%; background:var(--fc); }
 .exl-badge small { min-width:20px; padding:1px 6px; border-radius:999px; background:var(--line); color:var(--muted); font-size:11px; text-align:center; }
@@ -2971,7 +2971,7 @@ body.sharing { overflow:hidden; }
 .tk-wheel { position:relative; }
 .tk-track { display:flex; align-items:center; gap:12px; height:84px; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; overscroll-behavior-x:contain; padding:0 calc(50% - 32px); }
 .tk-track::-webkit-scrollbar { display:none; }
-.tk-track button { flex:none; width:64px; height:64px; display:grid; place-items:center; padding:0; border:2px solid rgba(255,255,255,.75); border-radius:50%; background:rgba(255,255,255,.16); scroll-snap-align:center; scale:.84; transition:scale .15s; }
+.tk-track button { flex:none; width:64px; height:64px; display:grid; place-items:center; padding:0; border:2px solid rgba(255,255,255,.75); border-radius:50%; background:rgba(255,255,255,.16); scale:.84; transition:scale .15s; }
 .tk-track button img { width:48px; height:48px; object-fit:contain; pointer-events:none; }
 .tk-track button.active { scale:1; border-color:transparent; background:#fff; }
 .tk-ring { position:absolute; left:50%; top:50%; width:70px; height:70px; translate:-50% -50%; border:5px solid #fff; border-radius:50%; pointer-events:none; box-shadow:0 0 0 2px rgba(0,0,0,.35); }
@@ -4363,3 +4363,325 @@ html.tr-lock, html.tr-lock body { overflow:hidden; }
 .trophy-room.open .tr-case.swap .tr-slots:not(.filled) .tr-card { animation-delay:calc(260ms + var(--i) * 70ms); }
 .trophy-room.open .tr-case.swap .tr-slots:not(.filled) .tr-badge { animation-delay:calc(340ms + var(--i) * 70ms); }
 @media (prefers-reduced-motion: reduce) { .tr-case.out-left, .tr-case.out-right, .tr-case.in-left, .tr-case.in-right, .tr-case.nudge-l, .tr-case.nudge-r { animation-duration:1ms !important; } }
+
+
+/* ==========================================================================
+   Home's rooftop: the night sky, the skyline, and the pergola, stacked (roofSceneHtml in game.js).
+   Fixed behind the trail, so it stays put while the stones scroll. The three pictures are the same size,
+   so they line up: the pergola's see-through middle shows the city, and its railing wall hides the city's feet.
+   ========================================================================== */
+.jr-roof { position:fixed; inset:0; z-index:0; pointer-events:none; overflow:hidden; background:#241d63; }
+.roof-sky { position:absolute; inset:0; background:url(/journey/roof-sky.webp) center top / cover no-repeat; }
+.roof-col { position:absolute; left:50%; top:0; bottom:0; width:min(100%, 560px); translate:-50% 0; }
+.roof-city, .roof-pergola { position:absolute; inset:0; background-repeat:no-repeat; background-position:center bottom; background-size:cover; }
+.roof-city { background-image:url(/journey/roof-city.webp); }
+.roof-pergola { background-image:url(/journey/roof-pergola.webp); }
+.roof-fx { position:absolute; inset:0; }
+.jr-map, .jr-rail { z-index:1; }
+.jr-stage, :root[data-theme="light"] .jr-stage { background:none !important; }
+
+/* Fireworks: a rocket rises to a spot, then ring(s) of sparks fly out, fall a little, and fade. */
+.fw { position:absolute; width:0; height:0; }
+.fw-rocket { position:absolute; left:-1.5px; top:0; width:3px; height:18px; border-radius:2px;
+  background:linear-gradient(to top, transparent, var(--c)); box-shadow:0 0 6px var(--c); opacity:0;
+  animation:fw-rise .75s cubic-bezier(.3,.6,.4,1) forwards; }
+@keyframes fw-rise { 0% { opacity:0; transform:translateY(var(--rise)); } 15% { opacity:1; } 90% { opacity:1; } 100% { opacity:0; transform:translateY(0); } }
+.fw b { position:absolute; left:-2.5px; top:-2.5px; width:5px; height:5px; border-radius:50%; background:var(--c);
+  box-shadow:0 0 6px 1px var(--c), 0 0 14px var(--c); opacity:0;
+  animation:fw-spark 1.6s cubic-bezier(.12,.7,.3,1) forwards; }
+@keyframes fw-spark {
+  0%   { opacity:1; transform:rotate(var(--a)) translateX(0) scale(1.2); }
+  60%  { opacity:1; }
+  100% { opacity:0; transform:rotate(var(--a)) translateX(var(--r)) translateY(18px) scale(.3); }
+}
+.fw u { position:absolute; left:-40px; top:-40px; width:80px; height:80px; border-radius:50%; opacity:0;
+  background:radial-gradient(closest-side, #fff, color-mix(in srgb, var(--c) 60%, transparent) 40%, transparent);
+  animation:fw-flash .5s ease-out forwards; }
+@keyframes fw-flash { 0% { opacity:.95; transform:scale(.3); } 100% { opacity:0; transform:scale(2.2); } }
+@media (prefers-reduced-motion: reduce) { .roof-fx { display:none; } }
+
+/* Words and the trail sit on a night scene, so they stay light in both themes. */
+.jr-label, :root[data-theme="light"] .jr-label, :root[data-theme="light"] .jr-node.lit .jr-label, :root[data-theme="light"] .jr-node.now .jr-label { color:#fff3d6; text-shadow:0 1px 3px rgba(20,10,50,.9); }
+:root[data-theme="light"] .jr-wk { color:var(--w-a); text-shadow:0 1px 3px rgba(20,10,50,.9); }
+:root[data-theme="light"] .jr-trail { stroke:rgba(40,25,70,.55); }
+
+/* ==========================================================================
+   Home's tracker (homeWeekHtml in game.js): a row of coins along the bottom, five in view with today in the middle,
+   the past to scroll back through, and a button at the far left for a week more. This week's flame stands front and
+   center on the rooftop floor above it, and the other four look out at the fireworks.
+   ========================================================================== */
+.jr-stage { display:flex; flex-direction:column; padding:0 4px; }
+.jr-rail, .jr-flames, .jr-weekwrap { position:relative; z-index:2; }
+.jr-weekwrap { z-index:3; margin-bottom:92px; /* the tab bar floats under it */ }
+
+/* the shortcut tiles sit in a row under the banner */
+.jr-rail { display:flex; gap:8px; width:auto; max-width:none; margin-top:10px; top:auto; left:auto; }
+.jr-rail > * { flex:1 1 0; min-width:0; }
+.jr-tile { padding:8px 4px; }
+.jr-tile-ic { font-size:24px; }
+
+/* the crew, standing on the rooftop floor above the coins */
+.jr-flames { margin-top:auto; padding-bottom:6px; display:flex; justify-content:center; align-items:flex-end; }
+.fl-idle { flex:none; display:block; height:clamp(100px, 15dvh, 160px); margin-left:-16px; pointer-events:none; animation:fl-bob 3.4s ease-in-out calc(var(--i) * -.8s) infinite; }
+.fl-idle:first-child { margin-left:0; }
+.jr-flames .fl-img { display:block; height:100%; width:auto; max-width:none; user-select:none; -webkit-user-drag:none; }
+.jr-front { position:relative; z-index:2; flex:none; height:clamp(130px, 20dvh, 205px); margin:0 -4px 0 -12px; padding:0; border:0; background:none; transform:translateY(8px);
+  display:block; animation:fl-breathe 2.8s ease-in-out infinite; }
+.jr-front .duo-host-art { display:block; height:100%; }
+.jr-front .duo-host-say { position:absolute; z-index:3; bottom:calc(100% - 8px); left:50%; translate:-50% 0; width:max-content; max-width:168px; margin:0; text-align:left; font-size:12px; line-height:1.25; box-shadow:0 3px 0 var(--line); }
+.jr-front .duo-host-say::before { top:auto; bottom:-7px; rotate:225deg; }
+@keyframes fl-bob { 50% { transform:translateY(-3px); } }
+@keyframes fl-breathe { 50% { transform:translateY(5px) scale(1.015); } }
+@media (prefers-reduced-motion: reduce) { .fl-idle, .jr-front { animation:none; } }
+@media (max-width:360px) { .fl-idle { margin-left:-22px; } }
+
+/* the row: a glass strip; the scroller inside reaches up past it so today's sparks aren't clipped */
+.jr-weekwrap { border-radius:22px; background:rgba(24,14,56,.55); border:2px solid rgba(255,255,255,.14); -webkit-backdrop-filter:blur(5px); backdrop-filter:blur(5px); }
+.jr-week { position:relative; display:flex; align-items:flex-start; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:none; -webkit-overflow-scrolling:touch;
+  margin-top:-48px; padding:62px 0 40px;
+  mask-image:linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); -webkit-mask-image:linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent); }
+.jr-week::-webkit-scrollbar { display:none; }
+.jr-week .jr-node { position:relative; left:auto; top:auto; transform:none; flex:0 0 20%; width:20%; z-index:1; }
+.jr-week .jr-node.pressed { z-index:6; }
+.jr-week .jr-coin { width:50px; height:50px; }
+.jr-week .jr-coin .c-up, .jr-week .jr-coin .c-down { width:64px; height:64px; }
+.jr-week .jr-node.now .jr-coin { transform:scale(1.16); }
+.jr-week .jr-label { margin-top:8px; font-size:11px; }
+.jr-week .jr-node.now .jr-label { margin-top:12px; font-size:12px; }
+.jr-week .jr-node.ahead:not(.me) .jr-label { display:block; opacity:.6; }
+.jr-week .jr-pips { top:calc(100% - 4px); scale:.66; transform-origin:50% 0; }
+.jr-week .jr-node.t1 .jr-label, .jr-week .jr-node.t2 .jr-label, .jr-week .jr-node.t3 .jr-label { margin-top:20px; }
+.jr-week .jr-node.now.t1 .jr-label, .jr-week .jr-node.now.t2 .jr-label, .jr-week .jr-node.now.t3 .jr-label { margin-top:24px; }
+
+/* the line the coins are strung on: it burns in the week's color between lit days */
+.jr-week .jr-node::before { content:""; position:absolute; right:50%; top:22px; width:100%; height:6px; border-radius:3px; background:rgba(255,255,255,.16); z-index:-1; }
+.jr-week .jr-node.first::before { display:none; }
+.jr-week .jr-node.burn::before { background:linear-gradient(90deg, var(--w-c), var(--w-b), var(--w-a)); box-shadow:0 0 10px color-mix(in srgb, var(--w-b) 70%, transparent); }
+
+/* the firekeeper shield on a coin stays small */
+.jr-week .c-badge { right:2px; top:-2px; width:20px; height:20px; }
+.jr-week .c-badge .fk-img { width:13px; height:13px; }
+.jr-week .c-badge svg { width:11px; height:11px; }
+.jr-pop .pop-ignite .fk-img { width:22px; height:22px; }
+.jr-pop .pop-ignite .ico { width:22px; height:22px; }
+
+/* a week more, at the far left: it is one cell wide, like a day */
+.jr-earlier { flex:0 0 20%; width:20%; display:grid; justify-items:center; align-content:start; gap:2px; padding:6px 0 0; border:0; background:none; color:#fff3d6; font-size:11px; font-weight:900; text-shadow:0 1px 3px rgba(20,10,50,.9); }
+.jr-earlier span { display:grid; place-items:center; width:44px; height:44px; margin-bottom:4px; border-radius:50%; border:2px dashed rgba(255,255,255,.5); font-size:24px; line-height:1; padding-bottom:3px; transition:transform 80ms ease, background 120ms; }
+.jr-earlier:active span { transform:scale(.92); background:rgba(255,255,255,.14); }
+.jr-earlier.fresh { animation:jr-fade 500ms ease 300ms backwards; }
+
+/* a day's menu opens above the row, over its coin (left is set in px by openDayMenu) */
+.jr-weekwrap > .jr-pop { display:none; bottom:calc(100% + 10px); top:auto; transform-origin:50% 100%; }
+.jr-weekwrap > .jr-pop.open { display:grid; animation:jr-pop-in 160ms var(--ease-spring); }
+.jr-weekwrap > .jr-pop::after { left:calc(50% + var(--tip, 0px)); }
+.jr-week .jr-node.fresh { animation:jr-week-in 600ms var(--ease-spring) calc(var(--i) * 90ms + 200ms) backwards; }
+@keyframes jr-week-in { from { opacity:0; transform:translateY(14px) scale(.6); } }
+@media (prefers-reduced-motion: reduce) { .jr-week .jr-node.fresh, .jr-earlier.fresh { animation:none; } }
+
+/* the rooftop scene is a fixed layer behind Home: everything else in the shell (the top bar, the install card) stays above it */
+.home-shell > :not(#home-journey) { position:relative; z-index:5; }
+.jr-weekwrap { margin-top:auto; } /* with no crowd above it, the row still rests at the bottom */
+
+/* the banner and shortcut tiles are glass: the rooftop shows through them */
+.jr-banner { background:radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--fire-2) 65%, transparent), transparent 60%), linear-gradient(135deg, color-mix(in srgb, var(--fire-3) 62%, transparent), color-mix(in srgb, var(--fire-4) 68%, transparent));
+  box-shadow:0 4px 0 rgba(143,22,8,.55), 0 10px 30px color-mix(in srgb, var(--fire-3) calc(20% + var(--heat) * 25%), transparent);
+  -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); }
+.jr-banner:active { box-shadow:0 0 0 rgba(143,22,8,.55); }
+.jr-tile, :root[data-theme="light"] .jr-tile { background:rgba(24,14,56,.5); border-color:rgba(255,255,255,.16); box-shadow:0 4px 0 rgba(255,255,255,.08); color:#fff;
+  -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); }
+.jr-tile:active { box-shadow:none; }
+
+/* the shortcut tiles: small squares stacked down the left edge */
+.jr-rail { flex-direction:column; align-items:flex-start; gap:10px; }
+.jr-rail > * { flex:none; width:76px; height:76px; aspect-ratio:1; display:grid; place-content:center; justify-items:center; gap:4px; padding:6px 2px; border-radius:18px; }
+.jr-rail .jr-tile { font-size:11px; }
+
+/* The rooftop fills the whole screen, edge to edge, with no fade. */
+.jr-roof { background:#241d63; }
+.roof-art { position:absolute; inset:0; overflow:hidden; }
+
+/* Front and center: this week's flame, big, standing on the rooftop floor above the coin row */
+.jr-hero { position:relative; z-index:2; margin-top:auto; display:grid; justify-items:center; gap:6px; pointer-events:none; }
+.jr-hero-art { display:block; height:clamp(190px, 31dvh, 330px); animation:fl-breathe 2.8s ease-in-out infinite; transform-origin:50% 100%; }
+.jr-hero .fl-img { display:block; height:100%; width:auto; max-width:none; user-select:none; filter:drop-shadow(0 10px 8px rgba(10,5,30,.45)); }
+.jr-hero-tag { padding:5px 14px; border-radius:999px; background:rgba(24,14,56,.55); border:2px solid color-mix(in srgb, var(--w-b) 60%, transparent); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);
+  color:var(--w-a); font-size:12px; font-weight:900; letter-spacing:.08em; text-transform:uppercase; text-shadow:0 1px 3px rgba(20,10,50,.8); }
+.jr-hero + .jr-weekwrap { margin-top:10px; }
+@media (prefers-reduced-motion: reduce) { .jr-hero-art { animation:none; } }
+
+/* The flame is sized to the scene, not the screen: the scene is a 3:4 picture pinned to the bottom, so "scene height" is
+   whichever is larger, the screen's height or its (capped) width times 4/3. The flame stands on the floor just above the coin row,
+   close to half the scene tall, so it reads as a person on the roof next to the planters and the lanterns. */
+:root { --scene-h:max(100dvh, calc(min(100vw, 560px) * 1.3334)); }
+.jr-hero { position:absolute; left:50%; translate:-50% 0; margin:0; bottom:226px; z-index:1; } /* feet on the edge of the coin row (92px of tab bar room + the row's height) */
+.jr-hero-art { height:calc(var(--scene-h) * .47); }
+.jr-hero-tag { position:absolute; left:50%; bottom:calc(100% - 6px); translate:-50% 0; white-space:nowrap; }
+.jr-hero + .jr-weekwrap { margin-top:auto; }
+
+/* Ember in the brain academy: three pictures stacked. The open eyes are always underneath; half-closed and closed fade in and out over them,
+   open for most of a 7s loop, then half, closed, half, open. */
+.breath-sprite { position:relative; display:block; }
+.breath-sprite i { position:absolute; inset:0; background:var(--idle) 0 0 / 300% 100% no-repeat; }
+.breath-sprite i:nth-child(2) { background-position:50% 0; opacity:0; animation:ember-half 7s ease-in-out infinite; }
+.breath-sprite i:nth-child(3) { background-position:100% 0; opacity:0; animation:ember-closed 7s ease-in-out infinite; }
+/* a 7-second loop: eyes open for about 5.8s, then half, closed, half (.4s each, the same blink as before), then open again */
+@keyframes ember-half   { 0%, 80% { opacity:0; } 85%, 98.6% { opacity:1; } 100% { opacity:0; } }
+@keyframes ember-closed { 0%, 87.1% { opacity:0; } 90%, 92.9% { opacity:1; } 95.7%, 100% { opacity:0; } }
+.ba-hero .ba-art.breath-sprite { width:68px; }
+@media (prefers-reduced-motion: reduce) { .breath-sprite i { animation:none !important; } }
+
+/* ==========================================================================
+   Brain Academy: the classroom (night in dark mode, day in light mode) behind the page, and the way in:
+   a blue flash and motes of light, the room coming up through it, then the games arriving one by one (renderBrain in academy.js).
+   ========================================================================== */
+.ba-room { position:fixed; inset:0; z-index:0; pointer-events:none; background:#171a3d url(/brain/academy-dark.webp) center top / cover no-repeat; }
+:root[data-theme="light"] .ba-room { background-color:#dfe8ff; background-image:url(/brain/academy-light.webp); }
+.ba-page { position:relative; z-index:1; }
+.ba-page .page-head h1 { text-shadow:0 2px 10px rgba(10,10,40,.55); color:#fff; }
+:root[data-theme="light"] .ba-page .page-head h1 { text-shadow:0 2px 10px rgba(255,255,255,.85); color:#16204a; }
+.ba-page .ba-hero p, .ba-page .ba-tile { background:color-mix(in srgb, var(--card) 74%, transparent); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
+
+/* the entrance: a soft blue glow blooms from the middle and melts away; the room fades up through it (no hard white, no pop) */
+.ba-flash { position:fixed; inset:0; z-index:70; pointer-events:none; opacity:0;
+  background:radial-gradient(circle at 50% 55%, rgba(120,190,255,.9) 0, rgba(60,120,255,.65) 30%, rgba(30,70,210,.35) 58%, rgba(20,40,160,0) 85%), rgba(24,60,190,.4);
+  animation:ba-flash 1.15s cubic-bezier(.4,0,.2,1) forwards; }
+@keyframes ba-flash { 0% { opacity:0; } 35% { opacity:1; } 100% { opacity:0; } }
+
+/* motes of light rise gently out of the glow */
+.ba-motes { position:fixed; inset:0; z-index:71; pointer-events:none; overflow:hidden; }
+.ba-motes i { position:absolute; left:50%; top:55%; width:var(--s); height:var(--s); border-radius:50%; opacity:0;
+  background:hsl(205 100% var(--l)); box-shadow:0 0 6px 1px hsl(205 100% 72% / .6), 0 0 14px 3px hsl(215 100% 62% / .35);
+  animation:ba-mote var(--d) cubic-bezier(.2,.6,.3,1) var(--w) forwards; }
+@keyframes ba-mote { 0% { opacity:0; transform:translate(0,0) scale(.5); } 25% { opacity:.9; } 100% { opacity:0; transform:translate(var(--x), var(--y)) scale(1); } }
+
+/* the room comes up through the glow, then the page's pieces settle in one after another */
+.ba-room:has(+ .ba-flash) { animation:ba-room-in 1.2s cubic-bezier(.4,0,.2,1) .15s backwards; }
+@keyframes ba-room-in { from { opacity:0; filter:blur(8px) brightness(1.2); transform:scale(1.04); } }
+.ba-intro .page-head { animation:ba-reveal .6s cubic-bezier(.2,.7,.2,1) .6s backwards; }
+.ba-intro .ba-hero { animation:ba-reveal .6s cubic-bezier(.2,.7,.2,1) .8s backwards; }
+.ba-intro .ba-tile { animation:ba-reveal .6s cubic-bezier(.2,.7,.2,1) calc(1s + var(--i) * .16s) backwards; }
+@keyframes ba-reveal { from { opacity:0; transform:translateY(12px); } }
+@media (prefers-reduced-motion: reduce) {
+  .ba-flash, .ba-motes { display:none; }
+  .ba-room:has(+ .ba-flash) { animation:ba-fade .6s ease backwards; }
+  .ba-intro .page-head, .ba-intro .ba-hero, .ba-intro .ba-tile { animation:ba-fade .6s ease calc(.2s + var(--i, 0) * .15s) backwards; }
+  @keyframes ba-fade { from { opacity:0; } }
+}
+
+/* Ember sits low on the page now, big, cropped to his bust and up, with his words beside him */
+.ba-page { display:flex; flex-direction:column; min-height:calc(100dvh - 120px); }
+.ba-page .ba-hero { margin:auto 0 0; padding-top:16px; align-items:flex-end; gap:6px; }
+.ba-bust { position:relative; flex:none; width:172px; height:190px; overflow:hidden;
+}
+.ba-hero .ba-art.breath-sprite { width:172px; }
+.ba-page .ba-hero p { margin-bottom:34px; position:relative; }
+.ba-page .ba-hero p::before { content:""; position:absolute; left:-7px; bottom:18px; width:12px; height:12px; rotate:45deg; background:inherit; border-left:2px solid var(--line); border-bottom:2px solid var(--line); }
+.ba-intro .page-head { animation-delay:.5s; }
+.ba-intro .ba-tile { animation-delay:calc(.8s + var(--i) * .16s); }
+.ba-intro .ba-hero { animation-delay:1.8s; }
+
+/* Ember, whole: standing at the bottom of the room with his legs running down behind the tab bar and off the bottom of the screen
+   (the page clips him there). Nothing is cropped or faded, and he is fully opaque. */
+.ba-page .ba-hero { position:fixed; left:50%; translate:-50% 0; bottom:-5dvh; z-index:1; width:min(100%, 560px); margin:0; padding:0 14px; box-sizing:border-box;
+  display:flex; align-items:flex-end; gap:6px; pointer-events:none; overflow:visible; }
+.ba-bust { width:clamp(120px, 22dvh, 205px); height:auto; overflow:visible; -webkit-mask:none; mask:none; flex:none; }
+.ba-hero .ba-art.breath-sprite { width:100%; }
+.ba-page .ba-hero p { margin-bottom:calc(5dvh + 104px); max-width:62%; }
+.ba-page { overflow-x:clip; }
+
+/* Ember pops up out of his chat bubble: the bubble runs along the bottom above the tab bar, and he is tucked behind it with only his head
+   and shoulders showing over its top edge. The boxes sit lower, and the top menu is back. */
+.ba-page { --peek:clamp(96px, 14dvh, 150px); }
+.ba-page .duo-top { position:relative; z-index:2; margin-bottom:0; }
+.ba-page .ba-pair { margin-top:clamp(20px, 8dvh, 90px); }
+.ba-page .ba-hero { position:fixed; left:50%; translate:-50% 0; bottom:calc(max(10px, env(safe-area-inset-bottom)) + 66px + 14px); z-index:1;
+  display:block; width:min(100%, 560px); margin:0; padding:0 14px; box-sizing:border-box; pointer-events:none; }
+.ba-page .ba-hero p { position:relative; z-index:2; max-width:none; margin:0; padding:20px 18px 14px; border-radius:20px; text-align:left;
+  background:color-mix(in srgb, var(--card) 96%, transparent); -webkit-backdrop-filter:none; backdrop-filter:none; box-shadow:0 4px 0 var(--line); }
+.ba-page .ba-hero p::before { display:none; }
+.ba-bust { position:absolute; left:34px; bottom:calc(100% - 22px); z-index:1; width:calc(var(--peek) * .95); height:calc(var(--peek) + 22px); overflow:hidden; -webkit-mask:none; mask:none; }
+.ba-hero .ba-art.breath-sprite { position:absolute; left:0; top:0; width:100%; }
+.ba-page .ba-hero p { padding-left:72px; } /* the feedback bubble sits at the left of the bar on pages with the top menu: his words start after it */
+
+/* The top menu stays put: when a main page scrolls, the logo, streak, squad, trophy and profile stay pinned to the top
+   (over a soft scrim, so what scrolls under them doesn't clash). */
+.ba-page .duo-top { position:sticky; top:0; z-index:30; margin:-16px 0 0; padding:16px 0 12px;
+  background:linear-gradient(to bottom, rgba(14,16,48,.9) 60%, rgba(14,16,48,0)); }
+:root[data-theme="light"] .ba-page .duo-top { background:linear-gradient(to bottom, rgba(238,243,255,.92) 60%, rgba(238,243,255,0)); }
+
+/* the motes of light rise behind Ember again, out of the top of his chat bubble */
+.ba-page .ba-embers { position:absolute; inset:auto auto auto 18px; left:18px; bottom:calc(100% - 26px); width:calc(var(--peek) * 1.25); height:calc(var(--peek) * 1.9); z-index:0; overflow:visible; pointer-events:none; }
+.ba-page .ba-embers i { width:9px; height:9px; background:radial-gradient(circle, #fff 0, #9fe0ff 45%, rgba(90,190,255,0) 72%); box-shadow:0 0 12px 3px rgba(110,200,255,.7); animation-name:ba-mote-up; animation-duration:3.4s; }
+.ba-page .ba-embers i:nth-child(2n) { width:6px; height:6px; }
+.ba-page .ba-embers i:nth-child(3n) { animation-duration:4.2s; }
+@keyframes ba-mote-up { 0% { opacity:0; transform:translate(0, 0) scale(.6); } 20% { opacity:1; } 100% { opacity:0; transform:translate(14px, -170px) scale(.25); } }
+/* spread the motes wider than Ember, so they show on both sides of him and above his head */
+.ba-page .ba-embers { left:0; width:calc(var(--peek) * 2.5); }
+.ba-page .ba-embers i:nth-child(1) { left:4%; } .ba-page .ba-embers i:nth-child(2) { left:19%; } .ba-page .ba-embers i:nth-child(3) { left:33%; }
+.ba-page .ba-embers i:nth-child(4) { left:47%; } .ba-page .ba-embers i:nth-child(5) { left:61%; } .ba-page .ba-embers i:nth-child(6) { left:73%; }
+.ba-page .ba-embers i:nth-child(7) { left:85%; } .ba-page .ba-embers i:nth-child(8) { left:26%; } .ba-page .ba-embers i:nth-child(9) { left:55%; } .ba-page .ba-embers i:nth-child(10) { left:93%; }
+@keyframes ba-mote-up { 0% { opacity:0; transform:translate(0, 0) scale(.6); } 20% { opacity:1; } 100% { opacity:0; transform:translate(14px, -200px) scale(.25); } }
+
+/* tap Ember: dialogue shuffles, motes burst */
+.ba-bust { cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.ba-bust.poke { animation:ember-poke .45s cubic-bezier(.3,1.6,.5,1); }
+@keyframes ember-poke { 0% { transform:scale(1); } 30% { transform:scale(.92,1.08) translateY(-4px); } 100% { transform:scale(1); } }
+.ba-say { display:block; font-weight:inherit; }
+.ba-say.swap { animation:ember-say .35s ease-out; }
+@keyframes ember-say { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:none; } }
+.ba-page .ba-embers i.x { left:0; top:0; bottom:auto; width:7px; height:7px; opacity:0; animation:none; background:radial-gradient(circle,#fff 0,#9fe0ff 45%,rgba(90,190,255,0) 72%); box-shadow:0 0 12px 3px rgba(110,200,255,.7); }
+@media (prefers-reduced-motion: reduce) { .ba-bust.poke, .ba-say.swap { animation:none; } }
+.ba-page .ba-hero .ba-bust, .ba-page .ba-hero .ba-bust * { pointer-events:auto; }
+.ba-page .ba-hero .ba-bust { touch-action:manipulation; }
+
+/* Nutrition lab: the room behind the meal log, with the same soft entrance as the Brain Academy, in green */
+.nl-room { position:fixed; inset:0; z-index:0; pointer-events:none; background:#10241c url(/meals/lab-dark.webp) center top / cover no-repeat; }
+:root[data-theme="light"] .nl-room { background-color:#e4f1e6; background-image:url(/meals/lab-light.webp); }
+.nl-page { position:relative; z-index:1; }
+.nl-page .meal-day, .nl-page .meal-hero, .nl-page .water-row, .nl-page .meal-card { background:color-mix(in srgb, var(--card) 78%, transparent); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
+.nl-flash { position:fixed; inset:0; z-index:70; pointer-events:none; opacity:0;
+  background:radial-gradient(circle at 50% 55%, rgba(150,235,170,.85) 0, rgba(70,190,110,.6) 30%, rgba(30,130,80,.32) 58%, rgba(20,100,60,0) 85%), rgba(30,140,80,.35);
+  animation:ba-flash 1.15s cubic-bezier(.4,0,.2,1) forwards; }
+.nl-motes { position:fixed; inset:0; z-index:71; pointer-events:none; overflow:hidden; }
+.nl-motes i { position:absolute; left:50%; top:55%; width:var(--s); height:var(--s); border-radius:50%; opacity:0;
+  background:hsl(135 90% var(--l)); box-shadow:0 0 6px 1px hsl(135 90% 70% / .6), 0 0 14px 3px hsl(145 80% 55% / .35);
+  animation:ba-mote var(--d) cubic-bezier(.2,.6,.3,1) var(--w) forwards; }
+.nl-room:has(+ .nl-flash) { animation:ba-room-in 1.2s cubic-bezier(.4,0,.2,1) .15s backwards; }
+.nl-intro .pg-tabs, .nl-intro .meal-day { animation:ba-reveal .6s cubic-bezier(.2,.7,.2,1) .5s backwards; }
+.nl-intro .meal-hero { animation:ba-reveal .6s cubic-bezier(.2,.7,.2,1) .8s backwards; }
+.nl-intro .water-row { animation:ba-reveal .6s cubic-bezier(.2,.7,.2,1) 1s backwards; }
+.nl-intro #meal-sections { animation:ba-reveal .7s cubic-bezier(.2,.7,.2,1) 1.2s backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .nl-flash, .nl-motes { display:none; }
+  .nl-room:has(+ .nl-flash) { animation:ba-fade .6s ease backwards; }
+  .nl-intro .meal-day, .nl-intro .meal-hero, .nl-intro .water-row, .nl-intro #meal-sections { animation:ba-fade .6s ease backwards; }
+}
+.nl-page .empty-hero { margin:14px 0; padding:14px 16px; border-radius:20px; background:color-mix(in srgb, var(--card) 78%, transparent); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
+.nl-page .pg-tabs { background:color-mix(in srgb, var(--card) 78%, transparent); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
+:root[data-theme="light"] .nl-page > .page-head h1 { text-shadow:0 2px 10px rgba(255,255,255,.85); }
+
+/* Blaze's Studio: the gym behind it, with the same soft entrance in purple */
+.st-room { position:fixed; inset:0; z-index:0; pointer-events:none; background:#1f1747 url(/studio/gym-dark.webp) center top / cover no-repeat; }
+:root[data-theme="light"] .st-room { background-color:#e9e2fb; background-image:url(/studio/gym-light.webp); }
+.st-page { position:relative; z-index:1; }
+.st-page .page-head h1 { text-shadow:0 2px 10px rgba(20,10,50,.55); color:#fff; }
+:root[data-theme="light"] .st-page .page-head h1 { text-shadow:0 2px 10px rgba(255,255,255,.85); color:#2a1f5c; }
+.st-page .ba-hero p, .st-page .ba-game, .st-page .coach-home, .st-page .session-home { background:color-mix(in srgb, var(--card) 78%, transparent); -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px); }
+.st-flash { position:fixed; inset:0; z-index:70; pointer-events:none; opacity:0;
+  background:radial-gradient(circle at 50% 55%, rgba(205,160,255,.85) 0, rgba(150,95,240,.6) 30%, rgba(95,55,190,.32) 58%, rgba(70,35,150,0) 85%), rgba(100,60,200,.35);
+  animation:ba-flash 1.15s cubic-bezier(.4,0,.2,1) forwards; }
+.st-motes { position:fixed; inset:0; z-index:71; pointer-events:none; overflow:hidden; }
+.st-motes i { position:absolute; left:50%; top:55%; width:var(--s); height:var(--s); border-radius:50%; opacity:0;
+  background:hsl(275 90% var(--l)); box-shadow:0 0 6px 1px hsl(275 90% 74% / .6), 0 0 14px 3px hsl(265 80% 62% / .35);
+  animation:ba-mote var(--d) cubic-bezier(.2,.6,.3,1) var(--w) forwards; }
+.st-room:has(+ .st-flash) { animation:ba-room-in 1.2s cubic-bezier(.4,0,.2,1) .15s backwards; }
+.st-intro .page-head { animation:ba-reveal .6s cubic-bezier(.2,.7,.2,1) .5s backwards; }
+.st-intro .ba-hero { animation:ba-reveal .6s cubic-bezier(.2,.7,.2,1) .8s backwards; }
+.st-intro #st-body > * { animation:ba-reveal .6s cubic-bezier(.2,.7,.2,1) 1.1s backwards; }
+.st-intro #st-body > :nth-child(2) { animation-delay:1.25s; } .st-intro #st-body > :nth-child(3) { animation-delay:1.4s; } .st-intro #st-body > :nth-child(n+4) { animation-delay:1.55s; }
+@media (prefers-reduced-motion: reduce) {
+  .st-flash, .st-motes { display:none; }
+  .st-room:has(+ .st-flash) { animation:ba-fade .6s ease backwards; }
+  .st-intro .page-head, .st-intro .ba-hero, .st-intro #st-body > * { animation:ba-fade .6s ease backwards; }
+}

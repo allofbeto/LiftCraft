@@ -418,18 +418,32 @@ async function renderCoach() {
 
 /* ---------- Blaze's Studio (the flame in the middle of the tab bar) ---------- */
 
+new Image().src = `/studio/gym-${document.documentElement.dataset.theme === "light" ? "light" : "dark"}.webp`;
+
 async function renderStudio() {
+  // The way in (from another tab): a purple glow blooms, the gym comes up through it, motes drift up, the pieces settle in.
+  const intro = !!current?.intro;
+  if (current) current.intro = false;
   const head = `<header class="page-head"><h1>Blaze's Studio</h1></header>
     <section class="ba-hero">${idleSprite("blaze", { cls: "ba-art" })}<p><b>Blaze</b>This is where we build. What are we training?</p></section>`;
+  const shell = (body) => `<div class="st-room" aria-hidden="true"></div>
+    ${intro ? `<div class="st-flash" aria-hidden="true"></div><div class="st-motes" aria-hidden="true">${LAB_MOTES}</div>` : ""}
+    <div class="st-page${intro ? " st-intro" : ""}">${head}<div id="st-body">${body}</div></div>`;
+  if (intro) setTimeout(() => app.querySelectorAll(".st-flash, .st-motes").forEach((el) => el.remove()), 2800);
+  const fill = (body) => {
+    const box = $("#st-body");
+    if (box && $(".st-page")) box.innerHTML = body;
+    else app.innerHTML = shell(body);
+  };
   if (coachPlan === undefined) {
-    app.innerHTML = `${head}<span class="skel skel-panel"></span>`;
+    app.innerHTML = shell(`<span class="skel skel-panel"></span>`);
     await loadCoach();
     if (current?.view !== "studio") return;
   }
   const plan = activePlan();
   const card = (attrs, title, blurb) => `<button type="button" class="ba-game" ${attrs}>
     <span class="ba-head studio"><span><b>${title}</b><small>${blurb}</small></span><span class="item-chev">${CHEVRON}</span></span></button>`;
-  app.innerHTML = `${head}
+  fill(`
     ${session ? sessionHomeHtml() : plan ? coachHomeHtml() : ""}
     ${coachPlan
       ? card(`data-go="#/coach/plan"`, plan ? "My plan" : "See the plan I built", plan ? `${esc(plan.splitName)}, ${plan.days.length} days a week` : "Ready to start")
@@ -437,7 +451,7 @@ async function renderStudio() {
     ${card(`data-go="#/coach/new"`, coachPlan ? "Build a new plan" : "Build me a plan", "A few taps, I do the rest")}
     ${card(`data-go="#/coach/diy${plan ? "/edit" : ""}"`, plan ? "Edit it myself" : "I'll do it myself", "Your days, your exercises")}
     ${exercises.filter((x) => x.kind !== "cardio").length >= 2 ? card(`data-go="#/coach/review"`, "Rate my routine", "I review your last 4 weeks") : ""}
-    ${session ? "" : card(`data-social="challenge-ask"`, "Take on a challenge", "A one-off workout to push you")}`;
+    ${session ? "" : card(`data-social="challenge-ask"`, "Take on a challenge", "A one-off workout to push you")}`);
 }
 
 function drawCoach() {

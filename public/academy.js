@@ -101,6 +101,9 @@ function acResult(box, title, line, again, { win = false, best = false, stars = 
 /* ---------- Ember's dress, shared by both games in the arcade ---------- */
 
 const acEmbers = () => `<span class="scr-embers" aria-hidden="true">${"<i></i>".repeat(12)}</span>`;
+// Ember's own loop for the academy: three frames (eyes open, half closed, closed) laid over each other and crossfaded, so the blink is smooth.
+// Open x5, half, closed, half, open (public/squad/ember-breath.webp holds the three side by side).
+const emberBreath = (cls = "") => `<span class="breath-sprite ${cls}" role="img" aria-label="Ember" style="--idle:url(/squad/ember-breath.webp); aspect-ratio:151 / 360"><i></i><i></i><i></i></span>`;
 const acHost = (line) => `<div class="scr-host"><img src="/squad/ember-curious.webp" width="64" height="64" alt=""><p aria-live="polite"><b>Ember</b> <span>${line}</span></p></div>`;
 function acSay(box, mood, text) {
   const host = box.querySelector(".scr-host");
@@ -704,12 +707,18 @@ $("#arcade").addEventListener("close", () => {
   mergeKey = scrambleKey = scrambleLeave = null;
   $("#arcade-play").replaceChildren();
   $("#arcade").querySelectorAll(".ac-float, .ac-stamp, .ac-flash, .ac-confetti, .burst").forEach((el) => el.remove());
-  if (current?.view === "brain") renderBrain(); // fresh numbers after a game
+  if (current?.view === "brain") renderBrain(false); // fresh numbers after a game: no second entrance
 });
 
 /* ---------- the page ---------- */
 
-function renderBrain() {
+// The way in: a blue flash with motes of light, the classroom (night or day, to match the theme) coming up behind it, then the
+// page's pieces arriving one after another. A redraw after a game skips all of that.
+const BRAIN_MOTES = Array.from({ length: 22 }, (_, i) =>
+  `<i style="--x:${((i * 53) % 80) - 40}vw;--y:${-(14 + ((i * 37) % 50))}vh;--s:${2 + (i * 5) % 4}px;--d:${1.3 + ((i * 7) % 10) / 9}s;--w:${((i * 11) % 9) / 22}s;--l:${62 + ((i * 29) % 16)}%"></i>`).join("");
+new Image().src = `/brain/academy-${document.documentElement.dataset.theme === "light" ? "light" : "dark"}.webp`;
+
+function renderBrain(intro = true) {
   const s = acStats;
   const games = [
     ["sudoku", "sudoku", "Sudoku", "var(--blaze)", sudokuStats.completed ? `${acNum(sudokuStats.completed)} solved` : "4×4 or 9×9"],
@@ -718,13 +727,66 @@ function renderBrain() {
     ["scramble", "pencil", "Word Scramble", "var(--sizzle)", s.scramble?.score ? `Level ${s.scramble.level} · ${acNum(s.scramble.score)} pts` : "Swipe to find words"],
   ];
   app.innerHTML = `
+    <div class="ba-room" aria-hidden="true"></div>
+    ${intro ? `<div class="ba-flash" aria-hidden="true"></div><div class="ba-motes" aria-hidden="true">${BRAIN_MOTES}</div>` : ""}
+    <div class="ba-page${intro ? " ba-intro" : ""}">
+    ${topBarHtml()}
     <header class="page-head"><h1>Brain Academy</h1></header>
-    <section class="ba-hero"><span class="ba-embers" aria-hidden="true">${"<i></i>".repeat(10)}</span>${idleSprite("ember", { cls: "ba-art" })}<p><b>Ember</b>Class is in session. Train your head too.</p></section>
     <div class="ba-pair">${games.map(([id, icon, name, color, line], i) => `
       <button type="button" class="ba-tile" data-act="brain-play" data-game="${id}" style="--room:${color};--i:${i}">
         <img src="/icons/${icon}.webp" width="52" height="52" alt=""><b>${name}</b><small>${esc(line)}</small>
-      </button>`).join("")}</div>`;
+      </button>`).join("")}</div>
+    <section class="ba-hero"><span class="ba-embers" aria-hidden="true">${"<i></i>".repeat(10)}</span><span class="ba-bust" data-act="ember-poke" role="button" aria-label="Tap Ember">${emberBreath("ba-art")}</span><p><b>Ember</b><span class="ba-say">Class is in session. Train your head too.</span></p></section>
+    </div>`;
+  fillTopStreak();
+  if (intro) setTimeout(() => app.querySelectorAll(".ba-flash, .ba-motes").forEach((el) => el.remove()), 2800);
 }
+
+const EMBER_LINES = [
+  "Class is in session. Train your head too.",
+  "A sharp mind lifts heavier than you think.",
+  "Eyes up. Memory is a muscle too.",
+  "One puzzle a day keeps the brain fog away.",
+  "Rest day for your body? Perfect time for your head.",
+  "Ooh, that tickles! Pick a challenge.",
+  "Focus first. The reps come easier after.",
+  "Streaks are built one little win at a time.",
+  "Psst. Sudoku is secretly my favorite.",
+];
+let emberLast = 0;
+app.addEventListener("click", (e) => {
+  const bust = e.target.closest('[data-act="ember-poke"]');
+  if (!bust) return;
+  const hero = bust.closest(".ba-hero");
+  const say = hero.querySelector(".ba-say");
+  let n;
+  do { n = Math.floor(Math.random() * EMBER_LINES.length); } while (n === emberLast);
+  emberLast = n;
+  say.classList.remove("swap"); void say.offsetWidth;
+  say.textContent = EMBER_LINES[n];
+  say.classList.add("swap");
+  bust.classList.remove("poke"); void bust.offsetWidth; bust.classList.add("poke");
+  const box = hero.querySelector(".ba-embers");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!reduce) {
+    const br = bust.getBoundingClientRect(), bx = box.getBoundingClientRect();
+    const cx = br.left + br.width / 2 - bx.left, cy = br.top + br.height * .4 - bx.top;
+    const sparks = [...box.children];
+    for (let k = 0; k < 10; k++) { const i = document.createElement("i"); i.className = "x"; box.appendChild(i); sparks.push(i); }
+    sparks.forEach((el, k) => {
+      const a = (k / sparks.length) * Math.PI * 2 + Math.random() * .5, d = 70 + Math.random() * 70;
+      const x0 = el.classList.contains("x") ? cx : el.offsetLeft, y0 = el.classList.contains("x") ? cy : el.offsetTop;
+      const dx = Math.cos(a) * d, dy = Math.sin(a) * d;
+      const anim = el.animate([
+        { opacity: 1, transform: `translate(${cx - x0}px, ${cy - y0}px) scale(.4)`, offset: 0 },
+        { opacity: 1, transform: `translate(${cx - x0 + dx}px, ${cy - y0 + dy}px) scale(1.5)`, offset: .45 },
+        { opacity: 0, transform: `translate(${cx - x0 + dx * 1.3}px, ${cy - y0 + dy * 1.3 + 24}px) scale(.2)` },
+      ], { duration: 750 + Math.random() * 250, easing: "cubic-bezier(.15,.7,.3,1)" });
+      if (el.classList.contains("x")) anim.onfinish = () => el.remove();
+    });
+  }
+  acBuzz(12);
+});
 
 app.addEventListener("click", (e) => {
   const b = e.target.closest('[data-act="brain-play"]');
