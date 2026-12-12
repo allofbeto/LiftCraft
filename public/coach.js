@@ -424,19 +424,24 @@ async function renderStudio() {
   // The way in (from another tab): a purple glow blooms, the gym comes up through it, motes drift up, the pieces settle in.
   const intro = !!current?.intro;
   if (current) current.intro = false;
-  const head = `<header class="page-head"><h1>Blaze's Studio</h1></header>
-    <section class="ba-hero">${idleSprite("blaze", { cls: "ba-art" })}<p><b>Blaze</b>This is where we build. What are we training?</p></section>`;
+  const head = `<header class="page-head"><h1>Blaze's Studio</h1></header>`;
   const shell = (body) => `<div class="st-room" aria-hidden="true"></div>
     ${intro ? `<div class="st-flash" aria-hidden="true"></div><div class="st-motes" aria-hidden="true">${LAB_MOTES}</div>` : ""}
-    <div class="st-page${intro ? " st-intro" : ""}">${head}<div id="st-body">${body}</div></div>`;
+    <div class="st-page${intro ? " st-intro" : ""}">${topBarHtml()}${head}<div id="st-body">${body}</div></div>
+    <div class="sz-chat" data-who="blaze" aria-live="polite">
+      <p class="sz-say">This is where we build. What are we training?</p>
+      <button type="button" class="sz-head" data-act="squad-chat" data-who="blaze" aria-label="Chat with Blaze"><span class="breath-sprite" style="--idle:url(/squad/blaze-breath.webp); aspect-ratio:300 / 305"><i></i><i></i><i></i></span></button>
+    </div>`;
   if (intro) setTimeout(() => app.querySelectorAll(".st-flash, .st-motes").forEach((el) => el.remove()), 2800);
+  setTimeout(() => $(".sz-chat")?.classList.add("calm"), 7000); // his bubble tucks away after a few seconds, the head stays
   const fill = (body) => {
     const box = $("#st-body");
     if (box && $(".st-page")) box.innerHTML = body;
-    else app.innerHTML = shell(body);
+    else { app.innerHTML = shell(body); fillTopStreak(); }
   };
   if (coachPlan === undefined) {
     app.innerHTML = shell(`<span class="skel skel-panel"></span>`);
+    fillTopStreak();
     await loadCoach();
     if (current?.view !== "studio") return;
   }

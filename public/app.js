@@ -176,14 +176,17 @@ function signedOut() {
 
 // Bottom tab bar: Home / Workouts / Meals / Progress / Profile. Tapping the open tab again goes to its top.
 // The flame in the middle opens the day's quests; Profile is the avatar at the top of Home.
-const TAB_HASH = { home: "#/", workouts: "#/workouts", studio: "#/studio", meals: "#/meals", brain: "#/brain", share: "#/share" };
+const TAB_HASH = { home: "#/", workouts: "#/workouts", cardio: "#/cardio", studio: "#/studio", meals: "#/meals", brain: "#/brain", share: "#/share" };
 $("#tabbar").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-tab]");
-  if (btn) location.hash = TAB_HASH[btn.dataset.tab];
+  if (!btn) return;
+  const sameHome = btn.dataset.tab === "home" && !current?.view && ["", "#", "#/"].includes(location.hash);
+  if (sameHome) { window.scrollTo(0, 0); renderHome(true); } // tapping Home while on Home plays the entrance again
+  else location.hash = TAB_HASH[btn.dataset.tab];
 });
 
 function setActiveTab(view) {
-  const map = { workouts: "workouts", folder: "workouts", exercise: "workouts", studio: "studio", coach: "studio", share: "share", meals: "meals", brain: "brain",
+  const map = { workouts: "workouts", folder: "workouts", exercise: "workouts", studio: "studio", coach: "studio", cardio: "cardio", share: "share", meals: "meals", brain: "brain",
     }; // progress, plan, squad and summaries are reached from Home // today's opens from Home
   const active = map[view] || "home";
   for (const b of document.querySelectorAll("#tabbar [data-tab]")) {
@@ -310,6 +313,10 @@ const topbar = (title, { back, returns = false, right = "" } = {}) => `
     <div class="title">${title}</div>
     ${right}
   </div>`;
+
+// ✕ for full-screen overlays (Daily quest, Squad): steps back to the page the user came from, or Home.
+const closeX = `<button class="icon-btn close-x" data-go="#/" data-return aria-label="Close">✕</button>`;
+const closeBar = () => topbar("", { right: closeX });
 
 const grip = `<span class="grip" aria-label="Drag to reorder" title="Drag to reorder">⠿</span>`;
 
@@ -455,6 +462,24 @@ function fsResultsHtml(query, scopeId) {
     ${xs.length ? `${sectionHead("Exercises", xs.length)}<div class="list">${xs.map((x) => exerciseRow(x, folderPath(x.folderId))).join("")}</div>` : ""}`;
 }
 
+// Top of Workouts: start today's scheduled workout as a guided session, resume the one going, or offer a challenge.
+function workoutsStartHtml() {
+  if (typeof session !== "undefined" && session) return `<section class="wo-start">${sessionHomeHtml()}</section>`;
+  const plan = activePlan?.();
+  let left = 0, name = "";
+  if (plan) {
+    const day = plan.days.find((d) => d.weekday === new Date().getDay());
+    if (day) {
+      const today = localKey(new Date());
+      left = day.exercises.filter((e) => exercises.find((x) => x.id === e.exerciseId)?.lastDay !== today).length;
+      name = day.name;
+    }
+  }
+  if (left) return `<section class="wo-start"><button type="button" class="duo-btn duo-btn-go sess-start" data-sess="start-plan"><span class="sess-play" aria-hidden="true">${ico("play")}</span><span>Start guided workout</span><small>${esc(name)} \u00b7 ${left} exercise${left === 1 ? "" : "s"} left today</small></button></section>`;
+  const why = plan ? (name ? "Today's plan is done. Want more?" : "Nothing scheduled today") : "Nothing scheduled yet";
+  return `<section class="wo-start"><button type="button" class="duo-btn duo-btn-go sess-start" data-social="challenge-ask"><span class="sess-play" aria-hidden="true">${ico("bolt")}</span><span>Take a challenge</span><small>${why} \u00b7 a one-off workout to push you</small></button></section>`;
+}
+
 // The box. Typing swaps the lists for results (and back when it's cleared) without redrawing the
 // box, so the keyboard stays up. screen: "workouts" or "folder-<id>".
 function fsBox(screen) {
@@ -474,14 +499,25 @@ document.addEventListener("input", (e) => {
 let archivedOpen = false;
 document.addEventListener("toggle", (e) => { if (e.target.classList?.contains("archived-box")) archivedOpen = e.target.open; }, true);
 
+new Image().src = `/workouts/rack-${document.documentElement.dataset.theme === "light" ? "light" : "dark"}.webp`;
+
 function renderWorkouts() {
+  // The way in (from another tab): an orange glow blooms, the gym comes up through it, motes drift up, the pieces settle in.
+  const intro = !!current?.intro;
+  if (current) current.intro = false;
+  if (intro) setTimeout(() => app.querySelectorAll(".wo-flash, .wo-motes").forEach((el) => el.remove()), 2800);
   const topFolders = folders.filter((f) => f.parentId == null);
   const unfiled = exercises.filter((x) => x.folderId == null);
   app.innerHTML = `
+    <div class="wo-room" aria-hidden="true"></div>
+    ${intro ? `<div class="wo-flash" aria-hidden="true"></div><div class="wo-motes" aria-hidden="true">${LAB_MOTES}</div>` : ""}
+    <div class="wo-page${intro ? " wo-intro" : ""}">
+    ${topBarHtml()}
     <header class="page-head">
       <h1>Workouts</h1>
       <p>${exercises.length} exercise${exercises.length === 1 ? "" : "s"}${folders.length ? ` in ${folders.length} folder${folders.length === 1 ? "" : "s"}` : ""}</p>
     </header>
+    ${workoutsStartHtml()}
     ${exercises.length || folders.length ? fsBox("workouts") : ""}
     <div id="fs-results"${fsQuery.trim() ? "" : " hidden"}>${fsQuery.trim() ? fsResultsHtml(fsQuery, null) : ""}</div>
     <div id="fs-browse"${fsQuery.trim() ? " hidden" : ""}>
@@ -496,7 +532,76 @@ function renderWorkouts() {
       <summary>${ARCHIVE_ICON}<span>Archived</span><span class="sec-count">${archived.length}</span></summary>
       <p class="muted">Out of your lists, with everything logged kept. Restore one any time.</p>
       <div class="list">${archived.map(archivedItem).join("")}</div>
-    </details>` : ""}`;
+    </details>` : ""}
+    </div>
+    <div class="sz-chat on-workouts${intro ? "" : " calm"}" data-who="torch" aria-live="polite">
+      <p class="sz-say">Let's light it up today. What are we working on?</p>
+      <button type="button" class="sz-head" data-act="squad-chat" data-who="torch" aria-label="Chat with Torch"><span class="breath-sprite" style="--idle:url(/squad/torch-breath.webp); aspect-ratio:300 / 305"><i></i><i></i><i></i></span></button>
+    </div>`;
+  if (intro) setTimeout(() => $(".sz-chat")?.classList.add("calm"), 7000); // his bubble tucks away after a few seconds, the head stays
+  fillTopStreak();
+}
+
+/* ---------- Cardio: time and distance for everything that gets the heart going ---------- */
+new Image().src = `/cardio/track-${document.documentElement.dataset.theme === "light" ? "light" : "dark"}.webp`;
+const CARDIO_GROUPS = [
+  ["Machines", /treadmill|elliptical|stair|spin|rower|rowing|row\b|bike|cycl|climber|assault|ski ?erg|machine|stepper/i],
+  ["Outdoors", /run|jog|sprint|walk|hike|trek|swim|skat|kayak|canoe|paddl|bik|cycl/i],
+];
+const cardioGroupOf = (x) => (CARDIO_GROUPS.find(([, re]) => re.test(x.name))?.[0]) || "Classes and more";
+let cardioMinutes = null; // { week, minutes }
+
+let cardioToday = null; // { day, minutes }: today's cardio minutes, for the goal ring
+async function renderCardio() {
+  const intro = !!current?.intro;
+  if (current) current.intro = false;
+  if (intro) setTimeout(() => app.querySelectorAll(".cd-flash, .cd-motes").forEach((el) => el.remove()), 2800);
+  const list = exercises.filter((x) => x.kind === "cardio");
+  const goal = coachProfile?.cardioGoalMin || 0;
+  const draw = () => {
+    const m = cardioMinutes?.week === mondayKey() ? cardioMinutes.minutes : null;
+    const groups = ["Machines", "Outdoors", "Classes and more"]
+      .map((g) => [g, list.filter((x) => cardioGroupOf(x) === g)])
+      .filter(([, xs]) => xs.length);
+    const lastDay = list.map((x) => x.lastDay).filter(Boolean).sort().at(-1);
+    app.innerHTML = `
+      <div class="cd-room" aria-hidden="true"></div>
+      ${intro ? `<div class="cd-flash" aria-hidden="true"></div><div class="cd-motes" aria-hidden="true">${LAB_MOTES}</div>` : ""}
+      <div class="cd-page${intro ? " cd-intro" : ""}">
+        ${topBarHtml()}
+        <header class="page-head"><h1>Cardio</h1><p>${list.length ? `${list.length} activit${list.length === 1 ? "y" : "ies"}${lastDay ? ` \u00b7 last moved ${esc(whenText(lastDay))}` : ""}` : "Runs, rides, rows, swims and more"}</p></header>
+        ${cardioGoalHtml()}
+        <h2 class="duo-h2 cd-h">Choose an activity</h2>
+        <input id="cd-q" class="cd-search" type="search" placeholder="Search activities, like boxing" autocomplete="off" enterkeyhint="search" aria-label="Search activities">
+        <div class="cd-tiles" id="cd-grid"></div>
+        <div class="cd-pager" id="cd-pager" hidden></div>
+        <button type="button" class="cd-manual" data-act="home-cardio">Log one by hand instead</button>
+        ${groups.length ? `<details class="cd-all"><summary>All my activities</summary><div id="cd-body">${groups.map(([g, xs]) => `${sectionHead(g, xs.length)}<div class="list">${xs.map(exerciseItem).join("")}</div>`).join("")}</div></details>` : ""}
+      </div>
+      <div class="sz-chat" data-who="spark" aria-live="polite">
+        <p class="sz-say">Ready to move? Log a run, ride or row and I'll cheer you on.</p>
+        <button type="button" class="sz-head" data-act="squad-chat" data-who="spark" aria-label="Chat with Spark"><span class="breath-sprite" style="--idle:url(/squad/spark-breath.webp); aspect-ratio:300 / 274"><i></i><i></i><i></i></span></button>
+      </div>`;
+    fillTopStreak();
+    cardioMount();
+  };
+  draw();
+  setTimeout(() => $(".sz-chat")?.classList.add("calm"), 7000); // her bubble tucks away after a few seconds, the head stays
+  try {
+    const week = mondayKey(), day = localKey(new Date());
+    const [{ minutes }, t] = await Promise.all([api(`coach/cardio?week=${week}`), api(`coach/cardio?week=${day}`)]);
+    cardioMinutes = { week, minutes };
+    cardioToday = { day, minutes: t.minutes };
+    if (current?.view === "cardio" && $(".cd-goal")) $(".cd-goal").outerHTML = cardioGoalHtml();
+  } catch {
+    /* the number just waits */
+  }
+  if (!cardioIdeas) {
+    try {
+      cardioIdeas = (await api("catalog?kind=cardio")).results;
+      if (current?.view === "cardio" && $("#cd-grid")) cardioRender();
+    } catch { /* the ideas just wait */ }
+  }
 }
 
 // Home: a greeting, a way back into the last workout, quick actions, this week at a glance and what was trained lately.
@@ -610,16 +715,73 @@ function topBarHtml() {
     </header>`;
 }
 // The streak number comes in after the page is up.
+let lastStreak = null;
 function fillTopStreak() {
-  loadProgress().then((p) => {
+  const show = (n) => {
     if (!$("#duo-streak")) return; // left the page meanwhile
-    $("#duo-streak b").textContent = p.streak;
-    $("#duo-streak").classList.toggle("lit", p.streak > 0);
-  });
+    $("#duo-streak b").textContent = n;
+    $("#duo-streak").classList.toggle("lit", n > 0);
+  };
+  if (lastStreak != null) show(lastStreak); // a redraw shows the last number straight away
+  loadProgress().then((p) => { lastStreak = p.streak; show(p.streak); });
 }
 
 // Home (styles under "Duo look" in style.css).
-function renderHome() {
+// The squad's five chat heads down Home's right side: tap one to talk to that coach.
+const HOME_HEADS = [
+  ["torch", "Torch", "300 / 305"], ["blaze", "Blaze", "300 / 305"], ["spark", "Spark", "300 / 274"], ["sizzle", "Sizzle", "300 / 340"], ["ember", "Ember", "151 / 360"],
+];
+const homeHeadsHtml = () => `<nav class="hm-heads" aria-label="Chat with the squad">${HOME_HEADS.map(([who, name, aspect], i) => `
+  <button type="button" class="hm-head" data-act="squad-chat" data-who="${who}" style="--i:${i}" aria-label="Chat with ${name}">
+    <span class="hm-avwrap"><span class="hm-av"><span class="breath-sprite" style="--idle:url(/squad/${who}-breath.webp); aspect-ratio:${aspect}"><i></i><i></i><i></i></span></span><i class="hm-dot"></i></span>
+    <b>${name}</b>
+  </button>`).join("")}</nav>`;
+
+// Today's workout: a tile in Home's left rail. Tapping it opens a small card that sums up today, or offers to start the workout / take a challenge.
+function homeWorkoutHtml() {
+  const today = localKey(new Date());
+  const done = exercises.filter((x) => x.lastDay === today && x.kind !== "cardio").length;
+  const w = likelyWorkout();
+  let say, kicker = "Today's workout", go = "";
+  if (done) say = `${done} exercise${done === 1 ? "" : "s"} down today. Nice work! Review it, or take a challenge?`;
+  else if (w) { kicker = w.title; say = `${w.why}${w.ids.length ? ` · ${w.ids.length} exercise${w.ids.length === 1 ? "" : "s"}` : ""}. Ready to go?`; go = w.folderId != null ? `#/folder/${w.folderId}` : "#/workouts"; }
+  else say = "Nothing planned for today. Pick a workout, or take a challenge?";
+  return `<aside class="wk-card" aria-label="Today's workout">
+    <b>${esc(kicker)}</b>
+    <p>${esc(say)}</p>
+    <span class="wk-btns">
+      ${done ? `<button type="button" class="wk-go" data-go="#/summary/${today}">Summary</button>` : `<button type="button" class="wk-go" data-go="${go || "#/workouts"}">${go ? "Start" : "Workouts"}</button>`}
+      <button type="button" class="wk-alt" data-social="challenge-ask">Challenge</button>
+    </span>
+  </aside>`;
+}
+
+// The five heads take turns blinking: one at a time, never two together, with a few seconds of stillness between blinks.
+let headBlinkTimer = 0;
+function startHeadBlinks() {
+  clearTimeout(headBlinkTimer);
+  let last = -1;
+  const go = () => {
+    const heads = [...document.querySelectorAll(".hm-head")];
+    if (!heads.length) return; // left Home: the loop ends, and Home starts a new one next time
+    if (!document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      let i;
+      do { i = Math.floor(Math.random() * heads.length); } while (i === last && heads.length > 1);
+      last = i;
+      const h = heads[i];
+      h.classList.add("blink");
+      setTimeout(() => h.classList.remove("blink"), 650);
+    }
+    headBlinkTimer = setTimeout(go, 2200 + Math.random() * 2600); // the blink lasts 0.6s, so the next is always well clear of it
+  };
+  headBlinkTimer = setTimeout(go, 2600);
+}
+
+// Home's entrance (a fade up out of black or white, motes, the rooftop building up layer by layer, the first firework) plays every
+// time the person goes to Home: opening the app, arriving from another tab, or tapping the Home tab again. Quiet redraws (an
+// install card appearing, tiles changing) call renderHome() with no argument and skip it.
+let summaryFromHome = false;
+function renderHome(full = false) {
   const recent = exercises.filter((x) => x.lastDay).sort((a, b) => b.lastDay.localeCompare(a.lastDay));
   const last = recent[0];
   const today = localKey(new Date());
@@ -634,11 +796,18 @@ function renderHome() {
   const host = leaderOf(localKey(new Date())); // this week's flame cheers all week
   HOST_ORDER = [host];
   app.innerHTML = `
-    <div class="home-shell">
+    ${full ? `<div class="hm-flash" aria-hidden="true"></div><div class="hm-motes" aria-hidden="true">${LAB_MOTES}</div>` : ""}
+    <div class="home-shell${full ? " hm-full" : ""}">
     ${topBarHtml()}
     ${installHomeHtml()}
     ${homeJourneyHtml()}
-    </div>`;
+    </div>
+    ${homeHeadsHtml()}`;
+  if (full) {
+    setTimeout(() => { const fx = $(".roof-fx"); if (fx && !current?.view && !matchMedia("(prefers-reduced-motion: reduce)").matches) launchFirework(fx); }, 1500); // the first firework lands as the scene settles
+    setTimeout(() => { app.querySelectorAll(".hm-flash, .hm-motes").forEach((el) => el.remove()); $(".home-shell")?.classList.remove("hm-full"); }, 3600);
+  }
+  startHeadBlinks();
   startHostCycle(host);
   centerWeek();
   loadJourneyDays(); // which days have a workout, for the path
@@ -664,6 +833,8 @@ function renderFolder(id) {
   const days = f.weekdays || [];
   const todayWd = new Date().getDay();
   app.innerHTML = `
+    <div class="wo-room" aria-hidden="true"></div>
+    <div class="wo-page">
     ${topbar("", {
       back,
       right: `<button class="icon-btn" data-act="rename-folder" aria-label="Rename folder" title="Rename">${EDIT_ICON}</button>
@@ -695,7 +866,8 @@ function renderFolder(id) {
     ${elsewhere.length ? `${sectionHead("Also on this day", elsewhere.length)}<p class="muted fd-note">In your plan for ${esc(planDay.name)}, filed in another folder.</p>
       <div class="list">${elsewhere.map(exerciseItem).join("")}</div>` : ""}
     </div>
-    ${addButtons()}`;
+    ${addButtons()}
+    </div>`;
 }
 
 // The active plan's day that lives in this folder, if any.
@@ -1884,7 +2056,7 @@ function animateIn(el) {
 
 /* ---------- routing ---------- */
 
-const TAB_ORDER = { home: 0, workouts: 1, studio: 2, meals: 3, brain: 4, share: 5, profile: 6 };
+const TAB_ORDER = { home: 0, workouts: 1, cardio: 2, studio: 3, meals: 4, brain: 5, share: 6, profile: 7 };
 
 // The streak, squad and trophy buttons at the top of Home drop their page down from the top, and
 // going Home from one lifts it back up. (Profile slides in from the right like any page.)
@@ -1903,6 +2075,7 @@ function navDirection(from, to) {
     if (view === "meals" || view === "profile") return [TAB_ORDER[view], recipe ? 3 : recipes ? 2 : stats ? 1 : 0];
     if (view === "plan") return [TAB_ORDER.home, 10 + (id || 0)];
     if (view === "workouts") return [TAB_ORDER.workouts, 0];
+    if (view === "cardio") return [TAB_ORDER.cardio, 0];
     if (view === "exercise") return [TAB_ORDER.workouts, stats ? 101 : 100];
     if (view === "folder") {
       let depth = 1;
@@ -1937,12 +2110,13 @@ function renderView({ view, id }) {
     return current.stats ? renderMealStats() : renderMeals();
   }
   if (view === "workouts") return renderWorkouts();
+  if (view === "cardio") return renderCardio();
   if (view === "progress") return renderProgress();
   if (view === "brain") return renderBrain();
   if (view === "studio") return renderStudio();
   if (view === "profile") return renderProfile();
   if (view === "squad") return renderSquad();
-  return renderHome();
+  return renderHome(!(current.from === "quests" || current.from === "squad" || (current.from === "summary" && summaryFromHome)));
 }
 
 // How many in-app pages sit behind this one in the browser history. It rides along in history.state,
@@ -1965,9 +2139,11 @@ function route() {
   const recipes = view === "meals" && rawId === "recipes";
   current = { view, id, stats: rawId === "stats" || sub === "stats", recipes, recipe: recipes ? sub || null : null, section: view === "progress" && ["workouts", "body", "nutrition"].includes(rawId) ? rawId : "trophies" };
   keepExercise = from?.view === "exercise" && view === "exercise" && from.id === id;
+  current.from = from?.view;
+  if (view === "summary") summaryFromHome = !from?.view; // closing a summary opened from Home returns without replaying the entrance // lets Home skip its entrance when coming back from the quest/squad overlays
   current.dropped = dropNext;
   dropNext = false;
-  current.intro = (view === "meals" ? !recipes && !current.stats : view === "studio") && from?.view !== view; // the lab's entrance plays only on the way in
+  current.intro = (view === "meals" ? !recipes && !current.stats : view === "studio" || view === "workouts" || view === "cardio") && from?.view !== view; // the lab's entrance plays only on the way in
   const to = current;
   setActiveTab(view);
   $("#tabbar").hidden = view === "plan" || (view === "coach" && !["plan", "diy"].includes(rawId)); // the planner and the chat have the whole screen
@@ -3638,6 +3814,8 @@ function macroShares({ protein, carbs, fat }) {
 // up, and the page's pieces settle in one after another. Only when arriving from another tab, never on day changes.
 const LAB_MOTES = Array.from({ length: 22 }, (_, i) =>
   `<i style="--x:${((i * 53) % 80) - 40}vw;--y:${-(14 + ((i * 37) % 50))}vh;--s:${2 + (i * 5) % 4}px;--d:${1.3 + ((i * 7) % 10) / 9}s;--w:${((i * 11) % 9) / 22}s;--l:${60 + ((i * 29) % 18)}%"></i>`).join("");
+new Image().src = "/squad/sizzle-breath.webp";
+const acBuzzSafe = (p) => { try { navigator.vibrate?.(p); } catch { /* no vibration */ } };
 new Image().src = `/meals/lab-${document.documentElement.dataset.theme === "light" ? "light" : "dark"}.webp`;
 
 function ensureMealShell() {
@@ -3654,6 +3832,7 @@ function ensureMealShell() {
     <div class="nl-room" aria-hidden="true"></div>
     ${intro ? `<div class="nl-flash" aria-hidden="true"></div><div class="nl-motes" aria-hidden="true">${LAB_MOTES}</div>` : ""}
     <div class="nl-page${intro ? " nl-intro" : ""}">
+    ${topBarHtml()}
     ${mealTabs("log")}
     <div class="meal-day">
       ${arrow(-1, "m15 6-6 6 6 6", "Previous day")}
@@ -3669,7 +3848,13 @@ function ensureMealShell() {
     </section>
     <section class="water-row" id="water-row"></section>
     <div id="meal-sections"></div>
+    </div>
+    <div class="sz-chat" data-who="sizzle" aria-live="polite">
+      <p class="sz-say">Hungry? Tell me what you're cooking up today.</p>
+      <button type="button" class="sz-head" data-act="squad-chat" data-who="sizzle" aria-label="Chat with Sizzle"><span class="breath-sprite" style="--idle:url(/squad/sizzle-breath.webp); aspect-ratio:300 / 340"><i></i><i></i><i></i></span></button>
     </div>`;
+  setTimeout(() => $(".sz-chat")?.classList.add("calm"), 7000); // her bubble tucks away after a few seconds, the head stays
+  fillTopStreak();
   if (intro) setTimeout(() => app.querySelectorAll(".nl-flash, .nl-motes").forEach((el) => el.remove()), 2800);
 }
 
@@ -3709,7 +3894,7 @@ async function renderMeals(dir = 0) {
 function mealSectionsHtml() {
   if (!mealItems.length) {
     const blank = Object.entries(MEAL_NAMES).map(([meal, label]) => mealSectionHtml(meal, label, [])).join("");
-    return `<div data-flip="hero">${emptyHero("Nothing logged yet. What's fueling you today?", "sizzle-delighted")}</div>${blank}`;
+    return blank;
   }
   return Object.entries(MEAL_NAMES).map(([meal, label]) => mealSectionHtml(meal, label, mealItems.filter((it) => it.meal === meal))).join("");
 }
@@ -3886,6 +4071,29 @@ Object.assign(actions, {
     location.hash = "#/coach";
   },
   // Spark: back to the latest cardio exercise, or find one to add.
+  "squad-chat"(d, btn) {
+    btn.classList.remove("poke"); void btn.offsetWidth; btn.classList.add("poke");
+    acBuzzSafe(12);
+    setTimeout(() => openEmberChat(d.who), 260);
+  },
+  "home-workout"(d, btn) {
+    const open = $(".wk-card");
+    if (open) return open.remove();
+    const tile = btn.closest(".jr-tile");
+    const r = tile.getBoundingClientRect();
+    const host = document.createElement("div");
+    host.innerHTML = homeWorkoutHtml();
+    const card = host.firstElementChild;
+    card.style.top = `${r.top}px`;
+    card.style.left = `${r.right + 10}px`;
+    app.append(card); // inside #app so its data-go handler sees the buttons
+    const off = (e) => {
+      if (e.target.closest("[data-act=home-workout]") || (e.target.closest(".wk-card") && !e.target.closest(".wk-btns button"))) return;
+      document.removeEventListener("click", off, true);
+      setTimeout(() => card.remove(), 0); // after the tapped button has done its job
+    };
+    setTimeout(() => document.addEventListener("click", off, true), 0);
+  },
   "home-cardio"() {
     openHomeCardio();
   },

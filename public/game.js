@@ -290,7 +290,25 @@ function refreshHomeGame() {
   if (current?.view) return;
   if ($("#home-today")) $("#home-today").outerHTML = homeTodayHtml();
   const keep = $("#jr-week")?.scrollLeft ?? null; // a redraw keeps where the row was scrolled to
-  if ($("#home-journey")) $("#home-journey").outerHTML = homeJourneyHtml();
+  const cur = $("#home-journey");
+  if (cur) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = homeJourneyHtml();
+    const next = tpl.content.firstElementChild;
+    const oldStage = cur.querySelector(".jr-stage"), newStage = next?.querySelector(".jr-stage");
+    if (oldStage?.querySelector(".jr-roof") && newStage?.querySelector(".jr-roof")) {
+      // the rooftop stays put: only what changes (glow, embers, tiles, coin row) is swapped, so nothing under it flickers or jolts
+      const arriving = cur.classList.contains("jr-pending");
+      cur.className = next.className;
+      cur.style.cssText = next.style.cssText;
+      for (const el of [...oldStage.children]) if (!el.classList.contains("jr-roof")) el.remove();
+      for (const el of [...newStage.children]) {
+        if (el.classList.contains("jr-roof")) continue;
+        if (arriving) el.classList.add("jr-in");
+        oldStage.append(el);
+      }
+    } else cur.outerHTML = homeJourneyHtml();
+  }
   centerWeek(keep);
 }
 
@@ -298,9 +316,38 @@ function refreshHomeGame() {
 function centerWeek(keep) {
   const row = $("#jr-week");
   if (!row) return;
-  if (keep != null) return void (row.scrollLeft = keep);
+  if (keep != null) { row.scrollLeft = keep; weekScale(); return; } // a redraw is a new row: it needs its sizes and its moving trail again
   const now = row.querySelector(".jr-node.now");
-  if (now) row.scrollLeft = now.offsetLeft - (row.clientWidth - now.offsetWidth) / 2;
+  const place = () => { if (now?.isConnected) row.scrollLeft = now.offsetLeft - (row.clientWidth - now.offsetWidth) / 2; };
+  place();
+  weekScale();
+  // Layout can still be settling in the first moments (images, fonts, the entrance): until the person touches the row, put today back in the middle.
+  if (!row._guard) {
+    row._guard = true;
+    const moved = () => { row._moved = true; };
+    for (const ev of ["pointerdown", "wheel", "touchstart", "keydown"]) row.addEventListener(ev, moved, { once: true, passive: true });
+    for (const ms of [350, 1000, 2200]) setTimeout(() => { if (!row._moved && row.isConnected && Math.abs(row.scrollLeft - (now.offsetLeft - (row.clientWidth - now.offsetWidth) / 2)) > 2) { place(); weekScale(); } }, ms);
+  }
+}
+
+// Whichever coin is in the middle of the row is the big one: every coin's size follows its distance from the centre as the row scrolls.
+let weekScaleQueued = false;
+function weekScale() {
+  const row = $("#jr-week");
+  if (!row) return;
+  if (!row._scaling) { row._scaling = true; row.addEventListener("scroll", () => { if (!weekScaleQueued) { weekScaleQueued = true; requestAnimationFrame(() => { weekScaleQueued = false; weekScale(); }); } }, { passive: true }); }
+  const mid = row.scrollLeft + row.clientWidth / 2;
+  let prev = 0.78;
+  for (const n of row.querySelectorAll(".jr-node")) {
+    const d = Math.min(1, Math.abs(n.offsetLeft + n.offsetWidth / 2 - mid) / n.offsetWidth);
+    const near = Math.abs(n.offsetLeft + n.offsetWidth / 2 - mid) < n.offsetWidth * 2.6; // only the trail in view animates
+    if (n._near !== near) { n.classList.toggle("near", near); n._near = near; }
+    const sc = (1.16 - 0.38 * d).toFixed(3);
+    if (n._sc !== sc) { n.style.setProperty("--sc", sc); n._sc = sc; }
+    const p = prev.toFixed(3);
+    if (n._psc !== p) { n.style.setProperty("--psc", p); n._psc = p; }
+    prev = +sc;
+  }
 }
 
 // "Earlier days": a week more is added on the left. The row jumps so the arriving days sit where the button was, then glides back to reveal them.
@@ -318,6 +365,7 @@ function loadEarlierDays() {
   journeyFresh = null; // played once
   const next = $("#jr-week");
   next.scrollLeft = before + added * cell;
+  weekScale(); // the new row: sizes, the trail's animation and the scroll listener (it glides back from here)
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   requestAnimationFrame(() => next.scrollTo({ left: Math.max(0, before), behavior: calm ? "auto" : "smooth" }));
 }
@@ -347,6 +395,7 @@ const roofSceneHtml = () => `<div class="jr-roof" aria-hidden="true"><div class=
 for (const f of ["sky", "city", "pergola"]) new Image().src = `/journey/roof-${f}.webp`;
 
 const FW_COLORS = ["#ffd23f", "#ff7a3d", "#ff4b6e", "#ce82ff", "#58cc02", "#1cb0f6", "#fff3c4", "#ff9fd0"];
+for (const f of ["roof-sky", "roof-city", "roof-pergola"]) new Image().src = `/journey/${f}.webp`; // warm the scene before Home needs it
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
 
 // One rocket climbs, then bursts into a ring of sparks (sometimes two rings). Everything is CSS; this only places the pieces.
@@ -472,7 +521,7 @@ function homeWeekHtml() {
 
 function homeJourneyHtml() {
   const g = game;
-  if (!g || !journeyDays) return `<section id="home-journey"><span class="skel jr-skel"></span></section>`;
+  if (!g || !journeyDays) return `<section id="home-journey" class="jr-pending"><div class="jr-stage">${roofSceneHtml()}<div class="jr-weekwrap jr-weekskel" aria-hidden="true"></div></div></section>`;
   const t = g.today;
   const due = t.quests.length - t.done;
   const today = t.day || localKey(new Date());
@@ -490,10 +539,10 @@ function homeJourneyHtml() {
       <div class="jr-embers" aria-hidden="true">${embers}</div>
       <div class="jr-rail">
         <button class="jr-tile" data-go="#/quests"><span class="jr-tile-ic">${ico("checklist")}</span><span>Daily quests</span>${due ? `<i class="jr-badge">${due}</i>` : ""}</button>
+        <button class="jr-tile" data-act="home-workout"><span class="jr-tile-ic">${ico("dumbbell")}</span><span>Workout</span></button>
         <button class="jr-tile" data-go="#/progress"><span class="jr-tile-ic">${ico("chart")}</span><span>Progress</span></button>
         ${newsTileHtml()}
       </div>
-      ${weekFlameHtml(leaderOf(today))}
       ${homeWeekHtml()}
     </div>
   </section>`;
@@ -749,13 +798,14 @@ function leadFlame(quests, day) {
 function drawQuests() {
   const g = game;
   if (!g) {
-    app.innerHTML = `<header class="page-head"><h1>Daily Quest</h1></header>${emptyHero("Quests couldn't load. Check your connection and try again.", "torch-confused")}`;
+    app.innerHTML = `${closeBar()}<header class="page-head"><h1>Daily Quest</h1></header>${emptyHero("Quests couldn't load. Check your connection and try again.", "torch-confused")}`;
     return;
   }
   const t = g.today;
   const all = t.done === t.quests.length;
   const host = all ? leadFlame(t.quests, t.day) : t.quests.find((q) => !q.done)?.who || "torch";
   app.innerHTML = `
+    ${closeBar()}
     <section class="quest-hero">
       <div class="quest-art">${idleSprite(host)}</div>
       <div class="quest-card">

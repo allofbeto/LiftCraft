@@ -736,35 +736,102 @@ function renderBrain(intro = true) {
       <button type="button" class="ba-tile" data-act="brain-play" data-game="${id}" style="--room:${color};--i:${i}">
         <img src="/icons/${icon}.webp" width="52" height="52" alt=""><b>${name}</b><small>${esc(line)}</small>
       </button>`).join("")}</div>
-    <section class="ba-hero"><span class="ba-embers" aria-hidden="true">${"<i></i>".repeat(10)}</span><span class="ba-bust" data-act="ember-poke" role="button" aria-label="Tap Ember">${emberBreath("ba-art")}</span><p><b>Ember</b><span class="ba-say">Class is in session. Train your head too.</span></p></section>
+    <section class="ba-hero"><span class="ba-embers" aria-hidden="true">${"<i></i>".repeat(10)}</span><span class="ba-bust" data-act="ember-poke" role="button" aria-label="Chat with Ember">${emberBreath("ba-art")}</span><p><b>Ember</b><span class="ba-say">Class is in session. Train your head too.</span></p></section>
     </div>`;
   fillTopStreak();
   if (intro) setTimeout(() => app.querySelectorAll(".ba-flash, .ba-motes").forEach((el) => el.remove()), 2800);
 }
 
-const EMBER_LINES = [
-  "Class is in session. Train your head too.",
-  "A sharp mind lifts heavier than you think.",
-  "Eyes up. Memory is a muscle too.",
-  "One puzzle a day keeps the brain fog away.",
-  "Rest day for your body? Perfect time for your head.",
-  "Ooh, that tickles! Pick a challenge.",
-  "Focus first. The reps come easier after.",
-  "Streaks are built one little win at a time.",
-  "Psst. Sudoku is secretly my favorite.",
-];
-let emberLast = 0;
+const EMBER_GREETING = "Class is in session. Train your head too.";
+
+/* ---------- the chat with Ember: tap his bubble ---------- */
+const CHATTERS = {
+  ember: { name: "Ember", strip: "/squad/ember-breath.webp", aspect: "151 / 360", greeting: EMBER_GREETING },
+  torch: { name: "Torch", strip: "/squad/torch-breath.webp", aspect: "300 / 305", greeting: "Let's light it up today. What are we working on?" },
+  spark: { name: "Spark", strip: "/squad/spark-breath.webp", aspect: "300 / 274", greeting: "Ready to move? Log a run, ride or row and I'll cheer you on." },
+  blaze: { name: "Blaze", strip: "/squad/blaze-breath.webp", aspect: "300 / 305", greeting: "This is where we build. What are we training?" },
+  sizzle: { name: "Sizzle", strip: "/squad/sizzle-breath.webp", aspect: "300 / 340", greeting: "Hungry? Tell me what you're cooking up today." },
+};
+const chatLogs = { ember: [], sizzle: [], blaze: [], spark: [], torch: [] }; // { role: "user" | "assistant", text } kept while the app is open
+let emberBusy = false, emberLeftToday = null;
+const emberAvatar = (who = "ember") => `<span class="ec-av" data-who="${who}"><span class="breath-sprite" style="--idle:url(${CHATTERS[who].strip}); aspect-ratio:${CHATTERS[who].aspect}"><i></i><i></i><i></i></span></span>`;
+const emberMsgHtml = (m, who = "ember") => m.role === "user"
+  ? `<div class="ec-row me"><div class="ec-msg">${esc(m.text)}</div></div>`
+  : `<div class="ec-row">${emberAvatar(who)}<div class="ec-msg">${esc(m.text)}</div></div>`;
+
+function openEmberChat(who = "ember") {
+  if ($(".ec-sheet")) return;
+  const emberLog = chatLogs[who], c = CHATTERS[who];
+  if (!emberLog.length) emberLog.push({ role: "assistant", text: (who === "ember" && $(".ba-say")?.textContent) || c.greeting });
+  const el = document.createElement("div");
+  el.className = "ec-sheet";
+  el.dataset.who = who;
+  el.innerHTML = `<div class="ec-backdrop" data-ec="close"></div>
+    <section class="ec-panel" role="dialog" aria-label="Chat with ${c.name}">
+      <header class="ec-head">${emberAvatar(who)}<span class="ec-who"><b>${c.name}</b><small><i></i>Online</small></span>
+        <button type="button" class="icon-btn" data-ec="close" aria-label="Close chat">\u2715</button></header>
+      <p class="ec-left" hidden></p>
+      <div class="ec-log" aria-live="polite">${emberLog.map((m) => emberMsgHtml(m, who)).join("")}</div>
+      <form class="ec-form" autocomplete="off"><input class="ec-in" type="text" maxlength="280" placeholder="Message ${c.name}\u2026" enterkeyhint="send" aria-label="Message ${c.name}"><button type="submit" class="ec-send" aria-label="Send">\u27A4</button></form>
+      <p class="ec-rules">${c.name} keeps chats friendly and on topic.</p>
+    </section>`;
+  document.body.appendChild(el);
+  const log = el.querySelector(".ec-log"), input = el.querySelector(".ec-in");
+  const toEnd = () => { log.scrollTop = log.scrollHeight; };
+  const note = el.querySelector(".ec-left"), send = el.querySelector(".ec-send");
+  // Messages left today: shown when running low, and the box closes at zero.
+  const showLeft = (left) => {
+    if (left == null) return;
+    emberLeftToday = left;
+    note.hidden = left > 5;
+    note.textContent = left > 0 ? `${left} message${left === 1 ? "" : "s"} left today` : `${c.name} is out of juice for today. See you tomorrow!`;
+    input.disabled = send.disabled = left <= 0;
+    if (left <= 0) input.placeholder = "Back tomorrow";
+  };
+  if (emberLeftToday != null) showLeft(emberLeftToday);
+  api("coach/chat").then((r) => showLeft(r.left)).catch(() => {});
+  toEnd();
+  const fit = () => el.style.setProperty("--vvh", `${window.visualViewport?.height || window.innerHeight}px`);
+  fit();
+  window.visualViewport?.addEventListener("resize", fit);
+  const close = () => { window.visualViewport?.removeEventListener("resize", fit); el.classList.add("out"); setTimeout(() => el.remove(), 220); };
+  el.addEventListener("click", (e) => { if (e.target.closest('[data-ec="close"]')) close(); });
+  el.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+  el.querySelector("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text || emberBusy) return;
+    input.value = "";
+    emberBusy = true;
+    emberLog.push({ role: "user", text });
+    log.insertAdjacentHTML("beforeend", emberMsgHtml({ role: "user", text }, who));
+    log.insertAdjacentHTML("beforeend", `<div class="ec-row ec-wait">${emberAvatar(who)}<div class="ec-msg"><span class="ba-typing"><i></i><i></i><i></i></span></div></div>`);
+    toEnd();
+    let reply;
+    try {
+      const r = await api("coach/chat", { body: { who, messages: emberLog.slice(-6) } });
+      reply = r.reply;
+      showLeft(r.left);
+    } catch (ex) {
+      reply = ex?.message || "My signal dropped. Try again?";
+      if (/out of juice|taking a break/i.test(reply)) showLeft(0);
+    }
+    log.querySelector(".ec-wait")?.remove();
+    const m = { role: "assistant", text: reply };
+    emberLog.push(m);
+    log.insertAdjacentHTML("beforeend", emberMsgHtml(m, who));
+    toEnd();
+    emberBusy = false;
+    input.focus();
+  });
+  setTimeout(() => input.focus({ preventScroll: true }), 350);
+}
+
+
 app.addEventListener("click", (e) => {
   const bust = e.target.closest('[data-act="ember-poke"]');
   if (!bust) return;
   const hero = bust.closest(".ba-hero");
-  const say = hero.querySelector(".ba-say");
-  let n;
-  do { n = Math.floor(Math.random() * EMBER_LINES.length); } while (n === emberLast);
-  emberLast = n;
-  say.classList.remove("swap"); void say.offsetWidth;
-  say.textContent = EMBER_LINES[n];
-  say.classList.add("swap");
   bust.classList.remove("poke"); void bust.offsetWidth; bust.classList.add("poke");
   const box = hero.querySelector(".ba-embers");
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -786,6 +853,7 @@ app.addEventListener("click", (e) => {
     });
   }
   acBuzz(12);
+  setTimeout(openEmberChat, reduce ? 0 : 320); // the motes burst, then the chat opens
 });
 
 app.addEventListener("click", (e) => {
