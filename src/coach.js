@@ -479,8 +479,8 @@ export async function handleCoach(request, env, user, { method, id, sub, section
       .bind(user.id, week).first();
     return json({ minutes: Math.round(r.sec / 60) });
   }
-  if (section === "chat" && method === "GET") return json({ left: await emberLeft(env, user.id), limit: DAILY_EMBER });
-  if (section === "chat" && method === "POST") return emberChat(env, user, body);
+  // The flames no longer chat freely: their coaching is worked out in the app from your logs, so there is no AI call to pay for.
+  if (section === "chat") return json({ error: "The flames coach with taps now." }, 410);
   // "Rate my routine": Blaze's score and recommendations, a few a day.
   if (section === "review" && method === "POST") {
     const { used } = await env.DB.prepare("SELECT COUNT(*) AS used FROM coach_reviews WHERE user_id = ? AND created_at > ?")

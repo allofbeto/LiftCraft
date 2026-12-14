@@ -498,12 +498,32 @@ function showSupport(emote, names) {
   el.className = "support";
   el.setAttribute("role", "status");
   el.style.setProperty("--em", EMOTES[emote].color);
-  // A tall sheet of them that rises from below the screen and straight on out of the top. Every
-  // other row is shifted, like patterned paper, and each sits a little high or low.
-  const tiles = Array.from({ length: 72 }, (_, k) => `<i style="--y:${((k * 17) % 11) * 5 - 25}%;--r:${((k * 23) % 9) * 5 - 20}deg">${ico(emote)}</i>`).join("");
-  el.innerHTML = `<div class="support-tiles" aria-hidden="true">${tiles}</div>
-    <p><b>${esc(who)}</b> ${names.length === 1 ? "is" : "are"} cheering you on!</p>`;
-  document.body.append(el);
+  // A scatter, not a pattern: each icon has its own size, spot, tilt, see-through-ness, speed and start, drifting up through the screen.
+  const rnd = (lo, hi) => lo + Math.random() * (hi - lo);
+  const tiles = Array.from({ length: 44 }, () => {
+    const big = Math.random() < 0.18;
+    const size = big ? rnd(54, 84) : rnd(22, 48);
+    const style = `--x:${rnd(-4, 98).toFixed(1)}%;--s:${size.toFixed(0)}px;--r0:${rnd(-40, 40).toFixed(0)}deg;--r1:${rnd(-75, 75).toFixed(0)}deg;--dx:${rnd(-60, 60).toFixed(0)}px;--o:${(big ? rnd(.22, .36) : rnd(.3, .62)).toFixed(2)};--d:${rnd(3, 3.8).toFixed(2)}s;--w:${rnd(0, 0.9).toFixed(2)}s;--b:${big ? 0 : rnd(0, 1.4).toFixed(1)}px`;
+    return `<i style="${style}">${ico(emote)}</i>`;
+  }).join("");
+  const msg = `<p><b>${esc(who)}</b> ${names.length === 1 ? "is" : "are"} cheering you on!</p>`;
+  const roof = document.querySelector(".jr-roof .roof-art");
+  if (roof && !current?.view) {
+    // Home: the rooftop is a full picture, so the wallpaper can't sit behind it. The icons float in the sky: in front of it, behind the
+    // fireworks, the city and the pergola. The message rides above the page instead.
+    el.classList.add("on-roof");
+    el.innerHTML = `<div class="support-tiles scatter" aria-hidden="true">${tiles}</div>`;
+    roof.insertBefore(el, roof.querySelector(".roof-col"));
+    const note = document.createElement("div");
+    note.className = "support support-note";
+    note.setAttribute("role", "status");
+    note.innerHTML = msg;
+    document.body.append(note);
+    setTimeout(() => note.remove(), 4800);
+  } else {
+    el.innerHTML = `<div class="support-tiles scatter" aria-hidden="true">${tiles}</div>${msg}`;
+    document.body.append(el);
+  }
   try { navigator.vibrate?.([20, 60, 20]); } catch { /* no vibration */ }
   setTimeout(() => el.remove(), 4800);
 }

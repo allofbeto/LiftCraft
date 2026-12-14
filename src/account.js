@@ -12,7 +12,7 @@ const dropUserId = (rows) => rows.map(({ user_id, ...r }) => r);
 export async function collectUserData(env, user) {
   const q = (sql, ...args) => env.DB.prepare(sql).bind(...args);
   const id = user.id;
-  const [account, goals, folders, exercises, sets, notes, meals, recipes, ingredients, body, coach, reviews, trophyRows, friendRows, feedRows, water, puzzles, scans, foods, reports, sessions, activity, feedback] =
+  const [account, goals, folders, exercises, sets, notes, meals, recipes, ingredients, body, coach, reviews, trophyRows, friendRows, feedRows, water, puzzles, scans, foods, reports, sessions, activity, feedback, routes] =
     (await env.DB.batch([
       q(`SELECT public_id, email, first_name, last_name, created_at, last_active_at, password_changed_at, coach_profile FROM users WHERE id = ?`, id),
       q("SELECT * FROM user_goals WHERE user_id = ?", id),
@@ -39,6 +39,7 @@ export async function collectUserData(env, user) {
          WHERE user_id = ? AND impersonator_id IS NULL AND expires_at > ?`, id, Date.now()),
       q("SELECT created_at, action, actor_role FROM audit_log WHERE target_id = ? ORDER BY created_at", user.publicId),
       q("SELECT f.kind, f.message, f.page, f.created_at, s.image FROM feedback f LEFT JOIN feedback_shots s ON s.feedback_id = f.id WHERE f.user_id = ? ORDER BY f.created_at", id),
+      q("SELECT set_id, points, created_at FROM set_routes WHERE user_id = ? ORDER BY set_id", id),
     ])).map((r) => r.results);
 
   const a = account[0];
@@ -57,7 +58,7 @@ export async function collectUserData(env, user) {
       coachProfile: JSON.parse(a.coach_profile || "{}"), // what the squad chat learned
     },
     goalsAndProfile: dropUserId(goals)[0] ?? null,
-    workouts: { folders, exercises: dropUserId(exercises), sets: dropUserId(sets), notes: dropUserId(notes) },
+    workouts: { folders, exercises: dropUserId(exercises), sets: dropUserId(sets), routes: routes.map((r) => ({ setId: r.set_id, points: JSON.parse(r.points), createdAt: r.created_at })), notes: dropUserId(notes) },
     meals: dropUserId(meals),
     recipes: dropUserId(recipes).map((r) => ({ ...r, ingredients: byRecipe.get(r.id) ?? [] })),
     bodyLogs: dropUserId(body),
@@ -97,6 +98,7 @@ export function exportResponse(data, publicId) {
 export async function deleteUserData(env, userId) {
   const d = (sql) => env.DB.prepare(sql).bind(userId);
   await env.DB.batch([
+    d("DELETE FROM set_routes WHERE user_id = ?"),
     d("DELETE FROM sets WHERE user_id = ?"),
     d("DELETE FROM day_notes WHERE user_id = ?"),
     d("DELETE FROM exercises WHERE user_id = ?"),

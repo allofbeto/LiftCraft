@@ -25,7 +25,7 @@ export function withSecurityHeaders(response, url) {
   h.set("x-content-type-options", "nosniff");
   h.set("x-frame-options", "DENY");
   h.set("referrer-policy", "strict-origin-when-cross-origin");
-  h.set("permissions-policy", "camera=(self), microphone=(), geolocation=(), payment=(), usb=()");
+  h.set("permissions-policy", "camera=(self), microphone=(), geolocation=(self), payment=(), usb=()");
   h.set("cross-origin-opener-policy", "same-origin");
   if (url.protocol === "https:") h.set("strict-transport-security", "max-age=31536000; includeSubDomains");
   if (url.pathname.startsWith("/api/")) h.set("cache-control", "no-store");

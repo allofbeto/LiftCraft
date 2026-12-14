@@ -32,17 +32,19 @@ function markViewIn(el) {
 const flipKey = (el) => el.dataset.flip || `${el.dataset.kind}:${el.dataset.id}`;
 
 // Moves surviving elements smoothly to their new spots and eases new ones in.
-function flip(root, selector, mutate) {
+function flip(root, selector, mutate, { stagger = 0 } = {}) {
   if (!motionOK()) return mutate();
   const before = new Map();
   for (const el of root.querySelectorAll(selector)) before.set(flipKey(el), el.getBoundingClientRect());
   mutate();
+  let arrived = 0;
   for (const el of root.querySelectorAll(selector)) {
     const was = before.get(flipKey(el));
     if (!was) {
+      // With a stagger, new ones arrive one after another (a copied meal), each fading up into place.
       el.animate(
-        [{ opacity: 0, transform: "translateY(10px) scale(.97)" }, { opacity: 1, transform: "none" }],
-        { duration: 240, easing: EASE_SPRING },
+        stagger ? [{ opacity: 0, transform: "translateY(12px)" }, { opacity: 1, transform: "none" }] : [{ opacity: 0, transform: "translateY(10px) scale(.97)" }, { opacity: 1, transform: "none" }],
+        { duration: stagger ? 200 : 240, delay: stagger ? arrived++ * stagger : 0, easing: stagger ? EASE_OUT : EASE_SPRING, fill: "backwards" },
       );
       continue;
     }
@@ -182,13 +184,14 @@ function toast(message, { action, onAction, error = false } = {}) {
 
 /* branded replacement for the browser's confirm() */
 
-function askConfirm({ title, message = "", confirmLabel = "Delete" }) {
+function askConfirm({ title, message = "", confirmLabel = "Delete", cancelLabel = "Cancel" }) {
   const dlg = document.querySelector("#confirm");
   document.querySelector("#confirm-title").textContent = title;
   const msg = document.querySelector("#confirm-msg");
   msg.textContent = message;
   msg.hidden = !message;
   document.querySelector("#confirm-yes").textContent = confirmLabel;
+  document.querySelector("#confirm-no").textContent = cancelLabel;
   return new Promise((resolve) => {
     let answer = false;
     document.querySelector("#confirm-no").onclick = () => dlg.close();

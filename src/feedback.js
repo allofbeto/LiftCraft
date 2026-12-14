@@ -42,6 +42,8 @@ export async function handleFeedback(request, env, ctx, user) {
   }
   return json({ ok: true }, 201);
 }
+const NOTE_MAX = 1500;
+const TOPIC_MAX = 60;
 const MAX_TAGS = 8;
 const cleanTags = (list) => [...new Set(list.map((t) => String(t).replace(/\s+/g, " ").trim().toLowerCase().slice(0, 24)).filter(Boolean))].slice(0, MAX_TAGS);
 async function listFeedback(env) {
@@ -74,7 +76,8 @@ async function listFeedback(env) {
       accountId: f.public_id,
       name: `${f.first_name} ${f.last_name}`.trim(),
       email: f.email,
-      hasScreenshot: !!f.has_shot
+      hasScreenshot: !!f.has_shot,
+      reply: f.reply_note ? { note: f.reply_note, topic: f.reply_topic, at: msToIso(f.replied_at) } : null
     })),
     testers: testers.results.map((t) => ({
       accountId: t.public_id,
@@ -86,7 +89,7 @@ async function listFeedback(env) {
     }))
   });
 }
-export async function handleFeedbackAdmin(request, env, url, admin, id) {
+export async function handleFeedbackAdmin(request, env, url, admin, id, ctx) {
   const method = request.method;
   if (!id) {
     if (method !== "GET") return json({ error: "Not found." }, 404);
@@ -95,7 +98,7 @@ export async function handleFeedbackAdmin(request, env, url, admin, id) {
     return json({ open });
   }
   const row = await env.DB.prepare(
-    "SELECT f.id, u.public_id FROM feedback f JOIN users u ON u.id = f.user_id WHERE f.id = ?"
+    "SELECT f.id, f.kind, f.message, f.done_at, u.public_id, u.first_name, u.email FROM feedback f JOIN users u ON u.id = f.user_id WHERE f.id = ?"
   ).bind(Number(id) || 0).first();
   if (!row) return json({ error: "That feedback is gone." }, 404);
   const log = (action, details) => audit(env, request, { actor: admin, action: `admin.feedback_${action}`, target: row.public_id, details: details });
@@ -113,6 +116,25 @@ export async function handleFeedbackAdmin(request, env, url, admin, id) {
   if (typeof body.done === "boolean") {
     await env.DB.prepare("UPDATE feedback SET done_at = ? WHERE id = ?").bind(body.done ? Date.now() : null, row.id).run();
     await log(body.done ? "done" : "reopen", { feedback: row.id });
+    // Optional: tell the person what was done. A branded email, only when the owner wrote something.
+    const note = String(body.note || "").replace(/\r\n?/g, "\n").trim().slice(0, NOTE_MAX);
+    if (body.done && note) {
+      const label = { bug: "your bug report", idea: "your idea" }[row.kind] || "your feedback";
+      const topic = String(body.topic || "").replace(/\s+/g, " ").trim().slice(0, TOPIC_MAX) || label;
+      try {
+        await queueEmail(env, ctx, {
+          to: row.email,
+          template: "feedback_done",
+          data: { firstName: row.first_name, topic, note, original: String(row.message).replace(/\s+/g, " ").trim().slice(0, 300), siteUrl: String(env.SITE_URL || "https://torchrep.com").replace(/\/+$/, "") },
+        });
+        await env.DB.prepare("UPDATE feedback SET reply_note = ?, reply_topic = ?, replied_at = ? WHERE id = ?").bind(note, topic, Date.now(), row.id).run();
+        await log("replied", { feedback: row.id, topic });
+      } catch (e) {
+        console.error("feedback reply email:", e);
+        return json({ ok: true, emailed: false, error: "Marked done, but the email couldn't be queued." });
+      }
+      return json({ ok: true, emailed: true });
+    }
   }
   if (Array.isArray(body.tags)) {
     const tags = cleanTags(body.tags);

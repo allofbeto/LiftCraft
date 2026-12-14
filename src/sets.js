@@ -6,6 +6,7 @@
 // this change still appends lines), and from the cron trigger.
 
 import { json } from "./util.js";
+import { prepareRoute, cardStatement, parseTrail, variantsFor, trackable } from "./routes.js";
 
 const UNITS = ["lb", "kg"];
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -25,6 +26,7 @@ export const setRow = (s) => ({
   distance: s.distance,
   distanceUnit: s.distance_unit,
   style: s.style || "", // "" | "hold" | "assisted"
+  hasRoute: !!s.has_route, // a GPS route is stored (read it with GET /api/sets/:id/route)
 });
 
 const wholeReps = (v) => {
@@ -198,7 +200,19 @@ export async function createSet(env, user, exerciseId, body) {
     .bind(user.id, v.day, v.loggedAt, v.weight, v.unit, v.reps, v.repsLeft, v.repsRight,
       v.durationSec, v.distance, v.distanceUnit, v.style, Date.now(), restSec, exerciseId, user.id)
     .first();
-  return row ? json({ set: setRow(row) }, 201) : json({ error: "Not found." }, 404);
+  if (!row) return json({ error: "Not found." }, 404);
+  // An outdoor run came with its GPS route: it becomes a Trail Card, kept for its owner only. A bad route never fails the set.
+  const ex = body.route != null && v.distance != null ? await env.DB.prepare("SELECT name FROM exercises WHERE id = ? AND user_id = ?").bind(exerciseId, user.id).first() : null;
+  if (ex && trackable(ex.name)) {
+    const route = prepareRoute(body.route, { unitM: v.distanceUnit === "mi" ? 1609.344 : 1000, name: ex.name });
+    if (route) {
+      const trail = parseTrail(body.trail);
+      const variants = variantsFor({ startedAt: trail.startedAt, lat: route.startLat, lng: route.startLng, meters: route.meters, name: ex.name });
+      await cardStatement(env, user.id, row.id, route, trail, variants).run();
+      row.has_route = 1;
+    }
+  }
+  return json({ set: setRow(row) }, 201);
 }
 
 // PUT /api/sets/:id: change weight, unit and reps, or time and distance. The day, time and
@@ -215,11 +229,16 @@ export async function updateSet(env, user, id, body) {
   )
     .bind(v.weight, v.unit, v.reps, v.repsLeft, v.repsRight, v.durationSec, v.distance, v.distanceUnit, Date.now(), id, user.id)
     .first();
-  return row ? json({ set: setRow(row) }) : json({ error: "Not found." }, 404);
+  if (!row) return json({ error: "Not found." }, 404);
+  row.has_route = (await env.DB.prepare("SELECT 1 AS x FROM set_routes WHERE set_id = ?").bind(id).first()) ? 1 : 0;
+  return json({ set: setRow(row) });
 }
 
 // DELETE /api/sets/:id
 export async function deleteSet(env, user, id) {
-  await env.DB.prepare("DELETE FROM sets WHERE id = ? AND user_id = ?").bind(id, user.id).run();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM set_routes WHERE set_id = ? AND user_id = ?").bind(id, user.id),
+    env.DB.prepare("DELETE FROM sets WHERE id = ? AND user_id = ?").bind(id, user.id),
+  ]);
   return json({ ok: true });
 }

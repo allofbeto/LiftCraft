@@ -592,7 +592,8 @@ async function renderCardio() {
     const [{ minutes }, t] = await Promise.all([api(`coach/cardio?week=${week}`), api(`coach/cardio?week=${day}`)]);
     cardioMinutes = { week, minutes };
     cardioToday = { day, minutes: t.minutes };
-    if (current?.view === "cardio" && $(".cd-goal")) $(".cd-goal").outerHTML = cardioGoalHtml();
+    if (current?.view === "cardio") cardioGoalUpdate();
+    cardioTrailsCard();
   } catch {
     /* the number just waits */
   }
@@ -3899,13 +3900,30 @@ function mealSectionsHtml() {
   return Object.entries(MEAL_NAMES).map(([meal, label]) => mealSectionHtml(meal, label, mealItems.filter((it) => it.meal === meal))).join("");
 }
 
+// Undo lives in the meal it affects, not in a toast at the bottom of the screen.
+let mealUndo = null; // { day, meal, text, run }
+let mealUndoTimer = 0;
+function setMealUndo(meal, text, run) {
+  clearTimeout(mealUndoTimer);
+  const day = mealDay;
+  mealUndo = { day, meal, text, run };
+  mealUndoTimer = setTimeout(() => clearMealUndo(day), 7000);
+  if (mealLogShown() && mealDay === day) drawMeals();
+}
+function clearMealUndo(day = mealDay) {
+  clearTimeout(mealUndoTimer);
+  if (!mealUndo || mealUndo.day !== day) return;
+  mealUndo = null;
+  if (mealLogShown() && mealDay === day) drawMeals();
+}
+
 const MEAL_ICONS = { breakfast: ico("egg"), lunch: ico("salad"), dinner: ico("stew"), snack: ico("apple") };
 
 function mealSectionHtml(meal, label, items) {
   const rows = items
     .map((it) => {
       const detail = [it.brand, mealAmountText(it)].filter(Boolean).join(" · ");
-      return `<div class="food-row" data-flip="row:${it.id}">
+      return `<div class="food-row${String(it.id).startsWith("tmp") ? " pending" : ""}" data-flip="row:${it.id}">
         <button class="food-main food-edit" data-act="edit-food" data-id="${it.id}" aria-label="Edit ${esc(it.name)}"><span class="name">${esc(it.name)}</span>${detail ? `<span class="meta">${esc(detail)}</span>` : ""}</button>
         <div class="food-kcal">${fmtKcal(it.kcal)}<small> kcal</small></div>
         <button class="x" data-act="delete-food" data-id="${it.id}" aria-label="Remove ${esc(it.name)}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg></button>
@@ -3920,6 +3938,8 @@ function mealSectionHtml(meal, label, items) {
         Copy ${esc(when)}<small>${before.length} ${before.length === 1 ? "food" : "foods"} · ${fmtKcal(sumOf(before, "kcal"))} kcal</small></button>`
     : "";
   const kcal = sumOf(items, "kcal");
+  const undo = mealUndo && mealUndo.day === mealDay && mealUndo.meal === meal
+    ? `<div class="meal-undo" data-flip="undo:${meal}" role="status"><span>${esc(mealUndo.text)}</span><button type="button" data-act="meal-undo">Undo</button></div>` : "";
   return `<section class="meal-card${items.length ? "" : " empty-meal"}">
     <h2 class="meal-head" data-flip="head:${meal}">
       <span class="meal-icon" aria-hidden="true">${MEAL_ICONS[meal]}</span>
@@ -3927,17 +3947,18 @@ function mealSectionHtml(meal, label, items) {
       ${items.length ? `<span class="meal-kcal">${fmtKcal(kcal)}<small> kcal</small></span>` : ""}
     </h2>
     ${rows ? `<div class="meal-rows">${rows}</div>` : ""}
+    ${undo}
     <div class="meal-actions${copy ? " two" : ""}" data-flip="add:${meal}"><button class="ghost add-food" data-act="add-food" data-meal="${meal}"><span class="plus" aria-hidden="true">+</span> Add food</button>${copy}</div>
   </section>`;
 }
 
-function drawMeals(motion = "flip", dir = 0) {
+function drawMeals(motion = "flip", dir = 0, opts = {}) {
   ensureMealShell();
   showMealDay();
   const sections = $("#meal-sections");
   const update = () => (sections.innerHTML = mealSectionsHtml());
   sizzleNudge(mealDay, mealItems);
-  if (motion === "flip") flip(sections, "[data-flip]", update);
+  if (motion === "flip") flip(sections, "[data-flip]", update, opts);
   else {
     update();
     if (motionOK()) {
@@ -4006,17 +4027,14 @@ async function removeLoggedFood(id) {
     toast(ex.message, { error: true });
     return;
   }
-  toast(`Removed ${item.name}`, {
-    action: "Undo",
-    onAction: async () => {
-      try {
-        const { id: _old, ...fields } = item;
-        const { item: saved } = await api("meals", { body: { ...fields, day } });
-        restore(saved);
-      } catch (ex) {
-        toast(ex.message, { error: true });
-      }
-    },
+  setMealUndo(item.meal, `Removed ${item.name}`, async () => {
+    try {
+      const { id: _old, ...fields } = item;
+      const { item: saved } = await api("meals", { body: { ...fields, day } });
+      restore(saved);
+    } catch (ex) {
+      toast(ex.message, { error: true });
+    }
   });
 }
 
@@ -4026,37 +4044,58 @@ async function copyMealFromDayBefore(meal, btn) {
   const source = (mealCache.get(dayBefore(day)) || []).filter((it) => it.meal === meal);
   if (!source.length) return;
   btn.disabled = true;
-  const copied = [];
+  // The foods appear at once, one after another, and are saved behind the scenes; each swaps to its real id when it lands.
+  const stamp = Date.now();
+  const temps = source.map(({ id: _old, ...fields }, i) => ({ ...fields, id: `tmp${stamp}_${i}`, day, meal }));
+  setMealItems([...(mealCache.get(day) || []), ...temps], day);
+  if (mealLogShown() && mealDay === day) drawMeals("flip", 0, { stagger: 45 });
+  const saved = [];
   let failed = null;
-  for (const { id: _old, ...fields } of source) {
+  for (let i = 0; i < source.length; i++) {
+    const { id: _old, ...fields } = source[i];
     try {
-      copied.push((await api("meals", { body: { ...fields, day, meal } })).item);
+      const { item } = await api("meals", { body: { ...fields, day, meal } });
+      saved.push(item);
+      setMealItems((mealCache.get(day) || []).map((it) => (it.id === temps[i].id ? item : it)), day);
+      const row = mealLogShown() && mealDay === day ? $(`.food-row[data-flip="row:${temps[i].id}"]`) : null;
+      if (row) { // in place: no redraw, so nothing flickers
+        row.dataset.flip = `row:${item.id}`;
+        row.classList.remove("pending");
+        row.querySelectorAll("[data-id]").forEach((el) => { el.dataset.id = item.id; });
+      }
     } catch (ex) {
       failed = ex;
       break;
     }
   }
-  if (copied.length) {
-    setMealItems([...(mealCache.get(day) || []), ...copied], day);
+  if (failed) { // what didn't save goes back out
+    const gone = new Set(temps.slice(saved.length).map((t) => t.id));
+    setMealItems((mealCache.get(day) || []).filter((it) => !gone.has(it.id)), day);
     if (mealLogShown() && mealDay === day) drawMeals();
-  } else btn.disabled = false;
-  if (failed) return toast(failed.message, { error: true });
-  const ids = new Set(copied.map((it) => it.id));
-  toast(`Copied ${copied.length} ${copied.length === 1 ? "food" : "foods"} to ${MEAL_NAMES[meal].toLowerCase()}`, {
-    action: "Undo",
-    onAction: async () => {
-      try {
-        await Promise.all([...ids].map((id) => api(`meals/${id}`, { method: "DELETE" })));
-      } catch (ex) {
-        toast(ex.message, { error: true });
-      }
-      setMealItems((mealCache.get(day) || []).filter((it) => !ids.has(it.id)), day);
-      if (mealLogShown() && mealDay === day) drawMeals();
-    },
+    if (!saved.length) btn.disabled = false;
+    return toast(failed.message, { error: true });
+  }
+  const ids = new Set(saved.map((it) => it.id));
+  setMealUndo(meal, `Copied ${saved.length} ${saved.length === 1 ? "food" : "foods"}`, async () => {
+    try {
+      await Promise.all([...ids].map((id) => api(`meals/${id}`, { method: "DELETE" })));
+    } catch (ex) {
+      toast(ex.message, { error: true });
+    }
+    setMealItems((mealCache.get(day) || []).filter((it) => !ids.has(it.id)), day);
+    if (mealLogShown() && mealDay === day) drawMeals();
   });
 }
 
 Object.assign(actions, {
+  "meal-undo"() {
+    const u = mealUndo;
+    if (!u) return;
+    clearTimeout(mealUndoTimer);
+    mealUndo = null;
+    u.run();
+    if (mealLogShown() && mealDay === u.day) drawMeals(); // the undo bar leaves, then the restored or removed foods move
+  },
   "meal-day"(d) {
     const next = keyToDate(mealDay);
     next.setDate(next.getDate() + Number(d.d));
@@ -4074,7 +4113,7 @@ Object.assign(actions, {
   "squad-chat"(d, btn) {
     btn.classList.remove("poke"); void btn.offsetWidth; btn.classList.add("poke");
     acBuzzSafe(12);
-    setTimeout(() => openEmberChat(d.who), 260);
+    setTimeout(() => openCoaching(d.who), 260);
   },
   "home-workout"(d, btn) {
     const open = $(".wk-card");
@@ -4575,11 +4614,16 @@ let foodCameraToken = 0; // bumped whenever the camera or a pending scan stops b
 let foodScanStep = "front"; // which side of the package the camera is for: "front" or "label"
 let foodScanProduct = null; // the name and brand from step one, read or typed
 
-function stopFoodCamera() {
+// keep: the two scan steps (front, then label) share one camera, so the browser only asks for permission once.
+function stopFoodCamera(keep = false) {
   foodCameraToken++;
+  if (!keep) releaseFoodStream();
+}
+function releaseFoodStream() {
   foodStream?.getTracks().forEach((t) => t.stop());
   foodStream = null;
 }
+const foodStreamLive = () => !!foodStream && foodStream.getVideoTracks().some((t) => t.readyState === "live");
 
 // Scanning is Sizzle's department: she reads the package and the label, and talks you through it.
 const SCAN_STEPS = {
@@ -4600,7 +4644,7 @@ function startProductScan() {
 
 // Live camera view. Without camera access, this falls back to the device's photo picker.
 async function openFoodCamera(message = "", step = foodScanStep) {
-  stopFoodCamera();
+  stopFoodCamera(true); // a live camera from the step before is reused below
   foodScanStep = step;
   const token = foodCameraToken;
   const hint = SCAN_STEPS[step].hint;
@@ -4626,7 +4670,7 @@ async function openFoodCamera(message = "", step = foodScanStep) {
   if (!navigator.mediaDevices?.getUserMedia) return fallback("The camera isn't available here. Choose a photo instead.");
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
+    stream = foodStreamLive() ? foodStream : await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
     });
   } catch (ex) {
@@ -4669,7 +4713,7 @@ async function pickLabelPhoto(file) {
 }
 
 async function sendLabelPhoto(image) {
-  stopFoodCamera();
+  stopFoodCamera(true); // kept for the next step; released once the label is read
   const token = foodCameraToken;
   const step = foodScanStep;
   const lines = SCAN_STEPS[step].reading;
@@ -4701,7 +4745,7 @@ async function sendLabelPhoto(image) {
       return openFoodCamera("", "label");
     }
     const { scanId, reading } = await api("food/scan", { body: { image, mediaType: "image/jpeg" } });
-    if (token === foodCameraToken) drawFoodScanReview(scanId, reading);
+    if (token === foodCameraToken) { releaseFoodStream(); drawFoodScanReview(scanId, reading); }
   } catch (ex) {
     if (token === foodCameraToken) openFoodCamera(ex.message, step);
   } finally {

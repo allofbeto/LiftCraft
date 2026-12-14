@@ -198,6 +198,7 @@ let journeyFresh = null; // how many days were showing before "earlier days" was
 let journeyDays = null; // Set of YYYY-MM-DD with a workout logged
 let journeyRest = { tokens: 0, days: new Set() }; // Firekeepers: how many are held, and the days they were spent on
 let journeyHeal = []; // [{from, to}]: injuries, each day of which earns an honorary workout star
+let journeyTrails = new Set(); // days with a saved GPS trail (a map icon shows on them)
 let journeyFeats = {}; // YYYY-MM-DD -> letters: g guided workout, m meal logged, b brain break
 
 async function loadJourneyDays() {
@@ -205,6 +206,7 @@ async function loadJourneyDays() {
     const p = await api("progress");
     journeyDays = new Set(p.days);
     journeyFeats = p.feats || {};
+    journeyTrails = new Set(p.trails || []);
     journeyHeal = p.healing || [];
     journeyRest = { tokens: p.rest?.tokens || 0, days: new Set(p.rest?.days || []) };
   } catch { /* the path just shows no lit days */ }
@@ -278,6 +280,9 @@ function playAwards(fresh, count, day, seen) {
     live = document.createElement("div");
     live.className = `jr-award t${count}`;
     live.innerHTML = `<span class="aw-medal">${STAR}</span><span class="aw-txt"><b>${FEAT_AWARD[c][0]}</b><small>${last ? FEAT_TIER[count] : FEAT_AWARD[c][1]}</small></span>`;
+    // Above the trail display, not over it: sit just over the top of the coin row (or today's bigger coin, whichever is higher).
+    const wrap = document.querySelector("#jr-weekwrap, .jr-weekwrap"), coin = document.querySelector(".jr-node.now .jr-coin");
+    if (wrap) box.style.bottom = `${Math.round(innerHeight - Math.min(wrap.getBoundingClientRect().top, coin ? coin.getBoundingClientRect().top : Infinity) + 30)}px`;
     box.append(live);
     shownAt = Date.now();
     calm = 0;
@@ -337,8 +342,10 @@ function weekScale() {
   if (!row) return;
   if (!row._scaling) { row._scaling = true; row.addEventListener("scroll", () => { if (!weekScaleQueued) { weekScaleQueued = true; requestAnimationFrame(() => { weekScaleQueued = false; weekScale(); }); } }, { passive: true }); }
   const mid = row.scrollLeft + row.clientWidth / 2;
-  let prev = 0.78;
+  let prev = 0.78, centre = null, best = Infinity;
   for (const n of row.querySelectorAll(".jr-node")) {
+    const off = Math.abs(n.offsetLeft + n.offsetWidth / 2 - mid);
+    if (off < best) { best = off; centre = n; }
     const d = Math.min(1, Math.abs(n.offsetLeft + n.offsetWidth / 2 - mid) / n.offsetWidth);
     const near = Math.abs(n.offsetLeft + n.offsetWidth / 2 - mid) < n.offsetWidth * 2.6; // only the trail in view animates
     if (n._near !== near) { n.classList.toggle("near", near); n._near = near; }
@@ -347,6 +354,17 @@ function weekScale() {
     const p = prev.toFixed(3);
     if (n._psc !== p) { n.style.setProperty("--psc", p); n._psc = p; }
     prev = +sc;
+  }
+  // The month of the coin in the middle, so scrolling back through the trail always says where you are.
+  const chip = $("#jr-month");
+  if (chip && centre?.dataset.day) {
+    const d = keyToDate(centre.dataset.day), now = new Date();
+    const text = d.toLocaleDateString("en-US", d.getFullYear() === now.getFullYear() ? { month: "long" } : { month: "long", year: "numeric" });
+    if (chip.textContent !== text) {
+      chip.textContent = text;
+      if (chip._ready && motionOK()) chip.animate([{ opacity: 0, transform: "translateY(3px)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
+      chip._ready = true;
+    }
   }
 }
 
@@ -456,6 +474,12 @@ const weekFlameHtml = (who) => `<div class="jr-hero wk-${who}" role="img" aria-l
   <span class="jr-hero-tag">${IDLE_NAMES[who]}'s week</span>
 </div>`;
 
+// A coin is colored when 2 of the 3 things happened that day: a workout, a brain break, a food log.
+function coinEarned(day) {
+  const f = journeyFeats[day] || "";
+  return ((journeyDays.has(day) || f.includes("g")) + f.includes("m") + f.includes("b")) >= 2;
+}
+
 function homeWeekHtml() {
   const g = game;
   const t = g.today;
@@ -472,10 +496,10 @@ function homeWeekHtml() {
     const wd = keyToDate(day).getDay();
     const rested = journeyRest.days.has(day);
     const heal = healing(day);
-    const lit = journeyDays.has(day) || rested || heal;
+    const lit = coinEarned(day) || rested || heal;
     const type = lit ? "lit" : o > 0 ? "ahead" : restWd(wd) && plan ? "rest" : o === 0 ? "today" : "missed";
     const fresh = journeyFresh != null && -o > journeyFresh; // revealed just now
-    nodes.push({ day, o, type, lit, rested, heal: heal && !journeyDays.has(day), feats: o > 0 ? "" : ((journeyFeats[day] || "") + (heal && !(journeyFeats[day] || "").includes("g") ? "g" : "")), rest: !lit && !!plan && restWd(wd), leader: leaderOf(day), fresh, fi: fresh ? -o - journeyFresh - 1 : 0 });
+    nodes.push({ day, o, type, lit, rested, heal: heal && !coinEarned(day), feats: o > 0 ? "" : ((journeyFeats[day] || "") + (heal && !(journeyFeats[day] || "").includes("g") ? "g" : "")), rest: !lit && !!plan && restWd(wd), leader: leaderOf(day), fresh, fi: fresh ? -o - journeyFresh - 1 : 0 });
   }
   // The next coin to light (today until today's workout is done, then tomorrow) is where the line stops burning.
   const me = nodes.findIndex((n) => n.o === (doneToday ? 1 : 0));
@@ -491,13 +515,14 @@ function homeWeekHtml() {
     const featNames = { g: "guided workout", m: "meal logged", b: "brain break" };
     const featTxt = n.feats ? `, ${[...n.feats].map((c) => featNames[c]).join(", ")}` : "";
     const state = featTxt + (n.rested ? ", ignited by a Firekeeper" : n.lit ? ", workout done" : n.rest ? ", rest day" : n.type === "missed" ? ", no workout" : "");
-    return `<div class="${cls}" style="${n.fresh ? `--i:${n.fi}` : ""}">
+    return `<div class="${cls}" data-day="${n.day}" style="${n.fresh ? `--i:${n.fi}` : ""}">
       ${n.o === 0 ? `<span class="jr-motes" aria-hidden="true">${Array.from({ length: 30 }, (_, k) => `<i style="--x:${((k * 31) % 60) - 30}px;--dx:${((k * 17) % 30) - 15}px;--d:${2 + (k * 7) % 6 * 0.45}s;--w:-${(k * 5) % 13 * 0.34}s;--s:${4 + (k * 3) % 6}px;--r:${50 + (k * 13) % 40}px"></i>`).join("")}</span>` : ""}
       <button type="button" class="jr-coin" ${n.o > 0 ? `disabled aria-label="${esc(dayLabel(n))}, not yet"` : `data-act="pick-coin" data-day="${n.day}" aria-pressed="false" aria-haspopup="menu" aria-label="${esc(dayLabel(n))}${state}"`}>
         <img class="c-up" src="/journey/coin-${n.lit ? n.leader : "silver"}.webp" width="400" height="400" alt="" draggable="false">
         <img class="c-down" src="/journey/coin-${n.lit ? n.leader : "silver"}-pressed.webp" width="400" height="400" alt="" draggable="false">
         ${badge ? `<span class="c-badge">${badge}</span>` : ""}
       </button>
+      ${n.o <= 0 && journeyTrails.has(n.day) ? `<button type="button" class="jr-map" data-cs="trails" data-day="${n.day}" aria-label="See your Trail Card from ${esc(dayLabel(n))}">${MAP_GLYPH}</button>` : ""}
       ${n.feats ? `<span class="jr-pips" aria-hidden="true">${["g", "m", "b"].map((c) => `<i class="${n.feats.includes(c) ? "on " : ""}p-${c}"></i>`).join("")}</span>` : ""}
       <span class="jr-label">${shortLabel(n)}</span>
     </div>`;
@@ -511,6 +536,7 @@ function homeWeekHtml() {
       </div>`).join("");
 
   return `<div class="jr-weekwrap" id="jr-weekwrap">
+    <span class="jr-month" id="jr-month" aria-live="polite"></span>
     <div class="jr-week" id="jr-week">
       ${journeyBack < JOURNEY_MAX ? `<button type="button" class="jr-earlier${journeyFresh != null ? " fresh" : ""}" data-act="more-days"><span>‹</span>Earlier days</button>` : ""}
       ${stones}
@@ -1002,7 +1028,7 @@ function restCandidates(today) {
   for (let o = -1; o >= -7; o--) {
     const day = addDay(today, o);
     const planned = plan && !plan.days.some((d) => d.weekday === keyToDate(day).getDay());
-    if (journeyDays.has(day) || journeyRest.days.has(day) || journeyFeats[day] || planned) continue;
+    if (coinEarned(day) || journeyRest.days.has(day) || planned) continue;
     out.push(day);
   }
   return out;
@@ -1105,22 +1131,23 @@ function openIgnite(day, from) {
   dlg.addEventListener("cancel", (e) => { e.preventDefault(); if (!busy) end(false); });
 
   // Stage two: hold the coin.
-  let p = 0, last = 0, holding = false, raf = 0, busy = false, done = false;
+  let p = 0, last = 0, holding = false, raf = 0, busy = false, done = false, buzz = 0, buzzed = 0;
   const paint = () => {
     stage.style.setProperty("--p", p.toFixed(3));
   };
   const frame = (t) => {
-    const dt = Math.min(64, t - (last || t));
+    const dt = Math.min(100, t - (last || t));
     last = t;
     p = holding ? Math.min(1, p + dt / IGNITE_HOLD_MS) : Math.max(0, p - dt / (IGNITE_HOLD_MS * 0.45)); // lets go: the fire dies down faster than it grew
     paint();
-    if (holding && Math.round(p * 100) % 12 === 0) try { navigator.vibrate?.(8); } catch { /* none */ }
+    if (holding && (buzz = Math.floor(p * 8)) !== buzzed) { buzzed = buzz; try { navigator.vibrate?.(8); } catch { /* none */ } }
     if (p >= 1 && !done) { finish(); return; }
     raf = holding || p > 0 ? requestAnimationFrame(frame) : 0;
   };
   const press = (e) => {
     if (done || busy) return;
     e.preventDefault();
+    try { keeper.setPointerCapture(e.pointerId); } catch { /* keys have no pointer */ } // a finger that drifts a little keeps holding
     holding = true;
     stage.classList.add("holding");
     if (!raf) { last = 0; raf = requestAnimationFrame(frame); }
@@ -1136,9 +1163,9 @@ function openIgnite(day, from) {
       const r = await api("game/rest", { body: { action: "apply", today: localKey(new Date()), day } });
       journeyRest.tokens = r.tokens;
       journeyRest.days.add(day);
-    } catch {
+    } catch (err) {
       done = false; busy = false; p = 0; paint(); stage.classList.remove("peak");
-      toast("Couldn't use the Firekeeper. Try again.");
+      toast(err?.message && err.message !== "Request failed." ? err.message : "Couldn't use the Firekeeper. Try again.");
       return;
     }
     keeper.disabled = true;

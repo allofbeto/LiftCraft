@@ -38,13 +38,14 @@ function openCardioSession(exId) {
   const list = exercises.filter((x) => x.kind === "cardio");
   if (!list.length) { openHomeCardio(); return; } // nothing to log against yet: add an activity first
   const last = list.find((x) => x.id === exId) || list.filter((x) => x.lastDay).sort((a, b) => b.lastDay.localeCompare(a.lastDay))[0] || list[0];
-  cs = { step: "setup", manual: false, tfmt: csSavedFmt(), exId: last.id, list, hist: null, today: [], lastStop: 0, dist: null, unit: last.distUnit || "mi", reps: 0 };
+  cs = { step: "setup", manual: false, tfmt: csSavedFmt(), exId: last.id, list, hist: null, today: [], lastStop: 0, dist: null, unit: last.distUnit || "mi", reps: 0, gps: false };
+  cs.gps = csGpsOk() && csGpsPref(last.id);
   csDraw();
   csLoadHist();
 }
 
 function csClose() {
-  if (cs) { clearInterval(cs.tick); clearInterval(cs.count); try { cs.wake?.release(); } catch { /* ignore */ } try { cs.audio?.close(); } catch { /* ignore */ } }
+  if (cs) { csGpsWipe(); clearInterval(cs.tick); clearInterval(cs.count); try { cs.wake?.release(); } catch { /* ignore */ } try { cs.audio?.close(); } catch { /* ignore */ } }
   cs = null;
   document.querySelector(".cs")?.remove();
   document.body.classList.remove("cs-open");
@@ -91,7 +92,7 @@ function csHistHtml() {
     <ul class="cs-recent">${recent}</ul>`;
 }
 
-const csDistField = () => !csTracksDist() ? "" : `<label class="cs-dist"><span>Distance per rep <button type="button" class="unit-btn" data-cs="unit">${cs.unit}</button><em>optional</em></span>
+const csDistField = () => !csTracksDist() || cs.gps ? "" : `<label class="cs-dist"><span>Distance per rep <button type="button" class="unit-btn" data-cs="unit">${cs.unit}</button><em>optional</em></span>
     <span class="cs-inwrap"><input name="dist" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 60" aria-label="Distance" value="${cs.dist ?? ""}">${csTrash()}</span></label>`;
 
 // A time as one tidy readout, in the format you pick: HH:MM:SS, MM:SS, or SS.ms (for sprints).
@@ -176,6 +177,7 @@ function csDrawSetup() {
       <div class="cs-hist cs-hist-after">${csHistHtml()}</div>`
     : `
       <div class="cs-hist">${csHistHtml()}</div>
+      ${csGpsToggleHtml()}
       ${csDistField()}
       <p class="cs-how">Press Start for a 3-2-1 countdown. Stop when you're done, and the rest between reps is timed for you.</p>
       <div class="cs-startbar">
@@ -233,12 +235,104 @@ async function csLoadHist() {
   else if (cs.step === "history") csDrawHistory();
 }
 
+// ---- GPS tracking (outdoor running and biking) ----
+// Private by design: the points live in memory until the run is saved, go to our server only with the saved run, and are
+// wiped on stop, cancel or close. The server trims the start and end, keeps a simplified line, and only the owner can read it.
+// GPS tracking is only offered for outdoor running and biking (the server enforces the same rule).
+const CS_OUT = /\b(run|running|jog|jogging|bik|bike|biking|bicycl|cycl|cycling|ride|riding)/i;
+const CS_IN = /stationary|recumbent|spin|treadmill|indoor|elliptical|trainer|machine|exercise bike|air bike|assault|peloton|stair/i;
+const csTrackable = (x) => !!x && CS_OUT.test(x.name) && !CS_IN.test(x.name);
+const csGpsOk = () => !!navigator.geolocation && csTracksDist() && csTrackable(csEx());
+const MAP_GLYPH = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7 9 4Z"/><path d="M9 4v13M15 7v13"/></svg>';
+const csGpsKey = (id) => `tr-cardio-gps:${id}`;
+const csGpsPref = (id) => { try { return localStorage.getItem(csGpsKey(id)) === "1"; } catch { return false; } };
+function csGpsSavePref(id, on) { try { on ? localStorage.setItem(csGpsKey(id), "1") : localStorage.removeItem(csGpsKey(id)); } catch { /* not remembered */ } }
+function csHav(a, b) {
+  const r = Math.PI / 180, dLa = (b[0] - a[0]) * r, dLn = (b[1] - a[1]) * r;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLn / 2) ** 2;
+  return 12742016 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+function csGpsToggleHtml() {
+  if (!csGpsOk()) return "";
+  const on = !!cs.gps;
+  return `<button type="button" class="cs-gps-toggle${on ? " on" : ""}" data-cs="gps" role="switch" aria-checked="${on}">
+    <span class="cs-gps-ic" aria-hidden="true">◎</span>
+    <span class="cs-gps-txt"><b>Track with GPS</b><small>${on ? "GPS is on during your run: it measures your route and gives you a Trail Card when you finish. Keep the screen on. Only you can see it, and the first and last 300 m are always hidden." : "Running or riding outside? Turn on GPS to measure your route and earn a Trail Card."}</small></span>
+    <i class="cs-sw" aria-hidden="true"></i></button>`;
+}
+// Moving time: the time on the clock, without the pauses.
+const csMovingMs = (at = Date.now()) => Math.max(0, (cs.paused ? cs.pauseAt : at) - cs.t0 - cs.pausedMs);
+function csGpsWatch() {
+  csGpsStop();
+  cs.pts = []; cs.cum = []; cs.gpsM = 0; cs.fixOk = false; cs.lastFix = null;
+  try { cs.watch = navigator.geolocation.watchPosition(csGpsFix, csGpsErr, { enableHighAccuracy: true, maximumAge: 1000, timeout: 20000 }); }
+  catch { cs.gps = false; }
+}
+function csGpsStop() { if (cs && cs.watch != null) { try { navigator.geolocation.clearWatch(cs.watch); } catch { /* ignore */ } cs.watch = null; } }
+function csGpsWipe() { csGpsStop(); if (cs) { cs.pts = null; cs.cum = null; cs.gpsM = 0; cs.lastFix = null; } }
+function csGpsFix(pos) {
+  if (!cs || !cs.gps) return;
+  const { latitude: lat, longitude: lng, accuracy, altitude, altitudeAccuracy } = pos.coords;
+  cs.fixOk = accuracy <= 30; // anything vaguer than 30 m would draw a wobbly line
+  if (cs.fixOk) cs.lastFix = [lat, lng];
+  if (!cs.fixOk || cs.step !== "run" || !cs.pts || cs.paused) return; // while paused, nothing is recorded
+  const alt = Number.isFinite(altitude) && (altitudeAccuracy == null || altitudeAccuracy <= 25) ? Math.round(altitude * 10) / 10 : null;
+  const p = [lat, lng, Math.max(0, Math.round(csMovingMs(pos.timestamp) / 1000)), alt], last = cs.pts.at(-1);
+  if (last) {
+    const d = csHav(last, p), dt = p[2] - last[2];
+    if (d < Math.max(3, accuracy * 0.4) || (dt > 0 && d / dt > 25)) return; // standing still, or a GPS jump
+    cs.gpsM += d;
+  }
+  if (cs.pts.length < 5800) { cs.pts.push(p); cs.cum.push(cs.gpsM); }
+}
+function csGpsErr(err) {
+  if (!cs) return;
+  cs.fixOk = false;
+  if (err.code === 1) { // permission denied
+    csGpsWipe(); cs.gps = false; csGpsSavePref(cs.exId, false);
+    toast("Location is off for TorchRep, so distance won't be tracked. You can allow it in your browser settings.", { error: true });
+    if (cs.step === "run") csDrawRun();
+  }
+}
+const csGpsDist = () => +(cs.gpsM / METERS[cs.unit]).toFixed(cs.unit === "m" ? 0 : 3);
+const csPaceText = (sec, meters) => (meters >= 20 && sec > 0 ? cardioPace({ durationSec: Math.round(sec), distance: meters / METERS[cs.unit], distanceUnit: cs.unit }) : "–");
+// The pace over about the last 20 seconds of moving.
+function csCurrentPace() {
+  const P = cs.pts, C = cs.cum, n = P?.length || 0;
+  if (n < 2) return "–";
+  const t1 = P[n - 1][2];
+  for (let i = n - 2; i >= 0; i--) if (t1 - P[i][2] >= 20) return csPaceText(t1 - P[i][2], C[n - 1] - C[i]);
+  return "–";
+}
+// A live map of the run so far: no map tiles, just the line you're drawing.
+function csLiveMapHtml() {
+  const P = cs.pts;
+  if (!P || P.length < 2) return `<p class="cs-lm-wait">${cs.fixOk ? "Run a few steps and your route appears here" : "Looking for a GPS signal…"}</p>`;
+  const W = 320, H = 170, { pts } = rtFit(P, W, H, 22, 18, 18);
+  const d = pts.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(""), a = pts[0], b = pts.at(-1);
+  let grid = ""; for (let x = 40; x < W; x += 40) grid += `M${x},0V${H}`; for (let y = 34; y < H; y += 34) grid += `M0,${y}H${W}`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Your route so far"><path d="${grid}" class="lm-grid"/><path d="${d}" class="lm-line"/>
+    <circle cx="${a[0]}" cy="${a[1]}" r="4" class="lm-a"/><circle cx="${b[0]}" cy="${b[1]}" r="6" class="lm-b${cs.paused ? " paused" : ""}"/></svg>`;
+}
+function csGpsReadout() {
+  const d = document.querySelector("[data-gd]"), p = document.querySelector("[data-gp]"), n = document.querySelector("[data-gn]");
+  if (!d || !cs?.gps) return;
+  d.textContent = `${fmtWeightNum(+(cs.gpsM / METERS[cs.unit]).toFixed(2))} ${cs.unit}`;
+  p.textContent = csPaceText(csMovingMs() / 1000, cs.gpsM);
+  const c = document.querySelector("[data-gc]"); if (c) c.textContent = cs.paused ? "–" : csCurrentPace();
+  n.textContent = cs.paused ? "Paused · not recording" : cs.fixOk ? "GPS on · recording" : "Finding GPS… head outside if you're indoors";
+  n.classList.toggle("ok", !!cs.fixOk && !cs.paused);
+  const lm = document.querySelector("[data-lm]");
+  if (lm && Date.now() - (cs.mapAt || 0) > 1000) { cs.mapAt = Date.now(); lm.innerHTML = csLiveMapHtml(); }
+}
+
 // ---- the countdown, the run, the rest ----
 function csPressStart() {
   const f = document.querySelector(".cs-dist input"); if (f) cs.dist = f.value.trim() === "" ? null : Number(f.value);
   const gap = cs.lastStop ? (Date.now() - cs.lastStop) / 1000 : null;
   cs.restSec = gap != null && gap <= CS_REST_GAP && cs.today.length ? Math.round(gap) : null; // rest only exists between reps
   cs.step = "count"; cs.n = 3;
+  if (cs.gps) csGpsWatch(); // the permission prompt and the first fix happen during the countdown
   csDrawCount(); csBeep(520, 160); try { navigator.vibrate?.(30); } catch { /* ignore */ }
   clearInterval(cs.count);
   cs.count = setInterval(() => {
@@ -257,7 +351,7 @@ function csSkip() {
 }
 
 async function csGo() {
-  cs.step = "run"; cs.t0 = Date.now(); cs.pendingSec = null;
+  cs.step = "run"; cs.t0 = Date.now(); cs.pendingSec = null; cs.paused = false; cs.pausedMs = 0; cs.pauseAt = 0; cs.mapAt = 0; cs.trail = null;
   try { cs.wake = await navigator.wakeLock?.request("screen"); } catch { /* optional */ }
   csBeep(988, 320); try { navigator.vibrate?.([70, 30, 70]); } catch { /* ignore */ }
   csDrawRun();
@@ -267,7 +361,7 @@ async function csGo() {
 
 function csTick() {
   if (!cs) return;
-  if (cs.step === "run") { const t = document.querySelector(".cs-time"); if (t) t.textContent = csTenths((Date.now() - cs.t0) / 1000); }
+  if (cs.step === "run") { const t = document.querySelector(".cs-time"); if (t) t.textContent = csTenths(csMovingMs() / 1000); csGpsReadout(); }
   else if (cs.step === "rest") { const t = document.querySelector(".cs-resting b"); if (t) t.textContent = csClock((Date.now() - cs.lastStop) / 1000); }
 }
 
@@ -285,16 +379,23 @@ function csDrawRun() {
       <p class="cs-phase work">Rep ${rep}</p>
       ${cs.restSec != null ? `<p class="cs-round">Rested ${csClock(cs.restSec)}</p>` : ""}
       <div class="cs-time">0:00.0</div>
-      ${cs.dist && csTracksDist() ? `<p class="cs-sub">${fmtWeightNum(cs.dist)} ${cs.unit}</p>` : ""}
+      ${cs.gps ? `<div class="cs-gpsread"><b data-gd>0 ${cs.unit}</b>
+          <div class="cs-gpspace"><span><small>Average</small><b data-gp>\u2013</b></span><span><small>Current</small><b data-gc>\u2013</b></span></div>
+          <small data-gn>Finding GPS\u2026</small></div><div class="cs-livemap" data-lm>${csLiveMapHtml()}</div>`
+        : cs.dist && csTracksDist() ? `<p class="cs-sub">${fmtWeightNum(cs.dist)} ${cs.unit}</p>` : ""}
     </div>
-    <div class="cs-startbar"><button type="button" class="cs-stop" data-cs="stop"><span class="cs-sq" aria-hidden="true"></span><b>${cs.pendingSec ? "Retry" : "Stop"}</b></button></div>`, "cs-liveview work");
+    <div class="cs-startbar cs-runbtns">${cs.pendingSec ? "" : `<button type="button" class="cs-pause" data-cs="pause" aria-pressed="false"><b>Pause</b></button>`}<button type="button" class="cs-stop" data-cs="stop"><span class="cs-sq" aria-hidden="true"></span><b>${cs.pendingSec ? "Retry" : "Stop"}</b></button></div>`, "cs-liveview work");
 }
 
 async function csStop(btn) {
   if (cs.pendingSec == null) {
     clearInterval(cs.tick);
-    cs.pendingSec = Math.max(1, Math.round((Date.now() - cs.t0) / 1000));
-    cs.stoppedAt = Date.now();
+    const now = Date.now();
+    if (cs.paused) { cs.pausedMs += now - cs.pauseAt; cs.paused = false; }
+    cs.pendingSec = Math.max(1, Math.round(csMovingMs(now) / 1000)); // the run's moving time
+    cs.trail = { startedAt: cs.t0, endedAt: now, elapsedSec: Math.max(cs.pendingSec, Math.round((now - cs.t0) / 1000)), movingSec: cs.pendingSec };
+    cs.stoppedAt = now;
+    csGpsStop(); // the points stay in memory until the rep is saved (or discarded)
     try { cs.wake?.release(); } catch { /* ignore */ }
     csBeep(784, 260); try { navigator.vibrate?.([60, 40, 160]); } catch { /* ignore */ }
     const t = document.querySelector(".cs-time"); if (t) t.textContent = csTenths(cs.pendingSec);
@@ -302,10 +403,16 @@ async function csStop(btn) {
   btn.disabled = true;
   try {
     const today = localKey(new Date());
-    const body = { day: today, loggedAt: nowStamp(today), durationSec: cs.pendingSec, distance: csTracksDist() && cs.dist ? cs.dist : "", distanceUnit: cs.unit, restSec: cs.restSec };
+    const gpsUsed = !!cs.gps && cs.gpsM >= 30 && csGpsDist() > 0;
+    const body = { day: today, loggedAt: nowStamp(today), durationSec: cs.pendingSec, distance: gpsUsed ? csGpsDist() : cs.gps ? "" : csTracksDist() && cs.dist ? cs.dist : "", distanceUnit: cs.unit, restSec: cs.restSec };
+    if (gpsUsed) { body.route = cs.pts; body.trail = cs.trail; }
     const { set } = await api(`exercises/${cs.exId}/sets`, { body });
+    const noFix = cs.gps && !gpsUsed;
+    if (set.hasRoute) { refreshTrailDays(); setTimeout(() => tcReveal(set.id), 900); } // the new Trail Card
+    csGpsWipe();
     cs.today.push(set); cs.reps += 1; cs.lastStop = cs.stoppedAt; cs.pendingSec = null; cs.step = "rest";
     csDrawRest();
+    if (noFix) toast("GPS couldn't measure that one, so only the time was saved.");
     clearInterval(cs.tick); cs.tick = setInterval(csTick, 250);
   } catch (ex) {
     btn.disabled = false;
@@ -406,8 +513,8 @@ function csDrawHistory() {
     ${csChartHtml(days, from, spanDays)}
     <p class="cs-label">Day by day</p>
     <div class="cs-days">${[...days].reverse().map((d) => `
-      <details class="cs-day"><summary><span class="cs-dd">${esc(csDayLong(d.day))}</span><span>${d.n} rep${d.n === 1 ? "" : "s"}</span><b>avg ${csAvgText(d.avg)}</b><span class="cs-chev" aria-hidden="true">\u2304</span></summary>
-        <ul class="cs-recent cs-reps">${d.sets.map((s, i) => `<li><span>#${i + 1}</span><b>${fmtCardioTime(s.durationSec)}</b><span>${s.distance ? `${fmtWeightNum(s.distance)} ${s.distanceUnit}` : "\u2013"}</span><span class="r">${s.restSec != null ? `rested ${csClock(s.restSec)}` : ""}</span></li>`).join("")}</ul>
+      <details class="cs-day"><summary><span class="cs-dd">${esc(csDayLong(d.day))}${d.sets.some((x) => x.hasRoute) ? ` <i class="cs-mapi" title="Trail Card earned" aria-label="Trail Card earned">${MAP_GLYPH}</i>` : ""}</span><span>${d.n} rep${d.n === 1 ? "" : "s"}</span><b>avg ${csAvgText(d.avg)}</b><span class="cs-chev" aria-hidden="true">\u2304</span></summary>
+        <ul class="cs-recent cs-reps">${d.sets.map((s, i) => `<li><span>#${i + 1}</span><b>${fmtCardioTime(s.durationSec)}</b><span>${s.distance ? `${fmtWeightNum(s.distance)} ${s.distanceUnit}` : "\u2013"}</span><span class="r">${s.hasRoute ? `<button type="button" class="cs-routebtn" data-cs="route" data-id="${s.id}" aria-label="See Trail Card">\u25ce Card</button>` : s.restSec != null ? `rested ${csClock(s.restSec)}` : ""}</span></li>`).join("")}</ul>
         <p class="cs-daynote">Best ${fmtCardioTime(d.best)}${d.rest != null ? ` \u00b7 avg rest ${csClock(d.rest)}` : ""}</p>
       </details>`).join("")}</div>`}`, "cs-historyview");
 }
@@ -443,8 +550,9 @@ function csShowTip(bar) {
   const wrap = bar.closest(".cs-chart"), tip = wrap?.querySelector(".cs-tip");
   if (!tip) return;
   tip.textContent = bar.dataset.tip; tip.hidden = false;
-  const pct = Number(bar.dataset.cx);
-  tip.style.left = `${Math.min(78, Math.max(22, pct))}%`;
+  // Centered over the bar, but never past either edge of the chart (it wraps rather than running off the screen).
+  const full = wrap.clientWidth, half = tip.offsetWidth / 2;
+  tip.style.left = `${Math.min(full - half, Math.max(half, (Number(bar.dataset.cx) / 100) * full))}px`;
   wrap.querySelectorAll(".cs-bar.hot").forEach((x) => x.classList.remove("hot")); bar.classList.add("hot");
 }
 document.addEventListener("pointerover", (e) => { const b = e.target.closest?.(".cs-bar"); if (b) csShowTip(b); });
@@ -466,7 +574,17 @@ document.addEventListener("click", (e) => {
     if ((cs.step === "run" || cs.step === "count") && !confirm("Throw away this rep? It hasn't been saved.")) return;
     return csClose();
   }
+  if (k === "route") return tcOpen(Number(b.dataset.id));
+  if (k === "trails") return b.dataset.day ? tcDay(b.dataset.day) : openAtlas();
   if (!cs) return;
+  if (k === "gps") { cs.gps = !cs.gps; csGpsSavePref(cs.exId, cs.gps); return csDrawSetup(); }
+  if (k === "pause") { // the clock and the recording both stop until you resume
+    if (cs.step !== "run") return;
+    if (!cs.paused) { cs.paused = true; cs.pauseAt = Date.now(); } else { cs.pausedMs += Date.now() - cs.pauseAt; cs.paused = false; }
+    b.querySelector("b").textContent = cs.paused ? "Resume" : "Pause"; b.setAttribute("aria-pressed", String(cs.paused));
+    document.querySelector(".cs")?.classList.toggle("paused", cs.paused); csBeep(cs.paused ? 520 : 760, 120);
+    return;
+  }
   if (k === "start") return csPressStart();
   if (k === "cleardist") { const f = b.closest(".cs-dist, .cs-distrow")?.querySelector("input"); if (f) { f.value = ""; f.focus(); } cs.dist = null; csSetNoDist(cs.exId, true); return; }
   if (k === "unitset") { cs.unit = b.dataset.u; b.parentElement.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); return; }
@@ -476,7 +594,7 @@ document.addEventListener("click", (e) => {
   if (k === "hback") { cs.step = "setup"; return csDrawSetup(); }
   if (k === "hrange") { cs.hrange = b.dataset.r; return csDrawHistory(); }
   if (k === "how") { cs.manual = b.dataset.how === "manual"; return csDrawSetup(); }
-  if (k === "cancel") { clearInterval(cs.count); cs.step = cs.today.length ? "rest" : "setup"; return csDraw(); }
+  if (k === "cancel") { clearInterval(cs.count); csGpsWipe(); cs.step = cs.today.length ? "rest" : "setup"; return csDraw(); }
   if (k === "stop") return csStop(b);
   if (k === "finish") return csFinish();
   if (k === "unit") {
@@ -551,7 +669,19 @@ function cardioMake(it) {
   return el;
 }
 
-function cardioMount() { cd.els = new Map(); cd.page = 0; cd.q = ""; cardioRender(false); }
+function cardioMount() {
+  cd.els = new Map(); cd.page = 0; cd.q = ""; cardioRender(false);
+  const grid = document.querySelector("#cd-grid");
+  if (grid) { [...grid.children].forEach((t, i) => t.style.setProperty("--i", i)); grid.classList.add("first"); setTimeout(() => grid.classList.remove("first"), 3200); } // tiles arrive one by one the first time only
+}
+// Refresh the goal card's contents without replacing it (a new element would replay its entrance and flicker).
+function cardioGoalUpdate() {
+  const old = document.querySelector(".cd-goal");
+  if (!old) return;
+  const t = document.createElement("template"); t.innerHTML = cardioGoalHtml();
+  const next = t.content.firstElementChild;
+  old.className = next.className; old.innerHTML = next.innerHTML;
+}
 
 function cardioRender(animate = true) {
   const grid = document.querySelector("#cd-grid");

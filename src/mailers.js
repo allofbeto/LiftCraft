@@ -454,6 +454,42 @@ That makes ${total} beta tester applications.`,
     };
   },
 
+  // To a beta tester when the owner marks their feedback done and chooses to tell them what was done.
+  feedback_done({ firstName, topic, note, original, siteUrl }) {
+    const site = siteUrl || "https://torchrep.com";
+    const quote = (text) =>
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;"><tr><td style="border-left:4px solid ${FIRE};background:${CREAM};border-radius:0 14px 14px 0;padding:14px 18px;font-size:15px;line-height:1.55;color:${INK_2};">${esc(text).replace(/\n/g, "<br>")}</td></tr></table>`;
+    return {
+      subject: `You sparked a change! \u2014 ${topic}`,
+      html: brandLayout({
+        siteUrl: site,
+        preheader: `Here's what we did about your feedback on ${topic}.`,
+        heading: "You sparked a change!",
+        body:
+          bp(`${esc(greet(firstName))}`) +
+          bp(`Thanks for telling us about <strong style="color:${INK};">${esc(topic)}</strong>. Because you took the time, we did something about it. Here's what happened:`) +
+          quote(note) +
+          (original ? bp(`<span style="font-size:13px;color:${MUTED};">What you sent us:</span>`) + `<p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:${MUTED};font-style:italic;">\u201c${esc(original)}\u201d</p>` : "") +
+          bp("Keep the feedback coming. Every note helps the whole Squad get better.") +
+          bbutton(site, "Open TorchRep") +
+          signoff(),
+        footer: "You're getting this because you sent feedback from the TorchRep app.",
+      }),
+      text: `${greet(firstName)}
+
+Thanks for telling us about "${topic}". Because you took the time, we did something about it. Here's what happened:
+
+${note}
+${original ? `\nWhat you sent us: "${original}"\n` : ""}
+Keep the feedback coming. Every note helps the whole Squad get better.
+
+Open TorchRep: ${site}
+
+See you soon,
+Torch & the Squad`,
+    };
+  },
+
   // To the site owner (WAITLIST_TO) when a beta tester sends feedback from the app.
   feedback({ name, email, kind, message, page, device }) {
     const label = { bug: "Bug", idea: "Idea" }[kind] || "Feedback";

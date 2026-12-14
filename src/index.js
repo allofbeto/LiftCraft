@@ -9,6 +9,8 @@ import { isSiteHost, handleWaitlist, handleBeta } from "./site.js";
 import { handleAccount } from "./account.js";
 import { withSecurityHeaders, rejectCrossSite } from "./security.js";
 import { setRow, convertNoteSets, createSet, updateSet, deleteSet } from "./sets.js";
+import { getRoute, updateCard, deleteRoute, listRoutes } from "./routes.js";
+import { handleTiles } from "./tiles.js";
 import { handleCoach } from "./coach.js";
 import { recordAi } from "./usage.js";
 import { MEASURES, guessMeasure } from "./measure.js";
@@ -1266,7 +1268,7 @@ async function handleData(request, env, url, user) {
   if (resource === "focus" && method === "GET") return json(await trainingFocus(env, user, url));
 
   if (resource === "progress" && method === "GET") {
-    const [days, ex, meals, brain, guided, restDays, tokens, hurt] = await Promise.all([
+    const [days, ex, meals, brain, guided, restDays, tokens, hurt, trailDays] = await Promise.all([
       env.DB.prepare(
         "SELECT DISTINCT day FROM exercise_days WHERE user_id = ? ORDER BY day DESC",
       ).bind(user.id).all(),
@@ -1277,12 +1279,13 @@ async function handleData(request, env, url, user) {
       env.DB.prepare("SELECT day FROM rest_days WHERE user_id = ?").bind(user.id).all(),
       env.DB.prepare("SELECT rest_tokens AS t FROM users WHERE id = ?").bind(user.id).first(),
       env.DB.prepare("SELECT started_day AS \"from\", healed_day AS \"to\" FROM injuries WHERE user_id = ?").bind(user.id).all(),
+      env.DB.prepare("SELECT DISTINCT s.day FROM set_routes r JOIN sets s ON s.id = r.set_id WHERE r.user_id = ?").bind(user.id).all(),
     ]);
     // feats: per day, which of the three celebrated things happened: g guided workout, m a meal logged, b a brain break.
     const feats = {};
     const mark = (rows, ch) => { for (const r of rows.results) if (r.day) feats[r.day] = (feats[r.day] || "") + ch; };
     mark(guided, "g"); mark(meals, "m"); mark(brain, "b");
-    return json({ days: days.results.map((r) => r.day), exerciseCount: ex.c, feats, rest: { tokens: tokens?.t || 0, days: restDays.results.map((r) => r.day) }, healing: hurt.results });
+    return json({ days: days.results.map((r) => r.day), exerciseCount: ex.c, feats, rest: { tokens: tokens?.t || 0, days: restDays.results.map((r) => r.day) }, healing: hurt.results, trails: trailDays.results.map((r) => r.day) });
   }
 
   if (resource === "nutrition" && method === "GET") {
@@ -1571,7 +1574,7 @@ async function handleData(request, env, url, user) {
       x.autoAssists = Object.keys(auto).filter((r) => auto[r] >= 0.5 && auto[r] < 1);
       await convertNoteSets(env, { userId: user.id, exerciseId: id });
       const [s, n] = await Promise.all([
-        env.DB.prepare("SELECT * FROM sets WHERE exercise_id = ? ORDER BY day, logged_at IS NULL, logged_at, id").bind(id).all(),
+        env.DB.prepare("SELECT s.*, EXISTS(SELECT 1 FROM set_routes r WHERE r.set_id = s.id) AS has_route FROM sets s WHERE s.exercise_id = ? ORDER BY day, logged_at IS NULL, logged_at, id").bind(id).all(),
         env.DB.prepare("SELECT day, note FROM day_notes WHERE exercise_id = ?").bind(id).all(),
       ]);
       const notes = Object.fromEntries(n.results.map((r) => [r.day, r.note]));
@@ -1651,7 +1654,14 @@ async function handleData(request, env, url, user) {
     });
   }
 
+  if (resource === "routes" && !rawId && method === "GET") return listRoutes(env, user, url);
+
   if (resource === "sets" && id) {
+    if (sub === "route") {
+      if (method === "GET") return getRoute(env, user, id);
+      if (method === "PUT") return updateCard(env, user, id, body);
+      if (method === "DELETE") return deleteRoute(env, user, id);
+    }
     if (method === "PUT") return updateSet(env, user, id, body);
     if (method === "DELETE") return deleteSet(env, user, id);
   }
@@ -1659,7 +1669,7 @@ async function handleData(request, env, url, user) {
   return json({ error: "Not found." }, 404);
 }
 
-const DATA_ROUTES = /^\/api\/(feedback|news|workouts|squad|feed|avatar|trophies|challenge|game|water|puzzles|coach|library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|sets)(\/|$)/;
+const DATA_ROUTES = /^\/api\/(feedback|news|workouts|squad|feed|avatar|trophies|challenge|game|water|puzzles|coach|library|catalog|focus|progress|nutrition|goals|body|recipes|meals|reorder|color|move|folders|exercises|sets|routes)(\/|$)/;
 const READ_ONLY = "You're viewing this account as an admin, so it's read-only.";
 
 async function handleApi(request, env, url, ctx) {
@@ -1671,7 +1681,7 @@ async function handleApi(request, env, url, ctx) {
   const open = await handleAuth(request, env, url, ctx); // sign-up, log-in, reset, ...
   if (open) return open;
 
-  const area = url.pathname.match(/^\/api\/(food|admin|account)\//)?.[1] ?? (DATA_ROUTES.test(url.pathname) ? "data" : null);
+  const area = url.pathname.match(/^\/api\/(food|admin|account|tiles)\//)?.[1] ?? (DATA_ROUTES.test(url.pathname) ? "data" : null);
   // The admin API only answers on the admin site, and the admin site only serves the admin API.
   if (!area || (area === "admin") !== isAdminHost(url)) return json({ error: "Not found." }, 404);
 
@@ -1687,6 +1697,8 @@ async function handleApi(request, env, url, ctx) {
       return handleAccount(request, env, url, ctx, user);
     case "food":
       return handleFood(request, url, env, user);
+    case "tiles":
+      return handleTiles(request, env, url, ctx, user);
     default:
       if (url.pathname === "/api/feedback") return handleFeedback(request, env, ctx, user);
       if (url.pathname === "/api/news" || url.pathname === "/api/news/seen") return handleNews(request, env, url, user);

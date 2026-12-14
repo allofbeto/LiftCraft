@@ -89,8 +89,15 @@ const squadQueue = [];
 let squadBusy = false;
 let lastSmallAt = 0;
 
+let squadWaiting = false;
 function squadNext() {
-  if (squadBusy || !squadQueue.length) return;
+  if (squadBusy || squadWaiting || !squadQueue.length) return;
+  // Torch's win pop sits in the same spot at the top: the banner waits its turn rather than covering him.
+  if (document.querySelector(".win-pop:not(.out)")) {
+    squadWaiting = true;
+    setTimeout(() => { squadWaiting = false; squadNext(); }, 350);
+    return;
+  }
   squadBusy = true;
   const item = squadQueue.shift();
   const done = () => {
@@ -137,8 +144,15 @@ function hostChip(chip) {
   if (chip.showPopover && !chip.matches(":popover-open")) chip.showPopover();
 }
 
+// Torch's own popup (a question about the exercise) shares the top of the screen with the squad's banners. While a banner is up it
+// steps aside instead of being covered, and comes back when the banners are done.
+function yieldTorchPeek(on) {
+  document.querySelector("#torch-peek")?.classList.toggle("yield", on);
+}
+
 function showSmall({ moment, line, headline = "", headlineIcon = "", highlight = false, calm = false, actions, essential, onClose }, done) {
   const chip = (squadChipEl ||= document.querySelector("#squad-chip"));
+  yieldTorchPeek(true);
   // Follows dialogs that open or close while the banner is up.
   const dialogs = new MutationObserver(() => hostChip(chip));
   const img = chip.querySelector("img");
@@ -169,6 +183,7 @@ function showSmall({ moment, line, headline = "", headlineIcon = "", highlight =
       chip.style.removeProperty("--drag");
       if (chip.matches?.(":popover-open")) chip.hidePopover();
       onClose?.();
+      if (!squadQueue.length) yieldTorchPeek(false); // the next banner, if any, keeps Torch waiting
       done();
     };
     if (!motionOK()) return away();
@@ -353,6 +368,16 @@ const TORCH_FACE = { "rep-pr": "torch-excited", e1rm: "torch-excited", heavier: 
 function showSetWin(win, set, exerciseId) {
   setWins.set(set.id, win);
   lastWins.set(exerciseId, { win, at: Date.now() });
+  // A banner from the squad may be on screen (Blaze's streak, a PR): wait for it to clear instead of landing on top of it.
+  let tries = 0;
+  const when = () => {
+    if ((squadBusy || squadQueue.length) && tries++ < 30) return void setTimeout(when, 300);
+    presentWin(win);
+  };
+  when();
+}
+
+function presentWin(win) {
   document.querySelector(".win-pop")?.remove();
   const lines = TORCH_WINS[win.kind];
   const el = document.createElement("div");
@@ -550,7 +575,7 @@ function torchPeek({ face, line, actions, linger = 0, onShow, onHide }) {
     removeEventListener("hashchange", gone);
     onHide?.();
     const away = () => {
-      peek.classList.remove("open", "leaving");
+      peek.classList.remove("open", "leaving", "yield");
       if (peek.matches?.(":popover-open")) peek.hidePopover();
     };
     if (!motionOK()) return away();
@@ -573,6 +598,7 @@ function torchPeek({ face, line, actions, linger = 0, onShow, onHide }) {
   if (linger) timer = setTimeout(gone, linger);
   clearTimeout(torchPeekAway); // the next line replaces the last one's slide-out
   peek.classList.remove("open", "leaving");
+  peek.classList.toggle("yield", squadBusy || squadQueue.length > 0); // a banner is up: wait behind it
   if (peek.showPopover && !peek.matches(":popover-open")) peek.showPopover();
   void peek.offsetWidth;
   peek.classList.add("open");

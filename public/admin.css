@@ -205,3 +205,14 @@ dialog#drawer a:not(.adm-btn) { color:var(--accent); }
 .adm-list { grid-template-columns:minmax(0, 1fr); }
 
 #news-form input, #news-form textarea { font:inherit; font-size:16px; padding:8px 10px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:inherit; width:100%; box-sizing:border-box; display:block; margin-top:4px; }
+
+.adm-done { display:grid; gap:12px; margin:14px 0; padding:14px; border-radius:12px; border:1px solid var(--line); background:var(--bg); }
+.adm-done label { display:grid; gap:6px; font-weight:600; }
+.adm-done input, .adm-done textarea { width:100%; font:inherit; padding:9px 11px; border-radius:10px; border:1px solid var(--line); background:var(--card, #fff); color:inherit; resize:vertical; }
+.adm-done-hint { margin:0; font-size:13px; }
+.adm-notice { margin:8px 0; padding:8px 12px; border-radius:10px; background:color-mix(in srgb, #3a9d47 14%, transparent); font-weight:600; }
+
+.adm-reply { margin:14px 0; padding:12px 14px; border-radius:12px; border:1px solid color-mix(in srgb, #3a9d47 45%, var(--line)); background:color-mix(in srgb, #3a9d47 8%, var(--bg)); }
+.adm-reply-h { margin:0; font-size:12px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:#2f7d3a; }
+.adm-reply-s { margin:4px 0 8px; font-weight:700; }
+.adm-reply blockquote { margin:0; padding:0 0 0 12px; border-left:3px solid #3a9d47; white-space:pre-wrap; }

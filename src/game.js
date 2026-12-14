@@ -156,13 +156,14 @@ function dayFacts(log) {
   const days = new Map();
   const best = new Map(); // heaviest set so far per exercise, in lb
   const get = (day) => {
-    if (!days.has(day)) days.set(day, { sets: 0, any: 0, cardioSec: 0, prs: new Set(), exercises: new Set(), dayBest: new Map() });
+    if (!days.has(day)) days.set(day, { sets: 0, any: 0, cardioSec: 0, prs: new Set(), exercises: new Set(), setsBy: new Map(), dayBest: new Map() });
     return days.get(day);
   };
   for (const s of log.sets) {
     const f = get(s.day);
     f.any++;
     f.exercises.add(s.ex);
+    f.setsBy.set(s.ex, (f.setsBy.get(s.ex) || 0) + 1);
     if (s.kind === "cardio") f.cardioSec += s.sec || 0;
     else f.sets++;
     if (s.weight != null && s.kind !== "cardio" && !s.style) {
@@ -205,10 +206,13 @@ function questsFor(day, log, facts) {
   // A planned workout with what's hurting taken out. Nothing left: no workout quest that day.
   const planQuest = (d) => {
     const all = d.exercises.map((e) => e.exerciseId);
-    const ids = hurt ? all.filter((id) => !hurt.avoid.has(id)) : all;
-    if (!ids.length) return null;
-    const done = ids.filter((id) => f?.exercises.has(id)).length;
-    return q("plan", "torch", `Finish ${d.name}${ids.length < all.length ? " (adjusted)" : ""}`, done, ids.length, { unit: "exercises", next: ids.find((id) => !f?.exercises.has(id)) ?? null });
+    const list = hurt ? d.exercises.filter((e) => !hurt.avoid.has(e.exerciseId)) : d.exercises;
+    if (!list.length) return null;
+    // An exercise is finished when every planned set is logged. One finished exercise is enough for the workout to count:
+    // people get hurt mid-workout, or have a bad day, and still showed up.
+    const finished = list.filter((e) => (f?.setsBy.get(e.exerciseId) || 0) >= (e.sets || 1));
+    const next = list.find((e) => !finished.includes(e));
+    return q("plan", "torch", `Finish ${d.name}${list.length < all.length ? " (adjusted)" : ""}`, finished.length, list.length, { unit: "exercises", done: finished.length >= 1, next: next?.exerciseId ?? null });
   };
   let training = null;
   let shownDay = planDay;
@@ -521,7 +525,16 @@ export async function handleGame(request, env, user, url, { resource, sub, metho
       if (!validDay(day) || day > today || day < addDays(today, -REST_BACK)) return json({ error: "Pick a day from the last week." }, 400);
       const log = await loadLog(env, user.id);
       const facts = dayFacts(log);
-      if (log.rest.has(day) || dayCounts(day, log, facts)) return json({ error: "That day already counts." }, 409);
+      // Same rule as the coin: 2 of 3 (workout, brain break, food log) colors it, or a rest day / planned rest / injury.
+      const things = await env.DB.prepare(
+        `SELECT (SELECT 1 FROM meal_items WHERE user_id = ?1 AND day = ?2 LIMIT 1) AS m,
+                (SELECT 1 FROM puzzle_solves WHERE user_id = ?1 AND day = ?2 LIMIT 1) AS b,
+                (SELECT 1 FROM feed WHERE user_id = ?1 AND kind = 'workout' AND json_extract(data, '$.day') = ?2 LIMIT 1) AS g`,
+      ).bind(user.id, day).first();
+      const earned = (((facts.get(day)?.any || 0) > 0 || !!things.g) + !!things.m + !!things.b) >= 2;
+      const plan = planOn(log, day);
+      const plannedRest = !!plan && !log.swaps.has(day) && !plan.days.some((d) => d.weekday === weekday(day));
+      if (earned || log.rest.has(day) || injuriesOn(log, day).length || plannedRest) return json({ error: "That day already counts." }, 409);
       const spent = await env.DB.prepare("UPDATE users SET rest_tokens = rest_tokens - 1 WHERE id = ? AND rest_tokens > 0").bind(user.id).run();
       if (!spent.meta.changes) return json({ error: "No rest days to spend." }, 409);
       await env.DB.prepare("INSERT OR IGNORE INTO rest_days (user_id, day) VALUES (?, ?)").bind(user.id, day).run();

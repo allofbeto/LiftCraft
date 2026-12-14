@@ -53,6 +53,7 @@ const EVENT_LABELS = {
   "admin.beta.resend": "Resent beta code",
   "admin.feedback_done": "Marked feedback done",
   "admin.feedback_reopen": "Reopened feedback",
+  "admin.feedback_replied": "Emailed what was done about feedback",
   "admin.feedback_tags": "Tagged feedback",
   "admin.feedback_delete": "Deleted feedback",
   "admin.news_publish": "Published platform news",
@@ -758,7 +759,7 @@ function drawFeedback() {
 }
 
 const kindBadge = (x) => (FEEDBACK_BADGE[x.kind] || FEEDBACK_BADGE.other)();
-const statusBadge = (x) => (x.doneAt ? badge("Done", "ok") : badge("Open", "warnb"));
+const statusBadge = (x) => (x.doneAt ? badge("Done", "ok") : badge("Open", "warnb")) + (x.reply ? ` ${badge("Replied", "info")}` : "");
 
 function feedbackRow(x) {
   return `
@@ -776,16 +777,18 @@ function feedbackRow(x) {
 
 /* One piece of feedback, in a drawer from the right. */
 let drawerId = null;
+let doneOpen = false; // the "let them know" panel under Mark done
 const shots = new Map(); // feedback id -> screenshot, once fetched
 
 function openFeedback(id) {
   drawerId = id;
+  doneOpen = false;
   drawDrawer();
   $("#drawer").showModal();
   $("#drawer").scrollTop = 0;
 }
 
-function drawDrawer(error = "") {
+function drawDrawer(error = "", notice = "") {
   const x = fbData.feedback.find((f) => f.id === drawerId);
   if (!x) return $("#drawer").close();
   const btn = (act, label, cls = "") => `<button type="button" data-fbk="${act}" class="${cls}">${label}</button>`;
@@ -797,6 +800,7 @@ function drawDrawer(error = "") {
       <button type="button" class="icon-btn" data-fbk="close" aria-label="Close">✕</button>
     </div>
     <p class="error" role="alert">${esc(error)}</p>
+    ${notice ? `<p class="adm-notice" role="status">${esc(notice)}</p>` : ""}
     <blockquote class="adm-beta-note">${esc(x.message)}</blockquote>
     <div class="adm-actions">
       ${x.doneAt ? btn("reopen", "Reopen") : btn("done", "Mark done", "go")}
@@ -804,6 +808,17 @@ function drawDrawer(error = "") {
       <a class="adm-btn" href="mailto:${encodeURIComponent(x.email).replace("%40", "@")}?subject=${subject}">Reply</a>
       ${btn("delete", "Delete", "danger")}
     </div>
+    ${x.reply ? `<section class="adm-reply" aria-label="What you told them">
+      <p class="adm-reply-h">Emailed ${esc(x.name.split(" ")[0] || "them")} ${esc(when(x.reply.at))}</p>
+      <p class="adm-reply-s">You sparked a change! \u2014 ${esc(x.reply.topic)}</p>
+      <blockquote>${esc(x.reply.note)}</blockquote></section>` : ""}
+    ${doneOpen && !x.doneAt ? `<form class="adm-done" id="fbk-done">
+      <label>Topic <input name="topic" maxlength="60" value="${esc(feedbackTopic(x))}" autocomplete="off"></label>
+      <label>Tell them what was done <small class="muted">(optional)</small>
+        <textarea name="note" rows="4" maxlength="1500" placeholder="Thanks for flagging this. We fixed it so that\u2026"></textarea></label>
+      <p class="muted adm-done-hint">If you write something, ${esc(x.name.split(" ")[0] || "they")} gets a branded email: <b>You sparked a change! \u2014 <span id="fbk-subject-topic"></span></b>. Leave it empty to just mark it done.</p>
+      <div class="adm-actions"><button type="submit" class="go" id="fbk-done-go">Mark done</button><button type="button" data-fbk="done-cancel">Cancel</button></div>
+    </form>` : ""}
     ${x.tags.length ? `<div class="adm-tags">${x.tags.map((t) =>
       `<button type="button" data-fbk="untag" data-tag="${esc(t)}" aria-label="Remove tag ${esc(t)}">${esc(t)} <span aria-hidden="true">×</span></button>`).join("")}</div>` : ""}
     <dl class="adm-facts">
@@ -815,6 +830,27 @@ function drawDrawer(error = "") {
     </dl>
     <div class="adm-shot">${x.hasScreenshot ? `<p class="muted">Loading screenshot…</p>` : `<p class="muted">No screenshot.</p>`}</div>`;
   if (x.hasScreenshot) showShot(x.id);
+  wireDoneForm();
+}
+
+// A short topic from what they wrote: its first sentence or line, trimmed to a few words.
+function feedbackTopic(x) {
+  const first = String(x.message).split(/[\n.!?]/)[0].replace(/\s+/g, " ").trim();
+  const words = first.split(" ").slice(0, 8).join(" ");
+  return (words.length > 50 ? `${words.slice(0, 49).trim()}\u2026` : words) || ({ bug: "your bug report", idea: "your idea" }[x.kind] || "your feedback");
+}
+
+function wireDoneForm() {
+  const form = $("#fbk-done");
+  if (!form) return;
+  const topic = form.elements.topic, note = form.elements.note, go = $("#fbk-done-go"), subj = $("#fbk-subject-topic");
+  const sync = () => {
+    subj.textContent = topic.value.trim() || "your feedback";
+    go.textContent = note.value.trim() ? "Mark done & send email" : "Mark done";
+  };
+  topic.oninput = note.oninput = sync;
+  sync();
+  note.focus();
 }
 
 async function showShot(id) {
@@ -828,6 +864,30 @@ async function showShot(id) {
   }
 }
 
+$("#drawer").addEventListener("submit", async (e) => {
+  const form = e.target.closest("#fbk-done");
+  if (!form) return;
+  e.preventDefault();
+  const x = fbData.feedback.find((f) => f.id === drawerId);
+  if (!x) return;
+  const note = form.elements.note.value.trim();
+  const go = $("#fbk-done-go");
+  go.disabled = true;
+  let error = "", notice = "";
+  try {
+    const r = await api(`admin/feedback/${x.id}`, { body: { done: true, note, topic: form.elements.topic.value.trim() } });
+    if (r.error) error = r.error;
+    else if (r.emailed) notice = `Marked done and emailed ${x.name.split(" ")[0] || "them"}.`;
+  } catch (ex) {
+    error = ex.message;
+    go.disabled = false;
+    return drawDrawer(error);
+  }
+  doneOpen = false;
+  await loadFeedback();
+  if ($("#drawer").open) drawDrawer(error, notice);
+});
+
 $("#drawer").onclick = async (e) => {
   const dlg = $("#drawer");
   if (e.target === dlg && e.clientX < dlg.getBoundingClientRect().left) return dlg.close(); // the shaded page
@@ -836,6 +896,8 @@ $("#drawer").onclick = async (e) => {
   if (!b) return;
   const act = b.dataset.fbk;
   if (act === "close") return dlg.close();
+  if (act === "done" && !doneOpen) { doneOpen = true; return drawDrawer(); } // first, the chance to tell them what was done
+  if (act === "done-cancel") { doneOpen = false; return drawDrawer(); }
   const x = fbData.feedback.find((f) => f.id === drawerId);
   if (!x) return;
   const path = `admin/feedback/${x.id}`;

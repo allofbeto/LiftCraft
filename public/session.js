@@ -571,6 +571,35 @@ function showSessList() {
   openSessDialog(dlg);
 }
 
+// Asks first when nothing is finished yet. Resolves true to go ahead.
+function starNudge(gap, goLabel) {
+  const { item, left } = gap;
+  const sets = `${left} ${left === 1 ? "set" : "sets"}`;
+  const message = left === item.sets
+    ? `Finish just one exercise, like ${item.name} (${item.sets} ${item.sets === 1 ? "set" : "sets"}), and today's workout counts and earns your star. Everything you logged stays saved either way.`
+    : `You're only ${sets} away from finishing ${item.name}. Finish it and today's workout counts and earns your star. Everything you logged stays saved either way.`;
+  return askConfirm({ title: "Finish one exercise for your star?", message, confirmLabel: goLabel, cancelLabel: "Keep going" });
+}
+
+// How many sets each exercise has today, and whether any planned exercise is fully done.
+async function sessionCounts(s) {
+  const ids = new Set(s.items.map((i) => i.id));
+  const by = new Map();
+  for (const x of (await api(`sets?day=${s.day}`)).sets) if (ids.has(x.exerciseId)) by.set(x.exerciseId, (by.get(x.exerciseId) || 0) + 1);
+  return by;
+}
+// With no exercise finished: the one closest to done, and how many sets it still needs. Null when one is finished (or we can't tell).
+async function sessionStarGap(s) {
+  if (!s) return null;
+  try {
+    const by = await sessionCounts(s);
+    const live = s.items.filter((i) => i.state !== "removed");
+    if (!live.length || live.some((i) => (by.get(i.id) || 0) >= i.sets)) return null;
+    const [best] = live.map((item) => ({ item, left: item.sets - (by.get(item.id) || 0) })).sort((a, b) => a.left - b.left);
+    return best;
+  } catch { return null; }
+}
+
 // Ending early. With something logged, the usual summary; with nothing, there's nothing to sum up.
 async function endSession() {
   const s = session;
@@ -618,7 +647,10 @@ async function finishSession() {
   const span = workoutSpan(sets);
   const mins = span ? span.minutes : Math.max(1, Math.min(120, Math.round((Date.now() - s.startedAt) / 60000)));
   const did = new Set(sets.map((x) => x.exerciseId)).size;
-  if (sets.length) {
+  const doneBy = new Map();
+  for (const x of sets) doneBy.set(x.exerciseId, (doneBy.get(x.exerciseId) || 0) + 1);
+  const finishedOne = s.items.some((i) => (doneBy.get(i.id) || 0) >= i.sets);
+  if (sets.length && finishedOne) { // one finished exercise is what earns the star
     // Friends see it in the squad zone; then any trophy it earned gets its moment.
     api("feed", { body: { kind: "workout", day: s.day, title: s.title, sets: sets.length, exercises: did, minutes: mins, challenge: !!s.challenge } })
       .then(() => loadTrophies()).catch(() => {});
@@ -1022,11 +1054,15 @@ document.addEventListener("click", async (ev) => {
     const last = session.items.findLast((i) => i.state === "done");
     last ? showWrapUp(last) : closeRest(false);
   } else if (act === "finish") {
-    finishSession();
+    const gap = await sessionStarGap(session);
+    if (!gap || (await starNudge(gap, "Finish anyway"))) finishSession();
   } else if (act === "list") {
     showSessList();
   } else if (act === "end") {
-    if (await askConfirm({ title: "End this workout?", message: "Everything you logged is saved.", confirmLabel: "End workout" })) endSession();
+    // With no exercise fully done, a nudge to finish one first: that is what earns the star.
+    const gap = await sessionStarGap(session);
+    if (gap) { if (await starNudge(gap, "End anyway")) endSession(); }
+    else if (await askConfirm({ title: "End this workout?", message: "Everything you logged is saved.", confirmLabel: "End workout" })) endSession();
   }
 });
 
