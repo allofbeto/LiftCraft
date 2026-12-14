@@ -387,6 +387,26 @@ function csDrawRun() {
     <div class="cs-startbar cs-runbtns">${cs.pendingSec ? "" : `<button type="button" class="cs-pause" data-cs="pause" aria-pressed="false"><b>Pause</b></button>`}<button type="button" class="cs-stop" data-cs="stop"><span class="cs-sq" aria-hidden="true"></span><b>${cs.pendingSec ? "Retry" : "Stop"}</b></button></div>`, "cs-liveview work");
 }
 
+// "How far did you go?" after a short GPS read. Resolves to a number, "" (no distance) or undefined (go back).
+function csAskDist() {
+  return new Promise((done) => {
+    const g = cs.gps ? (cs.gpsM >= 30 ? csGpsDist() : "") : cs.dist || "";
+    const el = document.createElement("div");
+    el.className = "cs-ask"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "How far did you go?");
+    el.innerHTML = `<form><h3>How far did you go?</h3>
+      <p>${cs.gps ? (g ? `GPS only measured ${fmtWeightNum(g)} ${cs.unit}. On a treadmill or indoors it can be off.` : "GPS couldn\u2019t measure this one.") : g ? `You planned ${fmtWeightNum(g)} ${cs.unit}.` : ""} Enter the distance you actually went.</p>
+      <label class="cs-inwrap"><input name="d" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="${g}" aria-label="Distance in ${cs.unit}"><span>${cs.unit}</span></label>
+      <button type="submit" class="cs-ask-go">Save</button>
+      <button type="button" class="cs-ask-alt" data-a="none">Save without distance</button>
+      <button type="button" class="cs-ask-alt" data-a="back">Back</button></form>`;
+    document.body.append(el);
+    const end = (v) => { el.remove(); done(v); };
+    el.addEventListener("click", (e) => { const a = e.target.closest("[data-a]")?.dataset.a; if (a) end(a === "none" ? "" : undefined); });
+    el.querySelector("form").addEventListener("submit", (e) => { e.preventDefault(); const v = +e.target.d.value; end(v > 0 ? v : ""); });
+    el.querySelector("input").focus();
+  });
+}
+
 async function csStop(btn) {
   if (cs.pendingSec == null) {
     clearInterval(cs.tick);
@@ -403,11 +423,17 @@ async function csStop(btn) {
   btn.disabled = true;
   try {
     const today = localKey(new Date());
-    const gpsUsed = !!cs.gps && cs.gpsM >= 30 && csGpsDist() > 0;
-    const body = { day: today, loggedAt: nowStamp(today), durationSec: cs.pendingSec, distance: gpsUsed ? csGpsDist() : cs.gps ? "" : csTracksDist() && cs.dist ? cs.dist : "", distanceUnit: cs.unit, restSec: cs.restSec };
+    let gpsUsed = !!cs.gps && cs.gpsM >= 30 && csGpsDist() > 0, typed = null;
+    // Ask how far they really went: the planned distance may not be what they ran, and a short GPS read is often indoors.
+    if (csTracksDist() && !gpsUsed || cs.gps && cs.gpsM < 700) {
+      typed = await csAskDist();
+      if (typed === undefined) { btn.disabled = false; return; }
+      gpsUsed = false;
+    }
+    const body = { day: today, loggedAt: nowStamp(today), durationSec: cs.pendingSec, distance: gpsUsed ? csGpsDist() : typed !== null ? typed : cs.gps ? "" : csTracksDist() && cs.dist ? cs.dist : "", distanceUnit: cs.unit, restSec: cs.restSec };
     if (gpsUsed) { body.route = cs.pts; body.trail = cs.trail; }
     const { set } = await api(`exercises/${cs.exId}/sets`, { body });
-    const noFix = cs.gps && !gpsUsed;
+    const noFix = cs.gps && !gpsUsed && typed === null;
     if (set.hasRoute) { refreshTrailDays(); setTimeout(() => tcReveal(set.id), 900); } // the new Trail Card
     csGpsWipe();
     cs.today.push(set); cs.reps += 1; cs.lastStop = cs.stoppedAt; cs.pendingSec = null; cs.step = "rest";

@@ -370,12 +370,12 @@ async function cardioTrailsCard() {
     const r = await api("routes?limit=1");
     document.querySelector(".cd-trails")?.remove();
     const goal = document.querySelector(".cd-goal");
-    if (!r.totals.cards || !goal || current?.view !== "cardio") return;
+    if (!goal || current?.view !== "cardio") return;
     const c = r.cards[0];
     goal.insertAdjacentHTML("afterend", `<button type="button" class="cd-trails" data-cs="trails">
-      <span class="cd-tr-map" aria-hidden="true">${tcArt(c, c.pts)}</span>
-      <span class="cd-tr-txt"><b>My Atlas</b><small>${r.totals.cards} Trail Card${r.totals.cards === 1 ? "" : "s"} · latest ${esc(tcDateShort(c.day))}</small></span>
-      <span class="cs-hc-go" aria-hidden="true">›</span></button>`);
+      <span class="cd-tr-map" aria-hidden="true">${c ? tcArt(c, c.pts) : `<i class="cd-tr-ico">${AM_ICON.map}</i>`}</span>
+      <span class="cd-tr-txt"><b>My Atlas</b><small>${c ? `${r.totals.cards} Trail Card${r.totals.cards === 1 ? "" : "s"} \u00b7 latest ${esc(tcDateShort(c.day))}` : "See how mapping your runs works"}</small></span>
+      <span class="cs-hc-go" aria-hidden="true">\u203a</span></button>`);
   } catch { /* the card just waits */ }
 }
 

@@ -167,6 +167,36 @@ async function amLoad(tab) {
   }
   await tilesProbe();
   if (tab === "map") amMapDraw(host); else amChallenges(host);
+  if (!am.routes?.length) amIntro();
+}
+
+// A quick three-slide tour for an empty Atlas.
+function amIntro() {
+  if (document.querySelector(".am-intro")) return;
+  const S = [
+    { t: "Track a run or ride", p: "Turn on “Track with GPS” on an outdoor run or bike ride. Your route becomes a Trail Card.",
+      art: '<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="46" class="f"/><path d="M26 82c14-6 18-30 34-30s14 22 34 8" class="l"/><circle cx="26" cy="82" r="5" class="d"/><circle cx="94" cy="60" r="5" class="d"/></svg>' },
+    { t: "Close a loop, light it up", p: "Finish near where you started and everything inside lights up as a discovered area. Crossing old trails counts too.",
+      art: '<svg viewBox="0 0 120 120"><path d="M30 40l40-12 24 30-18 40-40-8z" class="f"/><path d="M30 40l40-12 24 30-18 40-40-8z" class="l"/><circle cx="30" cy="40" r="5" class="d"/></svg>' },
+    { t: "Lift the clouds", p: "Each trail clears the fog around it. Collect shapes, grow your Explored %, and finish challenges.",
+      art: '<svg viewBox="0 0 120 120"><path d="M30 84a16 16 0 0 1 4-31 22 22 0 0 1 42-4 18 18 0 0 1 14 35z" class="f"/><rect x="50" y="62" width="20" height="16" rx="4" class="d"/><path d="M54 62v-6a6 6 0 0 1 12 0v6" class="l"/></svg>' },
+  ];
+  const el = document.createElement("div");
+  el.className = "am-intro"; el.setAttribute("role", "dialog"); el.setAttribute("aria-label", "How My Atlas works");
+  el.innerHTML = `<button type="button" class="am-intro-skip" data-ai="skip">Skip</button>
+    <div class="am-intro-track">${S.map((x, i) => `<section><div class="am-intro-art">${x.art}</div><h2>${x.t}</h2><p>${x.p}</p></section>`).join("")}</div>
+    <div class="am-intro-dots">${S.map((_, i) => `<i${i ? "" : ' class="on"'}></i>`).join("")}</div>
+    <button type="button" class="am-intro-next" data-ai="next">Next</button>`;
+  document.body.append(el);
+  const tr = el.querySelector(".am-intro-track"), dots = [...el.querySelectorAll(".am-intro-dots i")], nx = el.querySelector(".am-intro-next");
+  const idx = () => Math.round(tr.scrollLeft / tr.clientWidth);
+  const sync = () => { const i = idx(); dots.forEach((d, k) => d.classList.toggle("on", k === i)); nx.textContent = i === S.length - 1 ? "Let’s go" : "Next"; };
+  tr.addEventListener("scroll", sync, { passive: true });
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ai]"); if (!b) return;
+    if (b.dataset.ai === "next" && idx() < S.length - 1) return tr.scrollTo({ left: (idx() + 1) * tr.clientWidth, behavior: "smooth" });
+    sheetOut(el);
+  });
 }
 
 const AM_ICON = {

@@ -5681,3 +5681,31 @@ html[data-theme="light"] .cd-trails { background:rgba(60,40,0,.5); border-color:
 .cd-tr-txt { gap:2px; } .cd-tr-txt::before { content:"Your map"; font-size:11px; font-weight:900; letter-spacing:.08em; text-transform:uppercase; color:#ffd86b; }
 .cd-tr-txt b { font-size:19px; font-weight:900; color:#fff7dc; } .cd-tr-txt small { font-size:12px; opacity:.85; font-weight:600; color:#fff7dc; }
 .cd-trails .cs-hc-go { color:#ffd86b; opacity:1; font-size:26px; font-weight:900; }
+
+/* My Atlas intro tour (empty Atlas) */
+.am-intro { position:fixed; inset:0; z-index:270; display:flex; flex-direction:column; align-items:center; padding:max(16px,env(safe-area-inset-top)) 0 max(24px,env(safe-area-inset-bottom)); background:#14204f url(/atlas/night.webp) center bottom/cover no-repeat; color:#fff; animation:sheetUp .34s cubic-bezier(.2,.8,.2,1); }
+html[data-theme="light"] .am-intro { background-color:#4b9ad0; background-image:url(/atlas/day.webp); }
+.am-intro.sheet-out { animation:sheetDown .26s ease-in forwards; }
+.am-intro-skip { align-self:flex-end; margin:0 16px; height:36px; padding:0 14px; border:0; border-radius:99px; background:rgba(255,248,232,.92); color:#3a2312; font:inherit; font-weight:900; cursor:pointer; }
+.am-intro-track { flex:1; width:100%; display:flex; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; }
+.am-intro-track::-webkit-scrollbar { display:none; }
+.am-intro-track section { flex:0 0 100%; scroll-snap-align:center; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:0 32px; gap:10px; }
+.am-intro-art { width:min(62vw,240px); aspect-ratio:1; border-radius:50%; background:#fff8e8; border:3px solid rgba(255,210,63,.6); box-shadow:0 0 36px rgba(255,200,40,.3); display:grid; place-items:center; margin-bottom:18px; }
+.am-intro-art svg { width:72%; }
+.am-intro-art .f { fill:#e4daf7; } .am-intro-art .l { fill:none; stroke:#ff8a1f; stroke-width:5; stroke-linecap:round; stroke-linejoin:round; } .am-intro-art .d { fill:#ff8a1f; }
+.am-intro h2 { margin:0; font-size:26px; font-weight:900; text-shadow:0 2px 6px rgba(10,14,40,.5); }
+.am-intro p { margin:0; max-width:320px; font-size:16px; line-height:1.45; font-weight:700; text-shadow:0 1px 4px rgba(10,14,40,.55); }
+.am-intro-dots { display:flex; gap:8px; margin:14px 0; }
+.am-intro-dots i { width:8px; height:8px; border-radius:99px; background:rgba(255,255,255,.45); transition:width .2s, background .2s; }
+.am-intro-dots i.on { width:24px; background:#ffd23f; }
+.am-intro-next { width:min(86vw,360px); height:52px; border:0; border-radius:99px; background:#ffd23f; color:#3a2312; font:inherit; font-size:17px; font-weight:900; cursor:pointer; }
+@media (prefers-reduced-motion:reduce) { .am-intro, .am-intro.sheet-out { animation:none; } }
+.cd-tr-map .cd-tr-ico svg { position:static; width:60%; height:60%; margin:20%; fill:none; stroke:#ff8a1f; stroke-width:1.8; stroke-linejoin:round; }
+.cd-tr-ico { position:absolute; inset:0; display:grid; place-items:center; } .cd-tr-map .cd-tr-ico svg { position:static; }
+
+.cs-ask { position:fixed; inset:0; z-index:280; display:grid; place-items:center; padding:20px; background:rgba(8,10,20,.78); }
+.cs-ask form { width:min(100%,360px); display:flex; flex-direction:column; gap:10px; padding:20px; border-radius:20px; background:#1d2233; color:#fff; border:1px solid rgba(255,210,63,.4); }
+.cs-ask h3 { margin:0; font-size:20px; } .cs-ask p { margin:0; font-size:14px; opacity:.85; line-height:1.4; }
+.cs-ask .cs-inwrap { display:flex; align-items:center; gap:8px; } .cs-ask input { flex:1; height:52px; font-size:24px; font-weight:900; text-align:center; border-radius:14px; border:1px solid rgba(255,255,255,.25); background:rgba(255,255,255,.08); color:#fff; }
+.cs-ask-go { height:50px; border:0; border-radius:99px; background:#ffd23f; color:#3a2312; font:inherit; font-weight:900; font-size:16px; cursor:pointer; }
+.cs-ask-alt { height:40px; border:0; background:none; color:#fff; font:inherit; font-weight:800; opacity:.8; cursor:pointer; }
