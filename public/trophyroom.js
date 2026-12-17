@@ -311,3 +311,67 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-trophy-room]");
   if (b) openTrophyRoom(b);
 });
+
+/* ---------- a monthly medal earned: the whole screen celebrates ---------- */
+// The badge spins in over turning rays and lands, flames burst around the screen. Several earned at once come one
+// after another. The server reports each medal once (GET /api/trophies?fresh=month, src/social.js); this asks after
+// anything that can earn one (see loadGame in game.js) and after a guided workout ends.
+
+let monthMedalBusy = false;
+async function checkMonthMedals() {
+  if (!user || monthMedalBusy || levelUpHeld()) return; // a medal earned mid-workout waits for its end
+  monthMedalBusy = true;
+  try {
+    const { fresh } = await api(`trophies?day=${localKey(new Date())}&fresh=month`);
+    if (fresh?.length) celebrateMonthMedals(fresh);
+  } catch {
+    /* the celebration is extra */
+  } finally {
+    monthMedalBusy = false;
+  }
+}
+
+function celebrateMonthMedals(list) {
+  const motion = motionOK();
+  let i = 0;
+  let dlg = $("#month-medal");
+  if (!dlg) {
+    dlg = document.createElement("dialog");
+    dlg.id = "month-medal";
+    dlg.className = "levelup month-medal";
+    dlg.setAttribute("aria-label", "Monthly medal earned");
+    document.body.append(dlg);
+    dlg.addEventListener("click", (e) => {
+      if (e.target.closest("[data-mm-next]")) { i++; paint(); }
+      else if (e.target.closest("[data-mm-room]")) { dlg.close(); openTrophyRoom(); }
+      else if (e.target.closest("[data-mm-close]")) dlg.close();
+    });
+  }
+  const paint = () => {
+    const m = list[i];
+    const last = i === list.length - 1;
+    dlg.dataset.tier = Math.min(m.tier, 5);
+    dlg.innerHTML = `
+      <div class="lu-rays" aria-hidden="true"></div>
+      <div class="lu-glow" aria-hidden="true"></div>
+      <div class="lu-body">
+        <p class="lu-stamp">${list.length > 1 ? "Medals earned!" : "Medal earned!"}</p>
+        <p class="mm-month">${esc(monthName(m.month))}</p>
+        <div class="mm-badge" aria-hidden="true"><img src="${roomArt(m.id, m.tier)}" width="256" height="256" alt=""></div>
+        <p class="lu-title">${MEDALS[Math.min(m.tier, 5)]} \u00b7 ${esc(m.name)}</p>
+        <p class="lu-line">${esc(m.label)}</p>
+        ${list.length > 1 ? `<p class="lu-next">${i + 1} of ${list.length}</p>` : ""}
+        <div class="lu-actions">
+          ${last
+            ? `<button type="button" class="primary lu-go" data-mm-close>Let's go!</button><button type="button" class="lu-share" data-mm-room>See my trophy room</button>`
+            : `<button type="button" class="primary lu-go" data-mm-next>Next medal</button>`}
+        </div>
+      </div>`;
+    try { navigator.vibrate?.([60, 40, 60, 40, 160]); } catch { /* no vibration */ }
+    if (motion) [[0.5, 0.22], [0.15, 0.4], [0.85, 0.4]].forEach(([x, y], k) => setTimeout(() => dlg.open && flameBurst(innerWidth * x, innerHeight * y), 500 + k * 220));
+  };
+  const show = () => { paint(); if (!dlg.open) dlg.showModal(); };
+  const level = document.querySelector("dialog.levelup[open]:not(#month-medal)");
+  if (level) level.addEventListener("close", show, { once: true }); // after the level-up, not on top of it
+  else show();
+}

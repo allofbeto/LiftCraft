@@ -195,8 +195,11 @@ function setActiveTab(view) {
     if (on) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
-  const i = Object.keys(TAB_HASH).indexOf(active);
-  $("#tabbar").style.setProperty("--tab", i); // slides the highlight under the open tab
+  // Slides the highlight under the open tab. Counted from the buttons on screen, so it stays
+  // lined up even if a phone is holding an older copy of the page with fewer tabs.
+  const tabs = [...document.querySelectorAll("#tabbar [data-tab]")];
+  $("#tabbar").style.setProperty("--tabs", tabs.length);
+  $("#tabbar").style.setProperty("--tab", tabs.findIndex((b) => b.dataset.tab === active));
 }
 
 async function loadLibrary() {
@@ -571,7 +574,9 @@ async function renderCardio() {
         ${topBarHtml()}
         <header class="page-head"><h1>Cardio</h1><p>${list.length ? `${list.length} activit${list.length === 1 ? "y" : "ies"}${lastDay ? ` \u00b7 last moved ${esc(whenText(lastDay))}` : ""}` : "Runs, rides, rows, swims and more"}</p></header>
         ${cardioGoalHtml()}
-        <h2 class="duo-h2 cd-h">Choose an activity</h2>
+        <div class="cd-place" role="tablist" aria-label="Where are you moving?"><i aria-hidden="true"></i>
+          <button type="button" role="tab" data-cs="place" data-place="in">Indoor</button>
+          <button type="button" role="tab" data-cs="place" data-place="out">Outdoor</button></div>
         <input id="cd-q" class="cd-search" type="search" placeholder="Search activities, like boxing" autocomplete="off" enterkeyhint="search" aria-label="Search activities">
         <div class="cd-tiles" id="cd-grid"></div>
         <div class="cd-pager" id="cd-pager" hidden></div>
@@ -2067,12 +2072,14 @@ document.addEventListener("click", (e) => { if (e.target.closest("[data-drop]"))
 // Which way a move between screens should slide: deeper or rightward goes forward.
 function navDirection(from, to) {
   if (!from) return "fade";
+  const inStudio = (v) => v.view === "studio" || (v.view === "coach" && ["plan", "history"].includes(v.coachSub));
+  if (inStudio(from) && inStudio(to)) return "soft"; // the studio's tiles and Plan melt into each other: no slide
   if (to.dropped) return "down";
   if (from.dropped && (to.view || "") === "") return "up";
-  const place = ({ view, id, stats, recipes, recipe, section }) => {
+  const place = ({ view, id, stats, recipes, recipe, section, studioPlan }) => {
     if (view === "progress") return [TAB_ORDER.home, 1 + PROGRESS_SECTIONS.indexOf(section)];
     if (view === "brain") return [TAB_ORDER.brain, 0];
-    if (view === "studio" || view === "coach") return [TAB_ORDER.studio, view === "coach" ? 1 : 0];
+    if (view === "studio" || view === "coach") return [TAB_ORDER.studio, view === "coach" ? 2 : studioPlan ? 1 : 0];
     if (view === "meals" || view === "profile") return [TAB_ORDER[view], recipe ? 3 : recipes ? 2 : stats ? 1 : 0];
     if (view === "plan") return [TAB_ORDER.home, 10 + (id || 0)];
     if (view === "workouts") return [TAB_ORDER.workouts, 0];
@@ -2085,6 +2092,7 @@ function navDirection(from, to) {
     }
     return [0, 0];
   };
+  if (from.view === "meals" && to.view === "meals" && !from.recipe && !to.recipe && !from.recipes && !to.recipes) return "tab"; // Log <-> Stats: the lab stays put, only the content changes
   const [tabA, depthA] = place(from);
   const [tabB, depthB] = place(to);
   if (tabA !== tabB) return tabB > tabA ? "forward" : "back";
@@ -2138,16 +2146,16 @@ function route() {
   const id = Number(rawId);
   const from = current;
   const recipes = view === "meals" && rawId === "recipes";
-  current = { view, id, stats: rawId === "stats" || sub === "stats", recipes, recipe: recipes ? sub || null : null, section: view === "progress" && ["workouts", "body", "nutrition"].includes(rawId) ? rawId : "trophies" };
+  current = { view, id, stats: rawId === "stats" || sub === "stats", recipes, recipe: recipes ? sub || null : null, section: view === "progress" && ["workouts", "body", "nutrition"].includes(rawId) ? rawId : "trophies", studioPlan: view === "studio" && rawId === "plan", coachSub: view === "coach" ? rawId : "" };
   keepExercise = from?.view === "exercise" && view === "exercise" && from.id === id;
   current.from = from?.view;
   if (view === "summary") summaryFromHome = !from?.view; // closing a summary opened from Home returns without replaying the entrance // lets Home skip its entrance when coming back from the quest/squad overlays
   current.dropped = dropNext;
   dropNext = false;
-  current.intro = (view === "meals" ? !recipes && !current.stats : view === "studio" || view === "workouts" || view === "cardio") && from?.view !== view; // the lab's entrance plays only on the way in
+  current.intro = (view === "meals" ? !recipes && !current.stats : view === "studio" || view === "workouts" || view === "cardio") && from?.view !== view && !(view === "studio" && from?.view === "coach" && ["plan", "history"].includes(from.coachSub)); // the lab's entrance plays only on the way in
   const to = current;
   setActiveTab(view);
-  $("#tabbar").hidden = view === "plan" || (view === "coach" && !["plan", "diy"].includes(rawId)); // the planner and the chat have the whole screen
+  $("#tabbar").hidden = view === "plan" || (view === "coach" && !["plan", "diy", "history"].includes(rawId)); // the planner and the chat have the whole screen
   const paint = () => {
     const rendered = renderView(to);
     window.scrollTo(0, 0);
@@ -3763,6 +3771,7 @@ function mealAmountText(it) {
 const mealCache = new Map(); // day, to the items last seen: lets visited days appear instantly
 let mealVersion = 0; // bumped on local changes, so a slower fetch can't overwrite them
 let mealTotalsShown = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+let nlSwapping = false; // content is mid-fade from a Log/Stats swap: pieces inside shouldn't fade a second time
 
 function setMealItems(items, day = mealDay) {
   mealVersion++;
@@ -3797,7 +3806,7 @@ const mealLogShown = () => current?.view === "meals" && !current.stats && !curre
 
 const mealTabs = (on) => `
   <header class="page-head"><h1>Meals</h1></header>
-  <div class="pg-tabs" role="tablist" aria-label="Meals sections">
+  <div class="pg-tabs pg-slide" role="tablist" aria-label="Meals sections" style="--at:${["log", "stats", "recipes"].indexOf(on)}">
     <button role="tab" data-go="#/meals" aria-selected="${on === "log"}" class="${on === "log" ? "active" : ""}">Log</button>
     <button role="tab" data-go="#/meals/stats" aria-selected="${on === "stats"}" class="${on === "stats" ? "active" : ""}">Stats</button>
     <button role="tab" data-go="#/meals/recipes" aria-selected="${on === "recipes"}" class="${on === "recipes" ? "active" : ""}">Recipes</button>
@@ -3819,17 +3828,49 @@ new Image().src = "/squad/sizzle-breath.webp";
 const acBuzzSafe = (p) => { try { navigator.vibrate?.(p); } catch { /* no vibration */ } };
 new Image().src = `/meals/lab-${document.documentElement.dataset.theme === "light" ? "light" : "dark"}.webp`;
 
+/* Log <-> Stats: the wallpaper, top bar, title and tabs stay where they are. The active tab's pill slides over, the old
+   content fades out where it stands while the new content fades in. Anything else (arriving from another screen) is a plain paint. */
+function nlPaint(html) {
+  const page = app.querySelector(":scope > .nl-page"), room = app.querySelector(":scope > .nl-room");
+  const t = document.createElement("template"); t.innerHTML = html;
+  const np = t.content.querySelector(".nl-page"), ot = page?.querySelector(":scope > .pg-tabs"), nt = np?.querySelector(":scope > .pg-tabs");
+  if (!page || !room || !np || !ot || !nt || !motionOK()) { app.innerHTML = html; return; }
+  nlSwapping = true; setTimeout(() => (nlSwapping = false), 360);
+  page.classList.remove("nl-intro"); // the page element lives on between sections, so its first-load entrance must not replay
+  page.querySelectorAll(":scope > *").forEach((el) => (el.style.animation = ""));
+  // the pill slides: same element, new position
+  ot.style.setProperty("--at", nt.style.getPropertyValue("--at"));
+  [...ot.children].forEach((b, i) => { const on = nt.children[i]?.classList.contains("active"); b.classList.toggle("active", !!on); b.setAttribute("aria-selected", !!on); });
+  // old content steps back (fades out in place), new content comes in
+  const ghost = document.createElement("div"); ghost.className = "nl-ghost";
+  ghost.style.top = `${(ot.nextElementSibling?.offsetTop ?? ot.offsetTop + ot.offsetHeight)}px`;
+  while (ot.nextSibling) ghost.append(ot.nextSibling);
+  let after = ot;
+  for (const n of [...nt.nextSibling ? (() => { const out = []; for (let x = nt.nextSibling; x; x = x.nextSibling) out.push(x); return out; })() : []]) {
+    if (n.nodeType === 1) n.classList.add("nl-swap");
+    after.after(n); after = n;
+  }
+  ghost.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id")); // so lookups only ever find the live content
+  page.append(ghost);
+  setTimeout(() => ghost.remove(), 220);
+  // pieces outside the page (the squad chat bubble) simply swap
+  for (const el of [...app.children]) if (el !== room && el !== page && !el.classList.contains("nl-flash") && !el.classList.contains("nl-motes")) el.remove();
+  for (const el of [...t.content.children]) if (!el.classList.contains("nl-room") && !el.classList.contains("nl-page") && !el.classList.contains("nl-flash") && !el.classList.contains("nl-motes")) app.append(el);
+}
+
 function ensureMealShell() {
   if ($("#meal-sections")) return;
   const intro = !!current?.intro;
   if (current) current.intro = false;
-  mealTotalsShown = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+  // Coming from Stats the page swaps in place: start from today's known totals so nothing counts up from zero.
+  const known = !intro && app.querySelector(":scope > .nl-page > .pg-tabs") ? mealCache.get(mealDay || localKey(new Date())) : null;
+  mealTotalsShown = known ? { kcal: sumOf(known, "kcal"), protein: sumOf(known, "protein"), carbs: sumOf(known, "carbs"), fat: sumOf(known, "fat") } : { kcal: 0, protein: 0, carbs: 0, fat: 0 };
   const macro = (k, label) => `<div class="mh-macro" data-k="${k}">
       <div class="mh-macro-head"><span class="mh-macro-name"><i class="key"></i>${label}</span><span class="mh-macro-val"><b id="total-${k}">0g</b><small id="goal-${k}"></small></span></div>
       <div class="mh-track"><i id="fill-${k}"></i></div>
     </div>`;
   const arrow = (d, path, label) => `<button class="icon-btn" data-act="meal-day" data-d="${d}" aria-label="${label}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg></button>`;
-  app.innerHTML = `
+  nlPaint(`
     <div class="nl-room" aria-hidden="true"></div>
     ${intro ? `<div class="nl-flash" aria-hidden="true"></div><div class="nl-motes" aria-hidden="true">${LAB_MOTES}</div>` : ""}
     <div class="nl-page${intro ? " nl-intro" : ""}">
@@ -3853,7 +3894,7 @@ function ensureMealShell() {
     <div class="sz-chat" data-who="sizzle" aria-live="polite">
       <p class="sz-say">Hungry? Tell me what you're cooking up today.</p>
       <button type="button" class="sz-head" data-act="squad-chat" data-who="sizzle" aria-label="Chat with Sizzle"><span class="breath-sprite" style="--idle:url(/squad/sizzle-breath.webp); aspect-ratio:300 / 340"><i></i><i></i><i></i></span></button>
-    </div>`;
+    </div>`);
   setTimeout(() => $(".sz-chat")?.classList.add("calm"), 7000); // her bubble tucks away after a few seconds, the head stays
   fillTopStreak();
   if (intro) setTimeout(() => app.querySelectorAll(".nl-flash, .nl-motes").forEach((el) => el.remove()), 2800);
@@ -3961,7 +4002,7 @@ function drawMeals(motion = "flip", dir = 0, opts = {}) {
   if (motion === "flip") flip(sections, "[data-flip]", update, opts);
   else {
     update();
-    if (motionOK()) {
+    if (motionOK() && !nlSwapping) {
       const from = motion === "slide" ? `translateX(${dir * 26}px)` : "translateY(6px)";
       sections.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: "none" }], { duration: 220, easing: EASE_OUT });
     }

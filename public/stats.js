@@ -157,10 +157,15 @@ function mealStatsHtml({ meals, foods }, days) {
 }
 
 async function renderMealStats() {
-  app.innerHTML = `
-    ${mealTabs("stats")}
-    ${rangePicker("meal-range", MEAL_RANGES, mealStatsDays)}
-    <div id="stats-body"><div class="stats">${skeletons("skel-stat", 4)}</div>${skeletons("skel-panel", 2)}</div>`;
+  nlPaint(`
+    <div class="nl-room" aria-hidden="true"></div>
+    <div class="nl-page">
+      ${topBarHtml()}
+      ${mealTabs("stats")}
+      ${rangePicker("meal-range", MEAL_RANGES, mealStatsDays)}
+      <div id="stats-body"><div class="stats">${skeletons("skel-stat", 4)}</div>${skeletons("skel-panel", 2)}</div>
+    </div>`);
+  fillTopStreak();
   await loadMealStats();
 }
 

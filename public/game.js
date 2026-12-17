@@ -17,6 +17,7 @@ async function loadGame() {
     noteQuestOrder(next);
     $("#tabbar").classList.toggle("quests-due", next.today.done < next.today.quests.length); // puts a dot on Home's streak until they're done
     celebrateGame(prev, next);
+    checkMonthMedals(); // a monthly medal this may have earned
   } catch {
     /* the game is extra: the app works without it */
   }
@@ -69,6 +70,7 @@ function celebrateGame(prev, g) {
 const SQUAD_CHEERS = ["torch", "spark", "blaze", "ember", "sizzle"];
 // After a guided workout: the level-up it held back, if any.
 function releaseLevelUp() {
+  if (!levelUpHeld()) setTimeout(checkMonthMedals, 400); // a monthly medal the workout earned
   const w = levelUpWaiting;
   if (!w || levelUpHeld()) return;
   levelUpWaiting = null;
@@ -131,7 +133,7 @@ function celebrateLevelUp(from, g) {
 
 /* ---------- Home ---------- */
 
-const pct = (q) => (q.goal ? Math.min(1, q.progress / q.goal) : 0);
+const pct = (q) => (q.done ? 1 : q.goal ? Math.min(1, q.progress / q.goal) : 0); // a finished quest always shows a full bar, even when it counts after one exercise
 const questLeft = (q) => (q.done ? "Done" : `${fmtNumber(q.progress)} / ${fmtNumber(q.goal)} ${q.unit}`);
 
 function homeTodayHtml() {

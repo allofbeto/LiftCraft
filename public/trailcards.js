@@ -1,5 +1,5 @@
 /* Trail Cards and the Trail Atlas.
-   Every GPS-tracked run or ride becomes a collectible card, drawn from the saved run itself (so the same run always gives
+   Every GPS-tracked activity becomes a collectible card, drawn from the saved run itself (so the same run always gives
    the same card). Your routes are always drawn on your own device and are never sent to a map service. The optional real-world
    basemap only loads background map images for the area on screen.
    The Atlas is the album of every card. Cards are private: only their owner can read them. */
@@ -316,7 +316,7 @@ function atlasDraw(animate = true) {
   const el = document.querySelector(".cs-atlas .atlas-body");
   if (!el) return;
   const t = atlas.totals, imp = (atlas.cards[0]?.distanceUnit || "mi") === "mi", u = imp ? 1609.344 : 1000;
-  if (!t?.cards && !atlas.day && !atlas.fav && !atlas.variant) { el.innerHTML = `<p class="cs-first">No Trail Cards yet. Turn on “Track with GPS” before an outdoor run or ride, and every run you finish becomes a card here.</p>`; return; }
+  if (!t?.cards && !atlas.day && !atlas.fav && !atlas.variant) { el.innerHTML = `<p class="cs-first">No Trail Cards yet. Turn on “Track with GPS” on an outdoor activity, and every tracked one you finish becomes a card here.</p>`; return; }
   const sel = (v, cur, label, act) => `<button type="button" data-tc="${act}" data-v="${v}" class="${cur ? "on" : ""}">${label}</button>`;
   let i = 0;
   el.innerHTML = `<div class="atlas-hero"><div><small>Cards</small><b data-n="${t.cards}">0</b></div><div><small>Distance</small><b data-n="${t.meters / u}" data-d="1" data-u="${imp ? "mi" : "km"}">0</b></div><div><small>Time</small><b data-t="${t.movingSec}">0:00</b></div></div>

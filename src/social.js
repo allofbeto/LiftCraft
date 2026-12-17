@@ -224,6 +224,35 @@ const MONTHLY_TROPHIES = [
 ];
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
+// Monthly medals earned since the last look, for the full-screen celebration. Each is reported once, then
+// remembered in month_medals. The first look at an account records what it already has without reporting it,
+// so nobody is greeted by a pile of old medals.
+async function freshMonthMedals(env, user, today) {
+  const month = today.slice(0, 7);
+  const r = await monthlyTrophies(env, user, today, month);
+  if (!r) return [];
+  const [rows, start] = await env.DB.batch([
+    env.DB.prepare("SELECT trophy, tier FROM month_medals WHERE user_id = ? AND month = ?").bind(user.id, month),
+    env.DB.prepare("SELECT 1 AS x FROM month_medals WHERE user_id = ? AND trophy = '_start'").bind(user.id),
+  ]);
+  const have = new Set(rows.results.map((x) => `${x.trophy}:${x.tier}`));
+  const seeded = start.results.length > 0;
+  const now = Date.now();
+  const writes = [];
+  const fresh = [];
+  for (const t of r.trophies) {
+    const def = MONTHLY_TROPHIES.find((m) => m.id === t.id);
+    for (let k = 1; k <= t.tier; k++) {
+      if (have.has(`${t.id}:${k}`)) continue;
+      writes.push(env.DB.prepare("INSERT OR IGNORE INTO month_medals (user_id, month, trophy, tier, earned_at) VALUES (?, ?, ?, ?, ?)").bind(user.id, month, t.id, k, now));
+      if (k === t.tier && seeded) fresh.push({ id: t.id, name: t.name, tier: k, month, label: def.label(def.tiers[k - 1]) });
+    }
+  }
+  if (!seeded) writes.push(env.DB.prepare("INSERT OR IGNORE INTO month_medals (user_id, month, trophy, tier, earned_at) VALUES (?, '0000-00', '_start', 0, ?)").bind(user.id, now));
+  if (writes.length) await env.DB.batch(writes);
+  return fresh;
+}
+
 async function monthlyTrophies(env, user, today, month) {
   const joinedRow = await env.DB.prepare("SELECT created_at, game_start FROM users WHERE id = ?").bind(user.id).first();
   const current = today.slice(0, 7);
@@ -446,6 +475,7 @@ export async function handleSocial(request, env, user, url, { resource, id, sub,
   if (resource === "trophies" && method === "GET") {
     const day = url.searchParams.get("day");
     if (!DAY_RE.test(day || "")) return json({ error: "Enter a valid day." }, 400);
+    if (url.searchParams.get("fresh") === "month") return json({ fresh: await freshMonthMedals(env, user, day) });
     const month = url.searchParams.get("month");
     if (month) {
       if (!MONTH_RE.test(month)) return json({ error: "Enter a valid month." }, 400);

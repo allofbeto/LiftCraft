@@ -9,7 +9,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Runs a DOM update inside a View Transition when the browser has them. kind picks the CSS motion.
 // Returns a promise for when the update has been applied.
 function viewTransition(update, kind = "fade") {
-  if (!document.startViewTransition || !motionOK()) return Promise.resolve(update());
+  if (!document.startViewTransition || !motionOK() || kind === "tab") return Promise.resolve(update()); // "tab" animates in place instead
   const root = document.documentElement;
   root.dataset.nav = kind;
   const t = document.startViewTransition(update);

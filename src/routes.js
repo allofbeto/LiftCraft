@@ -1,4 +1,4 @@
-// Trail Cards: every GPS-tracked outdoor run or ride becomes a collectible card. Location is the most sensitive thing
+// Trail Cards: every GPS-tracked activity becomes a collectible card. Location is the most sensitive thing
 // the app holds, so:
 //  - a route and its card belong to the owner only (every query filters by user_id; nothing else reads set_routes);
 //  - the start and end of the run are trimmed (TRIM_M) before anything is stored, so a route never points at someone's door;
@@ -16,10 +16,8 @@ const MAX_SPEED = 25; // m/s between two readings (a fast cyclist is ~15); faste
 const R = 6371008.8;
 const rad = (d) => (d * Math.PI) / 180;
 
-// GPS tracking is only for outdoor running and biking. (The app also hides the switch for anything else.)
-const OUTDOOR = /\b(run|running|jog|jogging|bik|bike|biking|bicycl|cycl|cycling|ride|riding)/i;
-const INDOOR = /stationary|recumbent|spin|treadmill|indoor|elliptical|trainer|machine|exercise bike|air bike|assault|peloton|stair/i;
-export const trackable = (name) => OUTDOOR.test(name || "") && !INDOOR.test(name || "");
+// There is no rule about which activities can have a card: names can be changed, so a route the app sent from a GPS-tracked
+// activity is kept. The app only offers GPS on activities that measure distance.
 const isRide = (name) => /bik|bicycl|cycl|ride|riding/i.test(name || "");
 
 export function haversine(a, b) {

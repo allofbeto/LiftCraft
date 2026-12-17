@@ -174,7 +174,7 @@ async function amLoad(tab) {
 function amIntro() {
   if (document.querySelector(".am-intro")) return;
   const S = [
-    { t: "Track a run or ride", p: "Turn on “Track with GPS” on an outdoor run or bike ride. Your route becomes a Trail Card.",
+    { t: "Track an outdoor activity", p: "Turn on “Track with GPS” on a run, ride, walk or hike. Your route becomes a Trail Card.",
       art: '<svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="46" class="f"/><path d="M26 82c14-6 18-30 34-30s14 22 34 8" class="l"/><circle cx="26" cy="82" r="5" class="d"/><circle cx="94" cy="60" r="5" class="d"/></svg>' },
     { t: "Close a loop, light it up", p: "Finish near where you started and everything inside lights up as a discovered area. Crossing old trails counts too.",
       art: '<svg viewBox="0 0 120 120"><path d="M30 40l40-12 24 30-18 40-40-8z" class="f"/><path d="M30 40l40-12 24 30-18 40-40-8z" class="l"/><circle cx="30" cy="40" r="5" class="d"/></svg>' },
@@ -217,7 +217,7 @@ const amMini = (pts) => { // a run's outline as a little picture
 
 function amMapDraw(host) {
   const D = am.data, imp = am.imp;
-  if (!D) { host.innerHTML = `<div class="am-empty"><div class="am-ico big">${AM_ICON.map}</div><b>Your Atlas is waiting</b><p>Turn on “Track with GPS” on an outdoor run or ride and your trails light up here. Close a loop to discover an area, and clouds lift as you explore.</p></div>`; return; }
+  if (!D) { host.innerHTML = `<div class="am-empty"><div class="am-ico big">${AM_ICON.map}</div><b>Your Atlas is waiting</b><p>Turn on “Track with GPS” on an outdoor run, ride, walk or hike and your trails light up here. Close a loop to discover an area, and clouds lift as you explore.</p></div>`; return; }
   const xs = [], ys = []; for (const l of D.lines) for (const p of l.m) { xs.push(p[0]); ys.push(p[1]); }
   const pad = 260, minX = Math.min(...xs) - pad, maxX = Math.max(...xs) + pad, minY = Math.min(...ys) - pad, maxY = Math.max(...ys) + pad, AR = 1.12, bw = maxX - minX, bh = maxY - minY;
   let W = Math.max(bw, 2400), H = W * AR; if (H < bh) { H = bh; W = bh / AR; }
@@ -299,7 +299,7 @@ function amChallenges(host) {
     ["Discover 1 square " + (imp ? "mile" : "kilometre"), "Add up every area you have closed.", area, 1, imp ? " sq. mi" : " sq. km"],
     ["Close 5 loops", "Five separate discovered areas.", loops, 5, " loops"],
     ["Collect 3 shapes", "Close loops that make a triangle, box, pentagon, hexagon, circle or star.", D?.shapes.length || 0, 3, " shapes"],
-    ["Collect 10 Trail Cards", "Every tracked run or ride is a card.", cards, 10, " cards"],
+    ["Collect 10 Trail Cards", "Every GPS-tracked activity is a card.", cards, 10, " cards"],
     ["Collect 25 Trail Cards", "A whole shelf of places.", cards, 25, " cards"],
   ];
   host.innerHTML = `<div class="am-goals">${goals.map(([t, d, cur, goal, unit]) => { const p = Math.min(1, cur / goal), done = cur >= goal; return `<div class="am-goal${done ? " done" : ""}"><div><b>${done ? "✓ " : ""}${t}</b><small>${d}</small></div><div class="am-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${goal}" aria-valuenow="${Math.min(goal, +cur.toFixed(2))}"><i style="width:${Math.round(p * 100)}%"></i></div><small class="am-prog">${done ? "Done" : `${+cur.toFixed(2)} of ${goal}${unit}`}</small></div>`; }).join("")}</div>`;

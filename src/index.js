@@ -1677,6 +1677,8 @@ async function handleApi(request, env, url, ctx) {
   if (blocked) return blocked;
   if (url.pathname === "/api/waitlist") return handleWaitlist(request, env, ctx);
   if (url.pathname === "/api/beta") return handleBeta(request, env, ctx);
+  // Changes with every deploy; public/update.js watches it to reload open copies of the app.
+  if (url.pathname === "/api/version") return json({ version: env.CF_VERSION_METADATA?.id ?? null });
 
   const open = await handleAuth(request, env, url, ctx); // sign-up, log-in, reset, ...
   if (open) return open;

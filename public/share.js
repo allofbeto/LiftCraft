@@ -40,11 +40,11 @@ const SH_BACKGROUNDS = {
 
 const CAMERA_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/></svg>`;
 
-// Sticker categories. "Flames" is the mascots, picked one flame at a time: ten poses from the
-// sticker sheets (stickers/) plus their moods (squad/). The rest reuse the app's own art, and
+// Sticker categories. "Flames" is the mascots, picked one flame at a time: four poses from the
+// sticker sheets (site/chars/) plus their moods (squad/). The rest reuse the app's own art, and
 // "Words" are drawn here. `start` is the size one lands at: small art isn't blown up as far.
 const SH_FLAMES = ["torch", "blaze", "sizzle", "ember", "spark"];
-const SH_POSES = 10;
+const SH_POSES = 4; // the poses that exist as sticker art: /site/chars/<flame>-0..3.webp
 const SH_MOODS = {
   torch: ["excited", "confused"], blaze: ["confident", "impressed", "embarrassed"], sizzle: ["delighted", "proud", "worried"],
   ember: ["triumphant", "curious"], spark: ["excited", "competitive", "exhausted"],
@@ -822,7 +822,7 @@ function packStickers(pack, flame) {
   const name = flameName(flame);
   if (pack === "flames") {
     return [
-      ...Array.from({ length: SH_POSES }, (_, i) => ({ src: `/stickers/${flame}-${i + 1}.webp`, name: `${name} sticker ${i + 1}`, start: 1 })),
+      ...Array.from({ length: SH_POSES }, (_, i) => ({ src: `/site/chars/${flame}-${i}.webp`, name: `${name} sticker ${i + 1}`, start: 1 })),
       ...SH_MOODS[flame].map((m) => ({ src: `/squad/${flame}-${m}.webp`, name: `${name}, ${m}`, start: 1 })),
     ];
   }
@@ -846,7 +846,7 @@ function drawTray() {
   }
   $(".tk-flames").hidden = s.pack !== "flames";
   const grid = $("#tk-grid");
-  grid.className = `tk-grid ${s.pack}`;
+  grid.className = `tk-grid pk-${s.pack}`; // not just the pack name: ".flames" is already the streak row
   grid.innerHTML = packStickers(s.pack, s.flame).map((x) =>
     `<button type="button" data-share-add="${x.src}" data-start="${x.start}" aria-label="Add ${esc(x.name)} sticker"><img src="${x.src}" alt="" loading="lazy" decoding="async"></button>`).join("");
   grid.scrollTop = 0;

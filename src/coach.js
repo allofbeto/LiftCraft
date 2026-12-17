@@ -615,6 +615,23 @@ export async function handleCoach(request, env, user, { method, id, sub, section
     return json({ plan: planRow({ ...row, plan: JSON.stringify(plan) }) });
   }
 
+  // Move one exercise up or down within its day: { weekday, exerciseId, dir: -1 | 1 }.
+  if (method === "PUT" && sub === "move") {
+    const weekday = Number(body?.weekday);
+    const exerciseId = Number(body?.exerciseId);
+    const dir = Number(body?.dir) < 0 ? -1 : 1;
+    const plan = JSON.parse(row.plan);
+    const day = plan.days.find((d) => d.weekday === weekday);
+    const i = day ? day.exercises.findIndex((e) => e.exerciseId === exerciseId) : -1;
+    if (i < 0) return json({ error: "That exercise isn't in this plan." }, 404);
+    const j = i + dir;
+    if (j >= 0 && j < day.exercises.length) {
+      [day.exercises[i], day.exercises[j]] = [day.exercises[j], day.exercises[i]];
+      await env.DB.prepare("UPDATE coach_plans SET plan = ? WHERE id = ?").bind(JSON.stringify(plan), row.id).run();
+    }
+    return json({ plan: planRow({ ...row, plan: JSON.stringify(plan) }) });
+  }
+
   // End a plan, or throw away a draft. The exercises and everything logged stay.
   if (method === "DELETE" && !sub) {
     await env.DB.prepare("UPDATE coach_plans SET status = 'ended', ended_at = ? WHERE id = ?").bind(Date.now(), row.id).run();

@@ -6,7 +6,7 @@
 // this change still appends lines), and from the cron trigger.
 
 import { json } from "./util.js";
-import { prepareRoute, cardStatement, parseTrail, variantsFor, trackable } from "./routes.js";
+import { prepareRoute, cardStatement, parseTrail, variantsFor } from "./routes.js";
 
 const UNITS = ["lb", "kg"];
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -27,7 +27,17 @@ export const setRow = (s) => ({
   distanceUnit: s.distance_unit,
   style: s.style || "", // "" | "hold" | "assisted"
   hasRoute: !!s.has_route, // a GPS route is stored (read it with GET /api/sets/:id/route)
+  incline: s.incline ?? null, // treadmill grade, percent
+  ...lapsOut(s.laps), // laps: [{ sec, distance }] and lapUnit, for a cardio run that took laps
 });
+
+function lapsOut(raw) {
+  try {
+    const d = raw ? JSON.parse(raw) : null;
+    if (d?.l?.length) return { laps: d.l.map(([sec, distance]) => ({ sec, distance })), lapUnit: d.u };
+  } catch { /* unreadable: no laps */ }
+  return { laps: null, lapUnit: null };
+}
 
 const wholeReps = (v) => {
   const n = Number(v);
@@ -45,7 +55,36 @@ function parseCardio(body) {
   const distance = hasDistance ? Number(body.distance) : null;
   if (hasDistance && !DISTANCE_UNITS.includes(body.distanceUnit)) return { error: "Choose miles, meters or kilometers." };
   if (hasDistance && (!Number.isFinite(distance) || distance <= 0 || distance > MAX_DISTANCE[body.distanceUnit])) return { error: "Enter a valid distance." };
-  return { durationSec, distance, distanceUnit: hasDistance ? body.distanceUnit : null };
+  const extra = {};
+  // Treadmill incline and the laps taken are optional and only change when the app sends them.
+  if ("incline" in body) {
+    extra.inclineSet = true;
+    if (body.incline === "" || body.incline == null) extra.incline = null;
+    else {
+      const n = Number(body.incline);
+      if (!Number.isFinite(n) || n < 0 || n > 40) return { error: "Enter an incline from 0 to 40." };
+      extra.incline = Math.round(n * 10) / 10;
+    }
+  }
+  if ("laps" in body) {
+    extra.lapsSet = true;
+    const raw = Array.isArray(body.laps) ? body.laps : [];
+    if (raw.length > 300) return { error: "That's too many laps." };
+    const unit = DISTANCE_UNITS.includes(body.lapUnit) ? body.lapUnit : null;
+    const l = [];
+    for (const x of raw) {
+      const sec = Math.round(Number(x?.sec) * 10) / 10;
+      if (!Number.isFinite(sec) || sec < 0 || sec > 24 * 3600) return { error: "Enter valid lap times." };
+      let d = null;
+      if (x.distance !== "" && x.distance != null) {
+        d = Number(x.distance);
+        if (!unit || !Number.isFinite(d) || d <= 0 || d > MAX_DISTANCE[unit]) return { error: "Enter a valid lap distance." };
+      }
+      l.push([sec, d]);
+    }
+    extra.laps = l.length ? JSON.stringify({ u: unit || "mi", l }) : null;
+  }
+  return { durationSec, distance, distanceUnit: hasDistance ? body.distanceUnit : null, ...extra };
 }
 
 const STYLES = ["", "hold", "assisted"];
@@ -194,16 +233,16 @@ export async function createSet(env, user, exerciseId, body) {
   const restSec = Number.isInteger(body.restSec) && body.restSec >= 0 && body.restSec < 86400 ? body.restSec : null;
   const row = await env.DB.prepare(
     `INSERT INTO sets (user_id, exercise_id, day, logged_at, weight, unit, reps, reps_left, reps_right,
-                       duration_sec, distance, distance_unit, style, created_at, rest_sec)
-     SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM exercises WHERE id = ? AND user_id = ? RETURNING *`,
+                       duration_sec, distance, distance_unit, style, created_at, rest_sec, incline, laps)
+     SELECT ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM exercises WHERE id = ? AND user_id = ? RETURNING *`,
   )
     .bind(user.id, v.day, v.loggedAt, v.weight, v.unit, v.reps, v.repsLeft, v.repsRight,
-      v.durationSec, v.distance, v.distanceUnit, v.style, Date.now(), restSec, exerciseId, user.id)
+      v.durationSec, v.distance, v.distanceUnit, v.style, Date.now(), restSec, v.incline ?? null, v.laps ?? null, exerciseId, user.id)
     .first();
   if (!row) return json({ error: "Not found." }, 404);
-  // An outdoor run came with its GPS route: it becomes a Trail Card, kept for its owner only. A bad route never fails the set.
+  // A GPS-tracked activity came with its route: it becomes a Trail Card, kept for its owner only. A bad route never fails the set.
   const ex = body.route != null && v.distance != null ? await env.DB.prepare("SELECT name FROM exercises WHERE id = ? AND user_id = ?").bind(exerciseId, user.id).first() : null;
-  if (ex && trackable(ex.name)) {
+  if (ex) {
     const route = prepareRoute(body.route, { unitM: v.distanceUnit === "mi" ? 1609.344 : 1000, name: ex.name });
     if (route) {
       const trail = parseTrail(body.trail);
@@ -224,10 +263,12 @@ export async function updateSet(env, user, id, body) {
   if (v.error) return json({ error: v.error }, 400);
   const row = await env.DB.prepare(
     `UPDATE sets SET weight = ?, unit = ?, reps = ?, reps_left = ?, reps_right = ?,
-                     duration_sec = ?, distance = ?, distance_unit = ?, updated_at = ?
+                     duration_sec = ?, distance = ?, distance_unit = ?, updated_at = ?,
+                     incline = CASE WHEN ? THEN ? ELSE incline END, laps = CASE WHEN ? THEN ? ELSE laps END
      WHERE id = ? AND user_id = ? RETURNING *`,
   )
-    .bind(v.weight, v.unit, v.reps, v.repsLeft, v.repsRight, v.durationSec, v.distance, v.distanceUnit, Date.now(), id, user.id)
+    .bind(v.weight, v.unit, v.reps, v.repsLeft, v.repsRight, v.durationSec, v.distance, v.distanceUnit, Date.now(),
+      v.inclineSet ? 1 : 0, v.incline ?? null, v.lapsSet ? 1 : 0, v.laps ?? null, id, user.id)
     .first();
   if (!row) return json({ error: "Not found." }, 404);
   row.has_route = (await env.DB.prepare("SELECT 1 AS x FROM set_routes WHERE set_id = ?").bind(id).first()) ? 1 : 0;

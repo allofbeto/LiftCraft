@@ -110,6 +110,7 @@ export async function deleteUserData(env, userId) {
     d("DELETE FROM coach_plans WHERE user_id = ?"),
     d("DELETE FROM coach_reviews WHERE user_id = ?"),
     d("DELETE FROM trophies WHERE user_id = ?"),
+    d("DELETE FROM month_medals WHERE user_id = ?"),
     d("DELETE FROM feed WHERE user_id = ?"),
     d("DELETE FROM cheers WHERE user_id = ?"),
     d("DELETE FROM friendships WHERE user_id = ? OR friend_id = ?1"),

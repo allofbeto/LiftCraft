@@ -391,16 +391,74 @@ const bubble = (m, fresh) => m.me
   ? `<div class="cb me${fresh ? " fresh" : ""}"><div class="cb-text">${esc(m.text)}</div></div>`
   : `<div class="cb ${m.who}${fresh ? " fresh" : ""}"><img class="cb-face" src="${SQUAD_FACE[m.who]}" width="40" height="40" alt=""><div class="cb-text"><b>${SQUAD_NAME[m.who]}</b>${esc(m.text)}</div></div>`;
 
+/* ---------- Calling the squad: the full-page moment before a new plan's chat ---------- */
+
+const CALL_ORDER = ["blaze", "torch", "spark", "sizzle", "ember"];
+const CALL_STEP = 300; // ms between each squad member arriving
+let squadCall = null; // { done } while the call screen is up: a tap on Skip ends it early
+
+// Paints the call at once and resolves when the whole squad is in (or Skip is tapped).
+function callTheSquad() {
+  const calm = !motionOK();
+  app.innerHTML = `<div class="sq-call" role="status" aria-live="polite" aria-label="Calling the squad">
+    <div class="st-room" aria-hidden="true"></div><div class="sq-veil" aria-hidden="true"></div>
+    <div class="sq-rings" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="sq-stage">
+      <p class="sq-kicker">Building your plan</p>
+      <h1 class="sq-title">Calling the squad<span class="sq-dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></h1>
+      <div class="sq-crew">${CALL_ORDER.map((w, i) => {
+        const [, name, aspect] = HOME_HEADS.find((h) => h[0] === w);
+        return `<div class="sq-m" style="--i:${i}"><span class="hm-head sq-head" data-who="${w}" style="--bd:${6 + i}s; --bo:-${i * 1.7}s">
+          <span class="hm-avwrap"><span class="hm-av"><span class="breath-sprite" style="--idle:url(/squad/${w}-breath.webp); aspect-ratio:${aspect}"><i></i><i></i><i></i></span></span><b class="sq-tick" aria-hidden="true">✓</b></span></span>
+          <span class="sq-name">${name}</span></div>`;
+      }).join("")}</div>
+      <p class="sq-status" id="sq-status">Sending the signal…</p>
+    </div>
+    <button type="button" class="sq-skip" data-sq="skip">Skip</button></div>`;
+  return new Promise((resolve) => {
+    let finished = false;
+    const timers = [];
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      timers.forEach(clearTimeout);
+      squadCall = null;
+      const box = $(".sq-call");
+      if (box && !calm) { box.classList.add("out"); setTimeout(resolve, 260); } else resolve();
+    };
+    squadCall = { done: finish };
+    if (calm) {
+      for (const el of app.querySelectorAll(".sq-m")) el.classList.add("in");
+      $("#sq-status").textContent = "The squad is here.";
+      timers.push(setTimeout(finish, 900));
+      return;
+    }
+    const say = (t) => { const el = $("#sq-status"); if (el) el.textContent = t; };
+    CALL_ORDER.forEach((w, i) => {
+      timers.push(setTimeout(() => { app.querySelector(`.sq-m[style*="--i:${i}"]`)?.classList.add("in"); say(`${SQUAD_NAME[w]} is in!`); }, 350 + i * CALL_STEP));
+    });
+    const end = 350 + CALL_ORDER.length * CALL_STEP;
+    timers.push(setTimeout(() => { $(".sq-call")?.classList.add("ready"); say("The squad is ready. Let's build!"); }, end));
+    timers.push(setTimeout(finish, end + 450));
+  });
+}
+document.addEventListener("click", (ev) => { if (ev.target.closest("[data-sq=skip]")) squadCall?.done(); });
+
 async function renderCoach() {
+  const hash = location.hash;
+  // Build a new plan: the squad gets called while everything loads behind it, and the chat opens after.
+  const calling = hash === "#/coach/new" && current?.from !== "coach"; // a fresh start from anywhere outside the chat
+  const called = calling ? callTheSquad() : null;
   if (userGoals == null) await loadGoals();
   if (!bodyLogs) await loadBody();
   if (coachPlan === undefined) await loadCoach();
-  if (current?.view !== "coach") return;
-  const hash = location.hash;
+  if (called) await called;
+  if (current?.view !== "coach" || location.hash !== hash) return;
   if (hash.startsWith("#/coach/diy")) return renderDiy(hash === "#/coach/diy/edit");
+  if (hash.startsWith("#/coach/history/")) return renderPlanHistory(Number(hash.split("/")[3]));
   if (hash === "#/coach/plan") return coachPlan ? drawCoachPlanScreen() : void (location.hash = "#/coach");
   if (hash === "#/coach/welcome") return renderOnboarding(); // a new member's first run: full screen (onboarding.js)
-  if (!coachChat || coachChat.started) newCoachChat(); // a finished chat never reopens
+  if (!coachChat || coachChat.started || calling) newCoachChat(); // a finished chat never reopens, and calling the squad starts a fresh one
   if (hash === "#/coach/welcome" && !coachChat.trail.length) coachChat.welcome = true; // a new member's first hello
   // "Build my plan" goes straight into the plan chat; #/coach asks first.
   if (hash === "#/coach/new" && !coachChat.answers.route) {
@@ -424,7 +482,10 @@ async function renderStudio() {
   // The way in (from another tab): a purple glow blooms, the gym comes up through it, motes drift up, the pieces settle in.
   const intro = !!current?.intro;
   if (current) current.intro = false;
-  const head = `<header class="page-head"><h1>Blaze's Studio</h1></header>`;
+  const inPlan = !!current?.studioPlan;
+  const head = inPlan
+    ? `<header class="page-head st-sub-head"><button type="button" class="st-back" data-go="#/studio" aria-label="Back to the studio">‹</button><h1>Plan</h1></header>`
+    : `<header class="page-head"><h1>Blaze's Studio</h1></header>`;
   const shell = (body) => `<div class="st-room" aria-hidden="true"></div>
     ${intro ? `<div class="st-flash" aria-hidden="true"></div><div class="st-motes" aria-hidden="true">${LAB_MOTES}</div>` : ""}
     <div class="st-page${intro ? " st-intro" : ""}">${topBarHtml()}${head}<div id="st-body">${body}</div></div>
@@ -436,7 +497,7 @@ async function renderStudio() {
   setTimeout(() => $(".sz-chat")?.classList.add("calm"), 7000); // his bubble tucks away after a few seconds, the head stays
   const fill = (body) => {
     const box = $("#st-body");
-    if (box && $(".st-page")) box.innerHTML = body;
+    if (box && $(".st-page")) { box.innerHTML = body; $(".st-page > .page-head").outerHTML = head; }
     else { app.innerHTML = shell(body); fillTopStreak(); }
   };
   if (coachPlan === undefined) {
@@ -448,8 +509,10 @@ async function renderStudio() {
   const plan = activePlan();
   const card = (attrs, title, blurb) => `<button type="button" class="ba-game" ${attrs}>
     <span class="ba-head studio"><span><b>${title}</b><small>${blurb}</small></span><span class="item-chev">${CHEVRON}</span></span></button>`;
-  fill(`
-    ${session ? sessionHomeHtml() : plan ? coachHomeHtml() : ""}
+  const tile = (go, icon, title, blurb) => `<button type="button" class="st-tile" data-go="${go}">
+    <span class="st-tile-ic">${ico(icon)}</span><b>${title}</b><small>${blurb}</small></button>`;
+  if (inPlan) {
+    return fill(`
     ${coachPlan
       ? card(`data-go="#/coach/plan"`, plan ? "My plan" : "See the plan I built", plan ? `${esc(plan.splitName)}, ${plan.days.length} days a week` : "Ready to start")
       : ""}
@@ -457,6 +520,15 @@ async function renderStudio() {
     ${card(`data-go="#/coach/diy${plan ? "/edit" : ""}"`, plan ? "Edit it myself" : "I'll do it myself", "Your days, your exercises")}
     ${exercises.filter((x) => x.kind !== "cardio").length >= 2 ? card(`data-go="#/coach/review"`, "Rate my routine", "I review your last 4 weeks") : ""}
     ${session ? "" : card(`data-social="challenge-ask"`, "Take on a challenge", "A one-off workout to push you")}`);
+  }
+  fill(`
+    ${session ? sessionHomeHtml() : plan ? coachHomeHtml() : ""}
+    <div class="st-grid">
+      ${tile("#/studio/plan", "checklist", "Plan", plan ? esc(plan.splitName) : "Build or edit your week")}
+      ${tile("#/progress/workouts", "chart", "Progress", "Trophies, lifts, history")}
+      ${tile("#/progress/body", "muscle", "Body", "Weight and body fat")}
+      ${tile("#/progress/nutrition", "salad", "Nutrition", "Targets and macros")}
+    </div>`);
 }
 
 function drawCoach() {
@@ -824,20 +896,291 @@ function coachBuildingHtml() {
 function drawCoachPlanScreen() {
   const plan = coachPlan;
   const draft = plan.status === "draft";
-  app.innerHTML = `
-    ${topbar("", { back: "#/", returns: true })}
-    <header class="page-head"><h1>${draft ? "Your new plan" : "Your plan"}</h1>
-      <p>${draft ? "Built and ready when you are." : `Started ${esc(whenText(localKey(new Date(plan.startedAt))))}`}</p></header>
-    ${coachPlanCard(plan, { intro: draft })}
-    <p class="error" id="coach-error" role="alert"></p>
-    <div class="actions coach-actions">
-      ${draft ? `<button class="primary" data-coach="start-draft">Start this plan</button>` : ""}
-      <button class="ghost" data-go="#/coach/diy/edit">Edit it myself</button>
-      <button class="ghost" data-go="#/coach/new">Build a new plan</button>
-      ${draft ? "" : `<button class="ghost danger-text" data-coach="end">End this plan</button>`}
-    </div>
-    <p class="muted coach-note">General fitness guidance, not medical advice. Stop any exercise that causes pain.</p>`;
+  const gone = new Set(archived.map((x) => x.id)); // archived from here: out of the plan's view, restorable with Undo
+  const days = [...plan.days].sort((a, b) => ((a.weekday + 6) % 7) - ((b.weekday + 6) % 7)).map((d) => ({ ...d, exercises: d.exercises.filter((e) => !gone.has(e.exerciseId)) }));
+  const color = new Map(days.map((d, i) => [d.weekday, PLAN_DAY_COLORS[i % PLAN_DAY_COLORS.length]]));
+  const mins = days.map(planDayMinutes);
+  const avg = Math.round(mins.reduce((a, b) => a + b, 0) / (mins.length || 1) / 5) * 5;
+  const count = new Set(days.flatMap((d) => d.exercises.map((e) => e.ref || e.exerciseId))).size;
+  const todayWd = new Date().getDay();
+  const next = days.find((d) => d.weekday === coachNextDay(plan).day.weekday);
+  const doneToday = (id) => exercises.find((x) => x.id === id)?.lastDay === localKey(new Date());
+  const row = (e, d) => {
+    const inLib = exercises.some((x) => x.id === e.exerciseId);
+    const done = inLib && d.weekday === todayWd && doneToday(e.exerciseId);
+    const inner = `<span class="mp-ex-name">${esc(e.name)}</span><em>${esc(planDose(e))}</em>`;
+    if (!inLib) return `<li><span class="mp-ex">${inner}</span></li>`;
+    return `<li class="mp-row" data-flip="ex:${d.weekday}:${e.exerciseId}" data-wd="${d.weekday}" data-id="${e.exerciseId}">
+      <button type="button" class="mp-ex${done ? " done" : ""}" data-mp="toggle" aria-expanded="false">${inner}</button>
+      <div class="mp-panel" hidden></div></li>`;
+  };
+  app.innerHTML = `<div class="st-room" aria-hidden="true"></div>
+    <div class="st-page mp-page">
+      ${topBarHtml()}
+      <header class="page-head st-sub-head"><button type="button" class="st-back" data-go="#/studio/plan" aria-label="Back">‹</button><h1>${draft ? "New plan" : "My plan"}</h1></header>
+      <section class="mp-hero">
+        <span class="duo-kicker">${draft ? "Built and ready when you are" : `Started ${esc(whenText(localKey(new Date(plan.startedAt))))}`}</span>
+        <h2>${esc(plan.splitName)}</h2>
+        ${plan.summary ? `<p>${esc(plan.summary)}</p>` : ""}
+        <div class="cp-stats">
+          <div><b>${days.length}</b><span>days a week</span></div>
+          <div><b>${count}</b><span>exercises</span></div>
+          <div><b>~${avg}</b><span>min a session</span></div>
+        </div>
+        <div class="cp-week" role="list" aria-label="Your week">${WEEK_ORDER.map((wd) => {
+          const d = days.find((x) => x.weekday === wd);
+          return `<div role="listitem" class="cp-wd${d ? " on" : ""}${wd === todayWd ? " today" : ""}" style="${d ? `--dc:${color.get(wd)}` : ""}">
+            <b>${WEEKDAYS[wd].slice(0, 1)}</b><span>${d ? esc(d.name) : "Rest"}</span></div>`;
+        }).join("")}</div>
+      </section>
+      <div class="mp-days">${days.map((d, i) => `
+        <details class="mp-day" data-wd="${d.weekday}" style="--dc:${color.get(d.weekday)}"${d === next ? " open" : ""}>
+          <summary><span class="cp-pill">${WEEKDAYS[d.weekday].slice(0, 3)}</span>
+            <span class="mp-day-t"><b>${esc(d.name)}</b><small>${d.exercises.length} exercises · ~${mins[i]} min</small></span>
+            ${d.weekday === todayWd ? `<span class="mp-badge">Today</span>` : d === next ? `<span class="mp-badge soft">Next</span>` : ""}
+            <span class="mp-chev">${CHEVRON}</span></summary>
+          <ol>${d.exercises.map((e) => row(e, d)).join("")}</ol>
+        </details>`).join("")}</div>
+      ${plan.source === "template" ? `<p class="mp-note">Built from Blaze's standard templates. The AI coach wasn't available just now.</p>` : ""}
+      <p class="error" id="coach-error" role="alert"></p>
+      <div class="actions coach-actions mp-actions">
+        ${draft ? `<button class="primary" data-coach="start-draft">Start this plan</button>` : ""}
+        <button class="ghost" data-go="#/coach/diy/edit">Edit it myself</button>
+        <button class="ghost" data-go="#/coach/new">Build a new plan</button>
+        ${draft ? "" : `<button class="ghost danger-text" data-coach="end">End this plan</button>`}
+      </div>
+      <p class="mp-note">General fitness guidance, not medical advice. Stop any exercise that causes pain.</p>
+    </div>`;
+  fillTopStreak();
 }
+
+/* ---------- My plan: tap an exercise for its stats and quick actions ---------- */
+
+const mpDetail = new Map(); // exercise id -> its logged sets, fetched the first time it's opened
+
+function mpStatsHtml(x, logged) {
+  const { sets, unit, weighted } = exerciseSummary(logged || []);
+  const tile = (v, l) => `<div><b>${esc(String(v))}</b><span>${esc(l)}</span></div>`;
+  const days = new Set((logged || []).map((s) => s.day)).size;
+  if (!(logged || []).length) return `<p class="mp-empty">Not logged yet. Your numbers show up here after your first set.</p>`;
+  const last = [...logged].sort((a, b) => b.day.localeCompare(a.day))[0];
+  const bits = [];
+  if (x.kind !== "cardio" && weighted) {
+    const best = sets.filter((s) => s.e1rm !== null);
+    const heavy = best.reduce((a, b) => (b.load > a.load ? b : a));
+    bits.push(tile(`${Math.round(heavy.load)} ${unit}`, "Heaviest set"), tile(Math.max(...sets.map((s) => s.best)), "Most reps in a set"));
+  } else if (sets.length) {
+    bits.push(tile(Math.max(...sets.map((s) => s.best)), "Most reps in a set"));
+  }
+  bits.push(tile(logged.length, logged.length === 1 ? "Set logged" : "Sets logged"), tile(days, days === 1 ? "Day trained" : "Days trained"));
+  return `<div class="mp-stats">${bits.slice(0, 4).join("")}</div><p class="mp-last">Last trained ${esc(whenText(last.day))}</p>`;
+}
+
+function mpPanelHtml(x, idx, count, logged) {
+  return `<div class="mp-quick" role="group" aria-label="Quick actions">
+      <button type="button" data-mp="up" aria-label="Move up" ${idx === 0 ? "disabled" : ""}>↑ Up</button>
+      <button type="button" data-mp="down" aria-label="Move down" ${idx === count - 1 ? "disabled" : ""}>↓ Down</button>
+      <button type="button" data-mp="archive">${ARCHIVE_ICON}<span>Archive</span></button>
+    </div>
+    ${[x.bodyGroup, x.intensity].filter(Boolean).length ? `<p class="mp-tags">${[x.bodyGroup, x.intensity].filter(Boolean).map((t) => `<span>${esc(String(t))}</span>`).join("")}</p>` : ""}
+    ${logged === undefined ? `<span class="skel skel-stat"></span>` : mpStatsHtml(x, logged)}
+    <div class="mp-links">
+      <button type="button" class="mp-history" data-go="#/coach/history/${x.id}">View full history</button>
+      <button type="button" class="link mp-open" data-go="#/exercise/${x.id}">Open exercise ${CHEVRON}</button>
+    </div>`;
+}
+
+function mpRefresh(li) {
+  const x = exercises.find((y) => y.id === Number(li.dataset.id));
+  const list = [...li.parentElement.querySelectorAll(".mp-row")];
+  const panel = li.querySelector(".mp-panel");
+  if (x && !panel.hidden) panel.innerHTML = mpPanelHtml(x, list.indexOf(li), list.length, mpDetail.get(x.id));
+}
+
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest(".mp-page [data-mp]");
+  if (!btn) return;
+  const li = btn.closest(".mp-row");
+  const id = Number(li.dataset.id);
+  const x = exercises.find((y) => y.id === id);
+  if (!x) return;
+  const act = btn.dataset.mp;
+  if (act === "toggle") {
+    const panel = li.querySelector(".mp-panel");
+    const open = panel.hidden;
+    for (const o of li.closest(".mp-page").querySelectorAll(".mp-row")) {
+      if (o === li) continue;
+      o.querySelector(".mp-panel").hidden = true;
+      o.querySelector("[data-mp=toggle]").setAttribute("aria-expanded", "false");
+    }
+    panel.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+    if (open) {
+      mpRefresh(li);
+      if (!mpDetail.has(id)) {
+        try { mpDetail.set(id, (await api(`exercises/${id}`)).sets || []); } catch { mpDetail.set(id, []); }
+        if (!panel.hidden) mpRefresh(li);
+      }
+    }
+    return;
+  }
+  if (act === "archive") {
+    await setArchived(x, true);
+    await collapseOut(li);
+    li.remove();
+    toast(`Archived ${x.name}`, { action: "Undo", onAction: () => setArchived(x, false).then(() => current?.view === "coach" && drawCoachPlanScreen()) });
+    return;
+  }
+  // Up or down: swap the rows now, then tell the server. A failure puts it back.
+  const dir = act === "up" ? -1 : 1;
+  const sib = dir < 0 ? li.previousElementSibling : li.nextElementSibling;
+  if (!sib?.classList.contains("mp-row")) return;
+  const wd = Number(li.dataset.wd);
+  flip(li.closest(".mp-page"), ".mp-row", () => {
+    if (dir < 0) li.parentElement.insertBefore(li, sib);
+    else li.parentElement.insertBefore(sib, li);
+  });
+  mpRefresh(li);
+  const day = coachPlan.days.find((d) => d.weekday === wd);
+  const i = day.exercises.findIndex((e) => e.exerciseId === id);
+  const swap = (a, b) => ([day.exercises[a], day.exercises[b]] = [day.exercises[b], day.exercises[a]]);
+  const j = day.exercises.findIndex((e) => e.exerciseId === Number(sib.dataset.id));
+  swap(i, j);
+  try { await api(`coach/plans/${coachPlan.id}/move`, { method: "PUT", body: { weekday: wd, exerciseId: id, dir } }); }
+  catch (ex) { swap(i, j); toast(ex.message, { error: true }); drawCoachPlanScreen(); }
+});
+
+
+/* ---------- Full history for one exercise in My plan: stats, a timeline, and Blaze's read on it ---------- */
+
+const agoText = (day) => {
+  const n = Math.round((keyToDate(localKey(new Date())) - keyToDate(day)) / 864e5);
+  return n <= 0 ? "Today" : n === 1 ? "Yesterday" : n < 14 ? `${n} days ago` : n < 60 ? `${Math.round(n / 7)} weeks ago` : `${Math.round(n / 30)} months ago`;
+};
+const HISTORY_SHOWN = 10; // sessions in the timeline before "Show older"
+
+// The sessions, oldest first, each with its sets and whether it set a new best.
+function historySessions(logged, summary) {
+  const byDay = new Map();
+  for (const s of logged) {
+    if (!byDay.has(s.day)) byDay.set(s.day, []);
+    byDay.get(s.day).push(s);
+  }
+  const scored = new Map();
+  for (const s of summary.sets) scored.set(s.day, Math.max(scored.get(s.day) ?? 0, (summary.weighted ? s.load : s.best) ?? 0));
+  let best = 0;
+  return [...byDay.keys()].sort().map((day) => {
+    const score = scored.get(day) ?? 0;
+    const pr = score > best && best > 0; // the first session isn't a record, it's a start
+    best = Math.max(best, score);
+    return { day, sets: byDay.get(day).sort((a, b) => (a.loggedAt || "").localeCompare(b.loggedAt || "") || a.id - b.id), score, pr };
+  });
+}
+
+// Blaze's read on it: plain rules over the history and the plan's own targets, no model call.
+function blazeTips(x, sessions, summary, planEx) {
+  if (!sessions.length) return ["No sets logged yet. Log your first one and I'll start reading your numbers."];
+  const tips = [];
+  const last = sessions.at(-1);
+  const daysAgo = Math.round((keyToDate(localKey(new Date())) - keyToDate(last.day)) / 864e5);
+  const working = summary.sets.filter((s) => s.day === last.day);
+  const hi = planEx?.repsHigh;
+  const unit = summary.unit;
+  const bump = (w) => Math.round((w + (unit === "kg" ? 2.5 : 5)) * 2) / 2;
+  if (daysAgo >= 14) tips.push(`It's been ${daysAgo} days. Ease back in: start about 10% lighter and build up over a couple of sessions.`);
+  if (last.pr && sessions.length > 1) tips.push(`New best in your last session. Nice work! Don't chase another one right away, repeat it first.`);
+  if (summary.weighted && hi && working.length && working.every((s) => s.best >= hi) && working.length >= (planEx.sets || 1) && daysAgo < 14) {
+    const top = working.reduce((a, b) => (b.load > a.load ? b : a));
+    tips.push(`You hit ${hi} reps on every set at ${fmtWeightNum(Math.round(top.load * 2) / 2)} ${unit}. Ready to go up: try ${fmtWeightNum(bump(Math.round(top.load * 2) / 2))} ${unit} next time.`);
+  } else if (!summary.weighted && hi && working.length && working.every((s) => s.best >= hi) && daysAgo < 14) {
+    tips.push(`You reached ${hi} reps on every set. Add a rep to each set, or move to a harder version of this one.`);
+  }
+  const lastThree = sessions.slice(-3);
+  if (sessions.length >= 4 && lastThree.every((s) => s.score && !s.pr)) {
+    tips.push(`Your last 3 sessions haven't beaten your best. Try a lighter week (about 10% off), or swap the rep range for a while, then come back stronger.`);
+  }
+  if (sessions.length >= 2 && !tips.length && daysAgo < 14) {
+    tips.push(summary.sets.length ? "Steady work. Aim to add one rep or a little weight on one set next time, small steps add up." : "Steady work. Try to beat your last session's time or add a little more next time.");
+  }
+  if (!tips.length) tips.push("Good start. A few more sessions and I can spot your trend.");
+  return tips.slice(0, 3);
+}
+
+function historySpark(sessions, unit, weighted) {
+  const pts = sessions.filter((s) => s.score);
+  if (pts.length < 2) return "";
+  const W = 300, H = 84, P = 8;
+  const lo = Math.min(...pts.map((p) => p.score)), hi = Math.max(...pts.map((p) => p.score));
+  const xy = pts.map((p, i) => [P + (i / (pts.length - 1)) * (W - 2 * P), H - P - (hi === lo ? 0.5 : (p.score - lo) / (hi - lo)) * (H - 2 * P)]);
+  return `<section class="mh-card"><h3>${weighted ? "Heaviest set over time" : "Best set over time"}</h3>
+    <svg class="mh-spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="${weighted ? "Heaviest set" : "Best reps"} over ${pts.length} sessions, from ${Math.round(pts[0].score)} to ${Math.round(pts.at(-1).score)}${weighted ? ` ${unit}` : ""}" preserveAspectRatio="none">
+      <polyline points="${xy.map((p) => p.map((n) => n.toFixed(1)).join(",")).join(" ")}" fill="none" stroke="var(--torch)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+      ${xy.map((p, i) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${pts[i].pr ? 4.5 : 3}" fill="${pts[i].pr ? "var(--go)" : "var(--torch)"}"/>`).join("")}
+    </svg>
+    <p class="mh-range"><span>${shortDay(pts[0].day)} · ${Math.round(pts[0].score)}${weighted ? ` ${unit}` : ""}</span><span>${shortDay(pts.at(-1).day)} · ${Math.round(pts.at(-1).score)}${weighted ? ` ${unit}` : ""}</span></p></section>`;
+}
+
+async function renderPlanHistory(id) {
+  const head = (title, sub = "") => `<div class="st-room" aria-hidden="true"></div>
+    <div class="st-page mp-page mh-page">${topBarHtml()}
+      <header class="page-head st-sub-head"><button type="button" class="st-back" data-go="#/coach/plan" aria-label="Back to my plan">‹</button><h1>${esc(title)}</h1></header>
+      ${sub ? `<p class="mh-sub">${esc(sub)}</p>` : ""}`;
+  app.innerHTML = `${head("History")}<span class="skel skel-panel"></span><span class="skel skel-stat"></span></div>`;
+  fillTopStreak();
+  let data;
+  try { data = await api(`exercises/${id}`); } catch (ex) {
+    if (current?.view !== "coach") return;
+    app.innerHTML = `${head("History")}<div class="empty">${esc(ex.message)}</div></div>`;
+    return fillTopStreak();
+  }
+  if (current?.view !== "coach") return;
+  const x = data.exercise;
+  const logged = data.sets || [];
+  mpDetail.set(id, logged);
+  const summary = exerciseSummary(logged);
+  const sessions = historySessions(logged, summary);
+  const planEx = coachPlan?.days.flatMap((d) => d.exercises).find((e) => e.exerciseId === id);
+  const tips = blazeTips(x, sessions, summary, planEx);
+  const tile = (v, l) => `<div><b>${esc(String(v))}</b><span>${esc(l)}</span></div>`;
+  const tiles = [];
+  if (summary.weighted) {
+    const withLoad = summary.sets.filter((s) => s.e1rm !== null);
+    const heavy = withLoad.reduce((a, b) => (b.load > a.load ? b : a));
+    tiles.push(tile(`${Math.round(heavy.load)} ${summary.unit}`, "Heaviest set"));
+  }
+  if (summary.sets.length) tiles.push(tile(Math.max(...summary.sets.map((s) => s.best)), "Most reps in a set"));
+  tiles.push(tile(logged.length, "Sets logged"), tile(sessions.length, "Days trained"));
+  if (sessions.length) tiles.push(tile(shortDay(sessions[0].day), "First trained"), tile(shortDay(sessions.at(-1).day), "Last trained"));
+  if (tiles.length % 3 && sessions.length) tiles.push(tile(Math.round((logged.length / sessions.length) * 10) / 10, "Sets per day")); // keeps the last row full
+  const cols = tiles.length % 3 === 0 ? 3 : 2;
+  const sub = [x.equipment, x.muscle, x.bodyGroup].filter(Boolean).join(" · ");
+  const rows = [...sessions].reverse();
+  const item = (s, i) => `<li class="mh-item${s.pr ? " pr" : ""}"${i >= HISTORY_SHOWN ? " hidden data-older" : ""}>
+      <span class="mh-dot" aria-hidden="true"></span>
+      <div class="mh-when"><b>${esc(keyToDate(s.day).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }))}</b><small>${esc(agoText(s.day))}</small>${s.pr ? `<span class="mh-pr">New best</span>` : ""}</div>
+      <ol>${s.sets.map((t) => `<li>${esc(setText(t))}</li>`).join("")}</ol></li>`;
+  app.innerHTML = `${head(x.name, sub)}
+    <section class="mh-blaze">
+      <img src="${SQUAD_FACE.blaze}" width="44" height="44" alt="">
+      <div><b>Blaze's read</b>${tips.map((t) => `<p>${esc(t)}</p>`).join("")}</div>
+    </section>
+    <div class="mh-card"><div class="mp-stats mh-stats" style="--cols:${cols}">${tiles.join("")}</div></div>
+    ${historySpark(sessions, summary.unit, summary.weighted)}
+    <section class="mh-card"><h3>Timeline</h3>
+      ${rows.length ? `<ul class="mh-timeline">${rows.map(item).join("")}</ul>
+        ${rows.length > HISTORY_SHOWN ? `<button type="button" class="ghost mh-more" data-mh="more">Show older (${rows.length - HISTORY_SHOWN})</button>` : ""}`
+        : `<p class="mp-empty">Nothing logged yet.</p>`}
+    </section>
+    <div class="actions coach-actions mp-actions"><button class="ghost" data-go="#/exercise/${x.id}">Open exercise</button></div></div>`;
+  fillTopStreak();
+}
+
+document.addEventListener("click", (ev) => {
+  const btn = ev.target.closest(".mh-page [data-mh=more]");
+  if (!btn) return;
+  for (const li of btn.closest(".mh-page").querySelectorAll("[data-older]")) li.hidden = false;
+  btn.remove();
+});
 
 /* ---------- Home and the exercise screen ---------- */
 
@@ -876,7 +1219,9 @@ function coachHomeHtml() {
       </div>
     </section>`;
   }
-  const { day, today, inDays } = coachNextDay(plan);
+  const { day: nextDay, today, inDays } = coachNextDay(plan);
+  const gone = new Set(archived.map((x) => x.id)); // archived from My plan: not on today's list either
+  const day = { ...nextDay, exercises: nextDay.exercises.filter((e) => !gone.has(e.exerciseId)) };
   const doneToday = (id) => exercises.find((x) => x.id === id)?.lastDay === localKey(new Date());
   const rows = day.exercises.map((e) => {
     const done = today && doneToday(e.exerciseId);
